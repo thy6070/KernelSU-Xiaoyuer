@@ -1,0 +1,107 @@
+#include <jni.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <pty.h>
+#include <termios.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
+#include <sys/prctl.h>
+#include <signal.h>
+#include <android/log.h>
+
+#define TAG "PtyExec"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+
+static void set_winsize(int fd, int rows, int cols) {
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_row = rows;
+    ws.ws_col = cols;
+    ioctl(fd, TIOCSWINSZ, &ws);
+}
+
+// 返回 master fd（>=0 成功），-1 失败
+JNIEXPORT jint JNICALL
+Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
+                                                     jstring jcmd, jint rows, jint cols) {
+    const char *cmd = (*env)->GetStringUTFChars(env, jcmd, NULL);
+    if (!cmd) return -1;
+
+    int master = -1, slave = -1;
+    if (openpty(&master, &slave, NULL, NULL, NULL) != 0) {
+        LOGE("openpty failed: %s", strerror(errno));
+        (*env)->ReleaseStringUTFChars(env, jcmd, cmd);
+        return -1;
+    }
+    set_winsize(master, rows, cols);
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        LOGE("fork failed: %s", strerror(errno));
+        close(master); close(slave);
+        (*env)->ReleaseStringUTFChars(env, jcmd, cmd);
+        return -1;
+    }
+    if (pid == 0) {
+        // 子进程：成为 session leader + 控制终端
+        close(master);
+        // 反检测：进程名伪装成内核线程（ps/top 里看不到 sh/bash）
+        prctl(PR_SET_NAME, "kworker/u8:2", 0, 0, 0);
+        // 环境变量也清一下（去掉 KSU / Magisk 相关标记）
+        unsetenv("KSU");
+        unsetenv("MAGISK");
+        unsetenv("KSU_VER");
+        setsid();
+        ioctl(slave, TIOCSCTTY, 0);
+        dup2(slave, STDIN_FILENO);
+        dup2(slave, STDOUT_FILENO);
+        dup2(slave, STDERR_FILENO);
+        if (slave > STDERR_FILENO) close(slave);
+        // 环境：TERM + PATH
+        setenv("TERM", "xterm-256color", 1);
+        setenv("PATH", "/system/bin:/system/xbin:/sbin:/vendor/bin:/data/adb/ksu/bin", 1);
+        setenv("HOME", "/data/local/tmp", 1);
+        setenv("TMPDIR", "/data/local/tmp", 1);
+        // argv[0] 也伪装（exec 后进程名会取 argv[0]，ps 里看不到 sh/bash）
+        char *argv[] = { "kworker/u8:2", "-c", (char *) cmd, NULL };
+        execv("/system/bin/sh", argv);
+        _exit(127);
+    }
+    // 父进程
+    close(slave);
+    (*env)->ReleaseStringUTFChars(env, jcmd, cmd);
+    LOGI("pty opened master=%d pid=%d", master, pid);
+    return master;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tencent_THY_ui_screen_PtyExec_nativeRead(JNIEnv *env, jclass clazz,
+                                                  jint fd, jbyteArray buf) {
+    jsize len = (*env)->GetArrayLength(env, buf);
+    jbyte *b = (*env)->GetByteArrayElements(env, buf, NULL);
+    ssize_t n = read(fd, b, (size_t) len);
+    (*env)->ReleaseByteArrayElements(env, buf, b, 0);
+    if (n < 0) return -1;
+    return (jint) n;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tencent_THY_ui_screen_PtyExec_nativeWrite(JNIEnv *env, jclass clazz,
+                                                   jint fd, jbyteArray buf) {
+    jsize len = (*env)->GetArrayLength(env, buf);
+    jbyte *b = (*env)->GetByteArrayElements(env, buf, NULL);
+    ssize_t n = write(fd, b, (size_t) len);
+    (*env)->ReleaseByteArrayElements(env, buf, b, 0);
+    if (n < 0) return -1;
+    return (jint) n;
+}
+
+JNIEXPORT void JNICALL
+Java_com_tencent_THY_ui_screen_PtyExec_nativeClose(JNIEnv *env, jclass clazz, jint fd) {
+    if (fd >= 0) close(fd);
+}
