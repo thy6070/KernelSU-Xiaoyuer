@@ -594,6 +594,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var runOk by remember { mutableStateOf(true) }
     var running by remember { mutableStateOf(false) }
     var activeProc by remember { mutableStateOf<Process?>(null) }
+    var activePtyFd by remember { mutableStateOf(-1) }
     val panelP = remember { Animatable(0f) }
     val uiScope = rememberCoroutineScope()
     // 日志逐行输出（每条之间留一点间隔，避免一下全冒出来）
@@ -759,6 +760,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     fun termRun() {
         val cmd = termInput
         termInput = ""
+        // 已有 PTY 在跑：输入写进伪终端（su/vi 交互可用）
+        val pfd = activePtyFd
+        if (pfd >= 0) {
+            runCatching { PtyExec.write(pfd, cmd + "\n") }
+            termText = termText + cmd + "\n"
+            return
+        }
         val alive = activeProc
         if (alive != null && alive.isAlive) {
             try {
@@ -770,9 +778,36 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
         } else {
             termText = termText + "\n$ " + cmd + "\n"
-            uiScope.launch {
-                val out = withContext(Dispatchers.IO) { Shell.cmd(cmd).exec() }
-                termText = termText + out.out.joinToString("\n") + out.err.joinToString("\n") + "\n"
+            // 新命令优先真 PTY；不可用再退回 libsu
+            if (PtyExec.isAvailable()) {
+                uiScope.launch {
+                    val fd = PtyExec.open(cmd)
+                    if (fd >= 0) {
+                        activePtyFd = fd
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val b = ByteArray(4096)
+                                while (true) {
+                                    val n = PtyExec.read(fd, b)
+                                    if (n <= 0) break
+                                    val chunk = String(b, 0, n)
+                                    withContext(Dispatchers.Main) { termText = termText + chunk }
+                                }
+                            } finally {
+                                activePtyFd = -1
+                                PtyExec.close(fd)
+                            }
+                        }
+                        return@launch
+                    }
+                    val out = withContext(Dispatchers.IO) { Shell.cmd(cmd).exec() }
+                    termText = termText + out.out.joinToString("\n") + out.err.joinToString("\n") + "\n"
+                }
+            } else {
+                uiScope.launch {
+                    val out = withContext(Dispatchers.IO) { Shell.cmd(cmd).exec() }
+                    termText = termText + out.out.joinToString("\n") + out.err.joinToString("\n") + "\n"
+                }
             }
         }
     }
@@ -1226,14 +1261,41 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "chmod 755 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
-                                            "rm -f /data/local/tmp/xy_exec.sh"
+                                        // 反检测 + 兼容：随机隐藏名、去 CRLF、优先 bash、执行完即删
+                                        "XD=/data/local/tmp/.x\$(date +%S)$$ ; " +
+                                            "cp -f " + shq(p) + " \"\$XD\" 2>/dev/null ; " +
+                                            "chmod 700 \"\$XD\" 2>/dev/null ; " +
+                                            "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
+                                            "export TERM=xterm-256color ; " +
+                                            "if command -v bash >/dev/null 2>&1; then BIN=bash; " +
+                                            "elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
+                                            "else BIN=sh; fi; " +
+                                            "\"\$BIN\" \"\$XD\" 2>&1 ; rm -f \"\$XD\""
                                     }
                                 }
                             }
                             withContext(Dispatchers.Main) { termText = termText + "\n[debug] " + _dbg }
+                            // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
+                            if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
+                                val ptyFd = PtyExec.open(cmd)
+                                if (ptyFd >= 0) {
+                                    activePtyFd = ptyFd
+                                    try {
+                                        val pbuf = ByteArray(4096)
+                                        while (true) {
+                                            val n = PtyExec.read(ptyFd, pbuf)
+                                            if (n <= 0) break
+                                            val chunk = String(pbuf, 0, n)
+                                            withContext(Dispatchers.Main) { termText = termText + chunk }
+                                        }
+                                    } finally {
+                                        activePtyFd = -1
+                                        PtyExec.close(ptyFd)
+                                    }
+                                    refreshTick += 1
+                                    return@launch
+                                }
+                            }
                             val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             pb.redirectErrorStream(true)
                             pb.directory(java.io.File("/data/local/tmp"))
