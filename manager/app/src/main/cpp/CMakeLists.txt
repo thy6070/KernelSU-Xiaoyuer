@@ -24,3 +24,7 @@ target_link_libraries(kernelsu ${log-lib})
 
 add_library(adbroot SHARED adbroot.cc)
 target_link_libraries(adbroot ${log-lib})
+
+# 伪终端执行（MT 同款交互环境）
+add_library(ptyexec SHARED pty_exec.c)
+target_link_libraries(ptyexec ${log-lib} util)
