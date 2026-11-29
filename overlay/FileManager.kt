@@ -1293,9 +1293,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         PtyExec.close(ptyFd)
                                     }
                                     refreshTick += 1
-                                    return@launch
-                                }
-                            }
+                                    // 已用 PTY 跑完，跳过下面的 ProcessBuilder 分支
+                                } else {
                             val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             pb.redirectErrorStream(true)
                             pb.directory(java.io.File("/data/local/tmp"))
@@ -1321,6 +1320,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 }
                             }
                             proc.waitFor()
+                            }   // end else (ProcessBuilder 分支)
+                            }   // end if (PTY 可用)
                         } catch (t: Throwable) {
                             withContext(Dispatchers.Main) {
                                 termText = termText + "执行失败: " + (t.message ?: "") + "\n"
@@ -11683,3 +11684,37 @@ val AppTypography = androidx.compose.material3.Typography(
     displaySmall = androidx.compose.material3.Typography().displaySmall.copy(fontFamily = AppFontFamily)
 )
 
+
+
+// ─────────────────────────────────────────────────────────────
+// 伪终端执行（openpty + fork/exec），和 MT 管理器同款交互环境
+// 内联在 FileManager.kt 里，避免新增文件不被构建源集包含
+// ─────────────────────────────────────────────────────────────
+object PtyExec {
+    private val loaded: Boolean by lazy {
+        runCatching { System.loadLibrary("ptyexec"); true }.getOrDefault(false)
+    }
+
+    private external fun nativeOpenPty(cmd: String, rows: Int, cols: Int): Int
+    private external fun nativeRead(fd: Int, buf: ByteArray): Int
+    private external fun nativeWrite(fd: Int, buf: ByteArray): Int
+    private external fun nativeClose(fd: Int)
+
+    private val availCache: Boolean by lazy {
+        if (!loaded) false else runCatching { nativeOpenPty("true", 24, 80) >= 0 }.getOrDefault(false)
+    }
+    fun isAvailable(): Boolean = availCache
+
+    fun open(cmd: String, rows: Int = 24, cols: Int = 80): Int =
+        if (!loaded) -1 else runCatching { nativeOpenPty(cmd, rows, cols) }.getOrDefault(-1)
+
+    fun read(fd: Int, buf: ByteArray): Int =
+        runCatching { nativeRead(fd, buf) }.getOrDefault(-1)
+
+    fun write(fd: Int, data: String): Int =
+        runCatching { nativeWrite(fd, data.toByteArray()) }.getOrDefault(-1)
+
+    fun close(fd: Int) {
+        runCatching { nativeClose(fd) }
+    }
+}
