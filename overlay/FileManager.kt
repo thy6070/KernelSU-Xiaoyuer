@@ -5068,7 +5068,7 @@ private fun ProMaxIsland(
                                                                 "rm -rf " + q(trash))
                                                                 .redirectErrorStream(true).start().waitFor()
                                                         }
-                                                        writeFpsLog(appCtx, "撤回删除：成功 $okN 个，失败 $failN 个" + (if (failN > 0) "（$failed）" else ""))
+                                                        android.util.Log.i("XY-UNDO", "撤回删除：成功 $okN 个，失败 $failN 个" + (if (failN > 0) "（$failed）" else ""))
                                                     }
                                                     "move" -> {
                                                         op.src.forEachIndexed { i, src ->
