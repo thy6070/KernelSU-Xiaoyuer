@@ -9109,8 +9109,23 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                 sb.append("VAIDN=\$(printf '%s' '").append(uuid()).append("'); resetprop ro.vaid \"\$VAIDN\" 2>/dev/null && echo \"修改 ro.vaid：\$OVAID → \$VAIDN .OK\"; ")
                 sb.append("AAIDN=\$(printf '%s' '").append(uuid()).append("'); resetprop ro.aaid \"\$AAIDN\" 2>/dev/null && echo \"修改 ro.aaid：\$OAAID → \$AAIDN .OK\"; ")
                 sb.append("OAIDN=\$(printf '%s' '").append(uuid()).append("'); settings put secure oaid \"\$OAIDN\" 2>/dev/null && echo \"修改 oaid：\$OOAID → \$OAIDN .OK\"; ")
-                // DRM ID（Widevine device id）——删掉让系统重建（drmidswap 同款）
-                sb.append("rm -f /data/vendor/mediadrm/*.id /data/vendor/mediadrm/*.key 2>/dev/null; ")
+                // DRM ID（Widevine device id）——按 DRMID-Swap 模块的正确做法：
+                //   ① 先备份（可逆）② 杀 DRM 进程（不杀不会重新 provision）③ 清空 5 个目录
+                sb.append("DRMBK=").append(xyFlagRoot).append("/drmid_backup; ")
+                sb.append("if [ ! -f \"\$DRMBK/ok\" ]; then ")
+                sb.append("rm -rf \"\$DRMBK\" 2>/dev/null; mkdir -p \"\$DRMBK\" 2>/dev/null; ")
+                sb.append("for d in /data/vendor/mediadrm /data/mediadrm /data/misc/mediadrm /data/vendor/drm /data/drm; do ")
+                sb.append("[ -d \"\$d\" ] || continue; n=\$(echo \"\$d\" | sed 's#^/data/##; s#/#_#g'); ")
+                sb.append("mkdir -p \"\$DRMBK/\$n\" 2>/dev/null; cp -a \"\$d/.\" \"\$DRMBK/\$n/\" 2>/dev/null; done; ")
+                sb.append("touch \"\$DRMBK/ok\" 2>/dev/null; ")
+                sb.append("fi; ")
+                sb.append("for n in android.hardware.drm-service.widevine mediadrmserver android.hardware.drm-service.clearkey mediadrm drm; do ")
+                sb.append("p=\$(pidof \"\$n\" 2>/dev/null) || continue; for x in \$p; do kill -9 \"\$x\" 2>/dev/null; done; done; ")
+                sb.append("DRMN=0; ")
+                sb.append("for d in /data/vendor/mediadrm /data/mediadrm /data/misc/mediadrm /data/vendor/drm /data/drm; do ")
+                sb.append("[ -d \"\$d\" ] || continue; ")
+                sb.append("c=\$(ls -A \"\$d\" 2>/dev/null | wc -l); DRMN=\$((DRMN+c)); rm -rf \"\$d\"/* 2>/dev/null; done; ")
+                sb.append("echo \"清理 DRM ID：\$DRMN 个文件（已备份到 \$DRMBK，杀进程后系统会重新 provision） .OK\"; ")
                 // CPU 序列号：/proc/cpuinfo 可 bind mount 伪造（实测有效），没有 Serial 行就跳过
                 val cpuSerial = hex(16)
                 sb.append("if grep -q '^Serial' /proc/cpuinfo 2>/dev/null; then ")
@@ -9121,9 +9136,30 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                 sb.append("mount --bind ").append(xyFlagRoot).append("/fake_cpuinfo /proc/cpuinfo 2>/dev/null ")
                 sb.append("&& echo \"伪造 /proc/cpuinfo Serial：\$OSER → ").append(cpuSerial).append(" .OK\" ")
                 sb.append("|| echo \"伪造 /proc/cpuinfo Serial .NO\"; fi; ")
-                // 防设备标记：清 ano_tmp（游戏设备标记缓存）+ 锁定 persist 权限（000）
+                // 防设备标记：清 ano_tmp + 锁定 persist/nvdata（000）
                 sb.append("for u in 0 10 11 999; do rm -rf /data/user/\$u/").append(pkg).append("/files/ano_tmp 2>/dev/null; done; ")
                 sb.append("chmod -R 000 /mnt/vendor/persist/data 2>/dev/null; ")
+                // 更多厂商的标记分区（nvdata / persist 的其他挂载点）
+                sb.append("for p in /mnt/vendor/nvdata /mnt/vendor/persist /mnt/vendor/nvcfg /data/vendor/nvdata; do ")
+                sb.append("[ -d \"\$p\" ] && chmod -R 000 \"\$p\" 2>/dev/null; done; ")
+                // 从「官方未解锁」属性恢复（检测第一道：ro.debuggable / verifiedbootstate / flash.locked）
+                sb.append("RPN=''; for p in /system/bin/resetprop /system_ext/bin/resetprop /product/bin/resetprop /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop; do ")
+                sb.append("[ -x \"\$p\" ] && { RPN=\"\$p\"; break; }; done; ")
+                sb.append("if [ -n \"\$RPN\" ]; then ")
+                sb.append("\"\$RPN\" --delete persist.service.adb.enable 2>/dev/null; ")
+                sb.append("\"\$RPN\" --delete persist.service.debuggable 2>/dev/null; ")
+                sb.append("\"\$RPN\" --delete persist.zygote.app_data_isolation 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.debuggable 0 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.secure 1 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.adb.secure 1 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.boot.flash.locked 1 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.boot.verifiedbootstate green 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.secureboot.lockstate locked 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.boot.vbmeta.device_state locked 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.boot.avb_version 1.2 2>/dev/null; ")
+                sb.append("\"\$RPN\" ro.boot.vbmeta.avb_version 1.2 2>/dev/null; ")
+                sb.append("echo \"设备属性恢复：ro.debuggable=0 verifiedbootstate=green flash.locked=1 .OK\"; ")
+                sb.append("else echo \"设备属性恢复：未找到 resetprop .NO\"; fi; ")
                 // MAC / 蓝牙 / GSF 等更多标识（全随机）
                 val macNew = hex(12)
                 sb.append("settings put global wifi_mac ").append(macNew).append(" 2>/dev/null; ")
