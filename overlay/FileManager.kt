@@ -1301,19 +1301,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             "for f in " + list + "; do n=\$(basename \"\$f\"); cp -rf \"\$f\" " + q(arg.trimEnd('/') + "/") +
                                 " 2>/dev/null && echo \"复制 \$n .OK\" || echo \"复制 \$n .NO\"; done"
                         else ""
-                        "move" -> if (arg.isNotEmpty())
+                        "move" -> if (arg.isNotEmpty()) {
+                            val dstQ = q(arg.trimEnd('/') + "/")
                             "for f in " + list + "; do n=\$(basename \"\$f\"); " +
-                                "c=1; [ -d \"\$f\" ] && c=\$(find \"\$f\" -mindepth 1 | wc -l); " +
-                                "mv -f \"\$f\" " + q(arg.trimEnd('/') + "/") +
-                                " 2>/dev/null && echo \"移动 \$n（\$c 项）.OK\" || echo \"移动 \$n .NO\"; done"
-                        else ""
+                                "LST=\"\"; [ -d \"\$f\" ] && LST=\$(find \"\$f\" -type f 2>/dev/null); " +
+                                "if mv -f \"\$f\" " + dstQ + " 2>/dev/null; then " +
+                                "echo \"移动 \$n .OK\"; " +
+                                "if [ -n \"\$LST\" ]; then " +
+                                "for p in \$LST; do r=\${p#\"\$f\"/}; " +
+                                "if [ -e " + dstQ + "\"\$n/\$r\" ]; then echo \"  移动 \$r .OK\"; else echo \"  移动 \$r .NO\"; fi; done; " +
+                                "fi; " +
+                                "else echo \"移动 \$n .NO\"; fi; done"
+                        } else ""
                         else -> ""
                     }
                     if (cmd.isNotEmpty()) {
                         if (op == "delete") {
                             // 只保留本次备份：先清空回收站再备份
                             val trash = xyWorkRoot + "/xy_trash/last"
-                            val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; for f in " + list + "; do cp -a \"\$f\" " + q(trash) + "/ 2>/dev/null || true; done"
+                            // 逐个备份并记录（之前 || true 吞失败，回收站只留成功的那几个）
+                            val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; " +
+                                "for f in " + list + "; do " +
+                                "n=\$(basename \"\$f\"); " +
+                                "if cp -a \"\$f\" " + q(trash) + "/ 2>/dev/null; then echo \"备份 \$n .OK\"; " +
+                                "else echo \"备份 \$n .NO（撤回将不完整）\"; fi; done"
                             ProcessBuilder(suBin(), "--mount-master", "-c", prep).redirectErrorStream(true).start().waitFor()
                         }
                         // 删除不弹抽屉（撤回靠胶囊图标）；其他操作才显示日志
@@ -1419,6 +1430,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         // 移动/复制：iOS 弹窗进度（真进度：先统计源条目数，执行中轮询目标条目数）
                         val isMoveLike = op == "move" || op == "copy"
+                        // 解压也要逐行显示（unzip 会输出每个 inflating:）
+                        val isVerbose = isMoveLike || op == "unzip"
                         val dstPath = if (isMoveLike) (arg.trimEnd('/') + "/" + name) else ""
                         var pollJob: kotlinx.coroutines.Job? = null
                         if (isMoveLike) {
@@ -1444,7 +1457,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd + " >> '" + appCtx.cacheDir.absolutePath + "/xy_archive_log.txt' 2>&1")
                             .redirectErrorStream(true).start()
                         val txt: String
-                        if (isMoveLike) {
+                        if (isVerbose) {
                             // 逐行读：每个条目立即出现在抽屉里
                             val sbTxt = StringBuilder()
                             proc.inputStream.bufferedReader().useLines { lines ->
@@ -5031,17 +5044,31 @@ private fun ProMaxIsland(
                                                 val trash = xyWorkRoot + "/xy_trash/last"
                                                 when (op.kind) {
                                                     "delete" -> {
+                                                        // 逐个恢复并记录（之前 || true 会吞掉失败，看起来"只恢复了一个"）
+                                                        var okN = 0
+                                                        var failN = 0
+                                                        val failed = StringBuilder()
                                                         op.src.forEach { src ->
                                                             val name = src.substringAfterLast('/')
                                                             val dir = src.substringBeforeLast('/', "/")
+                                                            val r = try {
+                                                                ProcessBuilder(suBin(), "--mount-master", "-c",
+                                                                    "cp -a " + q(trash + "/" + name) + " " + q(dir + "/") +
+                                                                        " 2>&1; test -e " + q(src) + " && echo __OK__")
+                                                                    .redirectErrorStream(true).start()
+                                                            } catch (t: Throwable) { null }
+                                                            val outTxt = r?.let {
+                                                                val o = it.inputStream.bufferedReader().readText(); it.waitFor(); o
+                                                            } ?: ""
+                                                            if (outTxt.contains("__OK__")) okN++ else { failN++; failed.append(name).append(" ") }
+                                                        }
+                                                        // 只有全部成功才清回收站（否则保留，能再试）
+                                                        if (failN == 0) {
                                                             ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                                "cp -a " + q(trash + "/" + name) + " " + q(dir + "/") + " 2>/dev/null || true")
+                                                                "rm -rf " + q(trash))
                                                                 .redirectErrorStream(true).start().waitFor()
                                                         }
-                                                        // 撤销完成：清空回收站
-                                                        ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                            "rm -rf " + q(trash))
-                                                            .redirectErrorStream(true).start().waitFor()
+                                                        logLine("撤回删除：成功 $okN 个，失败 $failN 个" + (if (failN > 0) "（$failed）" else ""))
                                                     }
                                                     "move" -> {
                                                         op.src.forEachIndexed { i, src ->
