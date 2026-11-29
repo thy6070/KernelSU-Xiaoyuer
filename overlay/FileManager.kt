@@ -1284,14 +1284,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
                     val list = paths.joinToString(" ") { q(it) }
                     val cmd = when (op) {
-                        "delete" -> "rm -rf " + list
+                        "delete" -> if (arg.isNotEmpty() || arg.isEmpty())
+                            "for f in " + list + "; do n=\$(basename \"\$f\"); rm -rf \"\$f\" 2>/dev/null && echo \"删除 \$n .OK\" || echo \"删除 \$n .NO\"; done"
+                        else ""
+                        // 多选解压：每个包解压到对面目录下自己的子目录（避免同名冲突）
+                        "unzip" -> if (arg.isNotEmpty()) {
+                            val base = arg.trimEnd('/')
+                            "for f in " + list + "; do " +
+                                "n=\$(basename \"\$f\"); n=\${n%.zip}; " +
+                                "echo \"-- 解压 \$n --\"; " +
+                                "mkdir -p " + q(base) + "/\"\$n\" 2>/dev/null; " +
+                                "unzip -o \"\$f\" -d " + q(base) + "/\"\$n\" 2>&1 | sed 's/^/  /'; " +
+                                "[ -d " + q(base) + "/\"\$n\" ] && echo \"解压 \$n .OK\" || echo \"解压 \$n .NO\"; done"
+                        } else ""
                         "copy" -> if (arg.isNotEmpty())
                             "for f in " + list + "; do n=\$(basename \"\$f\"); cp -rf \"\$f\" " + q(arg.trimEnd('/') + "/") +
                                 " 2>/dev/null && echo \"复制 \$n .OK\" || echo \"复制 \$n .NO\"; done"
                         else ""
                         "move" -> if (arg.isNotEmpty())
-                            "for f in " + list + "; do n=\$(basename \"\$f\"); mv -f \"\$f\" " + q(arg.trimEnd('/') + "/") +
-                                " 2>/dev/null && echo \"移动 \$n .OK\" || echo \"移动 \$n .NO\"; done"
+                            "for f in " + list + "; do n=\$(basename \"\$f\"); " +
+                                "c=1; [ -d \"\$f\" ] && c=\$(find \"\$f\" -mindepth 1 | wc -l); " +
+                                "mv -f \"\$f\" " + q(arg.trimEnd('/') + "/") +
+                                " 2>/dev/null && echo \"移动 \$n（\$c 项）.OK\" || echo \"移动 \$n .NO\"; done"
                         else ""
                         else -> ""
                     }
@@ -1302,14 +1316,52 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; for f in " + list + "; do cp -a \"\$f\" " + q(trash) + "/ 2>/dev/null || true; done"
                             ProcessBuilder(suBin(), "--mount-master", "-c", prep).redirectErrorStream(true).start().waitFor()
                         }
+                        // 删除不弹抽屉（撤回靠胶囊图标）；其他操作才显示日志
+                        val opName = when (op) {
+                            "delete" -> "删除"; "move" -> "移动"; "copy" -> "复制"; "unzip" -> "解压"; else -> op
+                        }
+                        if (op != "delete") {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                termDrawerTitle = opName + " " + paths.size + " 项"
+                                termDrawer = opName + " " + paths.size + " 项 → " + arg + "\n"
+                            }
+                        }
                         val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd + " >> '" + appCtx.cacheDir.absolutePath + "/xy_archive_log.txt' 2>&1")
                             .redirectErrorStream(true).start()
-                        proc.inputStream.bufferedReader().readText()
+                        // 逐行读：每个条目立即出现 .OK / .NO
+                        val sbAll = StringBuilder()
+                        proc.inputStream.bufferedReader().useLines { lines ->
+                            lines.forEach { ln ->
+                                if (ln.isNotBlank()) {
+                                    sbAll.append(ln).append("\n")
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        termDrawer = (termDrawer ?: "") + ln + "\n"
+                                    }
+                                }
+                            }
+                        }
                         proc.waitFor()
+                        if (op != "delete") {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                termDrawer = (termDrawer ?: "") + "完成 .OK\n"
+                                termDrawerConfirm = { termDrawerConfirm = null }
+                            }
+                        }
                         when (op) {
                             "delete" -> pendingUndo = UndoOp("delete", paths)
                             "move" -> pendingUndo = UndoOp("move", paths, listOf(arg))
                             "copy" -> pendingUndo = UndoOp("copy", paths, listOf(arg))
+                            "unzip" -> {
+                                // 解压撤回 = 删掉刚解出来的子目录
+                                pendingUndo = UndoOp("delete", paths.map {
+                                    arg.trimEnd('/') + "/" + it.substringAfterLast('/').removeSuffix(".zip")
+                                })
+                                // 在对面目录里高亮第一个解出来的
+                                val firstOut = arg.trimEnd('/') + "/" + paths.first().substringAfterLast('/').removeSuffix(".zip")
+                                FileLocate.side = if (longPressFromRight) "L" else "R"
+                                FileLocate.path = firstOut
+                                FileLocate.tick += 1
+                            }
                             else -> pendingUndo = null
                         }
                     }
@@ -1329,11 +1381,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     val dir = srcPath.substringBeforeLast('/', "/")
                     val name = srcPath.substringAfterLast('/')
                     val cmd = when (op) {
-                        "move" -> "if mv -f " + q(srcPath) + " " + q(arg.trimEnd('/') + "/") +
-                            " 2>/dev/null; then echo \"移动 " + name.replace("\\", "\\\\").replace("\"", "\\\"") + " .OK\"; else echo \"移动 " +
+                        "move" -> "c=1; [ -d " + q(srcPath) + " ] && c=\$(find " + q(srcPath) + " -mindepth 1 | wc -l); " +
+                            "if mv -f " + q(srcPath) + " " + q(arg.trimEnd('/') + "/") +
+                            " 2>/dev/null; then echo \"移动 " + name.replace("\\", "\\\\").replace("\"", "\\\"") + "（\$c 项）.OK\"; else echo \"移动 " +
                             name.replace("\\", "\\\\").replace("\"", "\\\"") + " .NO\"; fi"
-                        "copy" -> "if cp -rf " + q(srcPath) + " " + q(arg.trimEnd('/') + "/") +
-                            " 2>/dev/null; then echo \"复制 " + name.replace("\\", "\\\\").replace("\"", "\\\"") + " .OK\"; else echo \"复制 " +
+                        "copy" -> "c=1; [ -d " + q(srcPath) + " ] && c=\$(find " + q(srcPath) + " -mindepth 1 | wc -l); " +
+                            "if cp -rf " + q(srcPath) + " " + q(arg.trimEnd('/') + "/") +
+                            " 2>/dev/null; then echo \"复制 " + name.replace("\\", "\\\\").replace("\"", "\\\"") + "（\$c 项）.OK\"; else echo \"复制 " +
                             name.replace("\\", "\\\\").replace("\"", "\\\"") + " .NO\"; fi"
                         "zip" -> "cd " + q(dir) + " && tar -czf " + q(name + ".tar.gz") + " " + q(name)
                         "unzip" -> {
@@ -7854,6 +7908,7 @@ private fun FsRow(
     multiMode: Boolean = false,
     onSwipeSelect: () -> Unit = {},
     onSwipeDeselect: () -> Unit = {},
+    onToggleSelect: () -> Unit = {},
     onLongPressEnterMulti: () -> Unit = {},
     onRowPos: (Float) -> Unit = {},
     isPressed: Boolean = false,
@@ -7933,7 +7988,7 @@ private fun FsRow(
                 fontFamily = AppFontFamily,
                 color = Color(TEXT_COLOR)
             )
-            // 文件大小：极淡的小字（不抢文件名视线）
+            // 文件大小：极淡的小字（不抢文件名视线）；点它也能多选
             if (!isDir && sizeText.isNotEmpty()) {
                 Text(
                     text = sizeText,
@@ -7942,10 +7997,44 @@ private fun FsRow(
                     maxLines = 1,
                     color = Color(0x33000000),
                     textAlign = TextAlign.End,
-                    modifier = Modifier.padding(start = 6.dp, end = 4.dp)
+                    modifier = Modifier
+                        .padding(start = 6.dp, end = 2.dp)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { onToggleSelect() }
                 )
             }
-
+            // 多选圆点：分割线外，点它切换选中（○ → 蓝色 ✓）
+            Box(
+                modifier = Modifier
+                    .padding(start = 4.dp, end = 4.dp)
+                    .size(20.dp)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { onToggleSelect() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (multiSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color(0xFF007AFF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✓", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .border(1.2.dp, Color(0x55000000), androidx.compose.foundation.shape.CircleShape)
+                    )
+                }
+            }
         }
         if (!isLast) {
             Box(
@@ -8413,63 +8502,8 @@ private val RT_DRIVER_MIRRORS = listOf(
 // 改机型（iOS 风格选择 → resetprop 伪装）
 internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
-        // ── 小米（2026）──
-        "【小米】Xiaomi 16 Pro", "【小米】Xiaomi 16 Ultra", "【小米】Xiaomi 16",
-        "【小米】Xiaomi Pad 9 Pro", "【小米】Xiaomi MIX Fold 5",
-        // ── 小米（2025）──
-        "【小米】Xiaomi 15 Pro", "【小米】Xiaomi 15 Ultra", "【小米】Xiaomi 15S Pro",
-        "【小米】Xiaomi 14 Ultra", "【小米】Xiaomi Pad 8 Pro", "【小米】Xiaomi Pad 7 Ultra",
-        "【小米】Xiaomi MIX Fold 4",
-        // ── 红米（2026）──
-        "【红米】Redmi K Pad 2", "【红米】Redmi K Pad", "【红米】Redmi K90 Pro Max", "【红米】Redmi K90 Pro", "【红米】Redmi K90",
-        "【红米】Redmi Turbo 5 Pro", "【红米】Redmi Pad 3 Pro",
-        // ── 红米（2025）──
-        "【红米】Redmi K80 Pro", "【红米】Redmi K80 Ultra", "【红米】Redmi K70 Pro",
-        "【红米】Redmi Turbo 4", "【红米】Redmi Pad 2 Pro",
-        // ── 华为（2026）──
-        "【华为】Mate 80 Pro Max", "【华为】Mate 80 Pro", "【华为】Mate 80",
-        "【华为】Pura 90 Ultra", "【华为】Mate X7", "【华为】MatePad Pro 14.2",
-        // ── 华为（2025）──
-        "【华为】Mate 70 Pro", "【华为】Mate 70 RS", "【华为】Pura 70 Ultra",
-        "【华为】Mate X6", "【华为】MatePad Pro 13.2",
-        // ── OPPO（2026）──
-        "【OPPO】Find X9 Pro", "【OPPO】Find X9 Ultra", "【OPPO】Find N6",
-        "【OPPO】Pad 5 Pro",
-        // ── OPPO（2025）──
-        "【OPPO】Find X8 Pro", "【OPPO】Find X8 Ultra", "【OPPO】Find N5",
-        "【OPPO】Pad 4 Pro",
-        // ── vivo（2026）──
-        "【vivo】X300 Pro", "【vivo】X300 Ultra", "【vivo】X Fold 5",
-        "【vivo】Pad 4 Pro",
-        // ── vivo（2025）──
-        "【vivo】X200 Pro", "【vivo】X200 Ultra", "【vivo】X Fold 4 Pro",
-        "【vivo】Pad 3 Pro",
-        // ── 真我 ──
-        "【真我】GT7 Pro", "【真我】GT7", "【真我】GT Neo7", "【真我】Pad 2 Pro",
-        // ── 一加（2026）──
-        "【一加】OnePlus 15", "【一加】OnePlus 15T", "【一加】OnePlus Ace 6 Pro",
-        "【一加】OnePlus Pad 4",
-        // ── 一加（2025）──
-        "【一加】OnePlus 13", "【一加】OnePlus 13T", "【一加】OnePlus Ace 5 Pro",
-        "【一加】OnePlus Pad 3",
-        // ── iQOO（2026）──
-        "【iQOO】iQOO 15", "【iQOO】iQOO Neo11 Pro", "【iQOO】iQOO Pad 4 Pro",
-        // ── iQOO（2025）──
-        "【iQOO】iQOO 13", "【iQOO】iQOO Neo10 Pro", "【iQOO】iQOO Pad 3 Pro",
-        // ── 红魔（2026）──
-        "【红魔】RedMagic 11 Pro+", "【红魔】RedMagic 11 Pro", "【红魔】RedMagic 11",
-        // ── 红魔（2025）──
-        "【红魔】RedMagic 10 Pro", "【红魔】RedMagic 10", "【红魔】RedMagic Pad 3 Pro",
-        // ── 荣耀（2026）──
-        "【荣耀】Magic8 Pro", "【荣耀】Magic8 RSR", "【荣耀】Magic V4",
-        "【荣耀】GT2 Pro",
-        // ── 荣耀（2025）──
-        "【荣耀】Magic7 Pro", "【荣耀】Magic7 RSR", "【荣耀】Magic V3",
-        "【荣耀】GT Pro", "【荣耀】Pad V9",
-        // ── 三星 ──
-        "【三星】Galaxy S25 Ultra", "【三星】Galaxy Z Fold 6",
-        // ── ROG ──
-        "【ROG】Phone 9 Pro"
+        // 目前只保留这一个（其他机型改了指纹不一致，检测还是会认出原机）
+        "【红米】Redmi K Pad 2"
     )
     uiPickerTitle = "选择机型"
     uiPickerIcons = null
@@ -10538,20 +10572,24 @@ class FpsOverlayService : Service() {
         } catch (t: Throwable) {}
         if (text.isBlank()) return null
         val pkg = activePkg
-        if (pkg.isEmpty()) return null
-        var best = -1.0
+        var bestByName = -1.0
+        var bestAny = -1.0
         for (line in text.lines()) {
             if (line.isBlank()) continue
             if (line.startsWith("tid") || line.contains("dfps_ceiling") || line.contains("policy")) continue
             val cols = line.split(Regex("\\s+")).filter { it.isNotEmpty() }
             if (cols.size < 4) continue
             val name = cols.getOrNull(2) ?: continue
-            val hit = name.contains(pkg) || pkg.contains(name) || name.endsWith(pkg.takeLast(12))
-            if (!hit) continue
             val cur = cols.getOrNull(3)?.toDoubleOrNull() ?: continue
-            if (cur > best) best = cur
+            if (cur > bestAny) bestAny = cur
+            if (pkg.isEmpty()) continue
+            val hit = name.contains(pkg) || pkg.contains(name) || name.endsWith(pkg.takeLast(12))
+            if (hit && cur > bestByName) bestByName = cur
         }
-        return if (best >= 0.0) best else null
+        // 包名命中优先；否则取全局最大（MTK 的 name 常是 "main"，那就是前台渲染帧率）
+        if (bestByName >= 0.0) return bestByName
+        if (bestAny >= 0.0) return bestAny
+        return null
     }
 
     private fun readFpsgoFpsOld(): Double? {
@@ -10585,14 +10623,14 @@ class FpsOverlayService : Service() {
     }
 
     private fun readDaemonFps(): Double? {
-        // 三级数据源，逐级自愈：
-        //   ① fpsbinder2（binder 直连，最快）
-        //   ② MTK fpsgo（root 缓存，联发科最稳）
-        //   ③ dumpsys --latency（全品牌通用兜底，慢但覆盖最广）
-        val raw = readRawFps()
-        if (raw != null && raw > 0.5) return raw
+        // 数据源优先级（按可靠性排）：
+        //   ① MTK fpsgo：直接给「前台渲染帧率」，不依赖 layer 名匹配（最可靠）
+        //   ② fpsbinder2：binder 直连 SF，但 layer 匹配在部分机型失效
+        //   ③ dumpsys --latency：全品牌通用兜底
         val go = readFpsgoFps()
         if (go != null && go > 0.5) return go
+        val raw = readRawFps()
+        if (raw != null && raw > 0.5) return raw
 
         // ③ 通用兜底：直接 dumpsys --latency（2 秒节流，避免频繁开 shell）
         val now = System.currentTimeMillis()
@@ -10750,7 +10788,8 @@ class FpsOverlayService : Service() {
                 candidates = pool
                 candIdx = 0
                 failCount = 0
-                layerName = pool.first()
+                // 优先取「最后一个」（z-order 最高的通常是前台 App 的层）
+                layerName = pool.lastOrNull() ?: pool.first()
                 return
             }
             candidates = emptyList()
