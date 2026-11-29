@@ -7670,6 +7670,11 @@ private fun BrowserPane(
                 multiMode = multiMode,
                 onSwipeSelect = { onMultiSelect(rowPath) },
                 onSwipeDeselect = { onMultiDeselect(rowPath) },
+                // 关键：点小圆点/大小文字切换多选（之前漏传这个 lambda，点了永远空执行）
+                onToggleSelect = {
+                    multiMode = true
+                    if (multiSel.contains(rowPath)) onMultiDeselect(rowPath) else onMultiSelect(rowPath)
+                },
                 onLongPressEnterMulti = { multiMode = true },
                 onRowPos = { y -> onRowPos(rowPath, y) },
                 isPressed = pressedPath == rowPath,
@@ -8004,36 +8009,6 @@ private fun FsRow(
                             indication = null
                         ) { onToggleSelect() }
                 )
-            }
-            // 多选圆点：分割线外，点它切换选中（○ → 蓝色 ✓）
-            Box(
-                modifier = Modifier
-                    .padding(start = 4.dp, end = 4.dp)
-                    .size(20.dp)
-                    .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null
-                    ) { onToggleSelect() },
-                contentAlignment = Alignment.Center
-            ) {
-                if (multiSelected) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(Color(0xFF007AFF)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("✓", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .border(1.2.dp, Color(0x55000000), androidx.compose.foundation.shape.CircleShape)
-                    )
-                }
             }
         }
         if (!isLast) {
