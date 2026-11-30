@@ -3688,7 +3688,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 termDrawer = null
                 termDrawerIcon = null        // 清空图标，避免下次显示上一个的
                 termDrawerConfirm = null
-                termHideTick += 1            // 触发灵动岛摇摆（所有收起路径统一走这里）
+                termHideTick += 1
             }
         }
         // 外部请求收起（带下滑动画）
@@ -3790,22 +3790,31 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     .background(Color(0x33000000))
                             )
                         }
-                        // 每行按索引错开做「淡入 + 上滑」动画（不是延迟内容，是动画错峰）
+                        // 和文件管理器一致的入场：从小到大(0.90→1) + 淡入 + 模糊(3dp→0)，逐行错开
                         val lineAlpha = remember(i, ln) { androidx.compose.animation.core.Animatable(0f) }
-                        val lineShift = remember(i, ln) { androidx.compose.animation.core.Animatable(10f) }
+                        val lineScale = remember(i, ln) { androidx.compose.animation.core.Animatable(0.90f) }
                         LaunchedEffect(i, ln) {
-                            kotlinx.coroutines.delay((i % 12) * 45L)
+                            kotlinx.coroutines.delay((i % 12) * 32L)
                             kotlinx.coroutines.coroutineScope {
-                                launch { lineShift.animateTo(0f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-                                lineAlpha.animateTo(1f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                val ease = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
+                                launch { lineScale.animateTo(1f, tween(520, easing = ease)) }
+                                lineAlpha.animateTo(1f, tween(420, easing = ease))
                             }
                         }
                         Row(
                             modifier = Modifier
                                 .padding(horizontal = 16.dp, vertical = 1.dp)
+                                .then(
+                                    if (lineAlpha.value < 0.98f) {
+                                        Modifier.blur(((1f - lineAlpha.value) * 3f).dp)
+                                    } else Modifier
+                                )
                                 .graphicsLayer {
                                     alpha = lineAlpha.value
-                                    translationY = lineShift.value
+                                    val ls = lineScale.value
+                                    scaleX = ls
+                                    scaleY = ls
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                                 },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -4094,7 +4103,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             input = termInput,
             onInputChange = { termInput = it },
             onRun = { termRun() },
-            onExit = { termFull = false }
+            onExit = {
+                termFull = false
+                termHideTick += 1      // 全屏终端收起 → 灵动岛左右摇摆
+            }
         )
     }
 
@@ -4918,8 +4930,10 @@ private fun ProMaxIsland(
     val bounce = remember { Animatable(0f) }
     // 终端收起（termHideTick 变化）也要晃一下，和其它收起一致
     LaunchedEffect(expanded, selectedFile, termHideTick) {
+        android.util.Log.i("XY-SWAY", "bounce start tick=$termHideTick expanded=$expanded sel=$selectedFile")
         bounce.snapTo(0f)
         bounce.animateTo(1f, tween(1000))
+        android.util.Log.i("XY-SWAY", "bounce end")
     }
     val bt = bounce.value
     val bump = 1f + 0.06f * sin(bt * PI.toFloat())
