@@ -1300,9 +1300,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "chmod 777 \"\$XD\" 2>/dev/null ; " +
                                             "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
-                                            "if command -v bash >/dev/null 2>&1; then BIN=bash; " +
-                                            "elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
-                                            "else BIN=sh; fi; " +
+                                            // ① 先看 shebang（#!/usr/bin/python3 / #!/bin/perl / #!/system/bin/sh …）
+                                            //    找到就用对应解释器，找不到再回退 bash/sh
+                                            "BIN=\"\" ; " +
+                                            "SB=\$(head -c 128 \"\$XD\" 2>/dev/null | head -1 | sed -n 's|^#!\\s*\\([^ ]*\\).*|\\1|p') ; " +
+                                            "if [ -n \"\$SB\" ]; then " +
+                                            "  if [ -x \"\$SB\" ]; then BIN=\"\$SB\" ; " +
+                                            "  elif [ -x /system/bin/\"\$(basename \"\$SB\")\" ]; then BIN=/system/bin/\"\$(basename \"\$SB\")\" ; " +
+                                            "  elif command -v \"\$(basename \"\$SB\")\" >/dev/null 2>&1; then BIN=\"\$(command -v \"\$(basename \"\$SB\")\")\" ; " +
+                                            "  else echo \"[提示] shebang 解释器不存在：\$SB，改用 bash/sh\" ; fi ; " +
+                                            "fi ; " +
+                                            "if [ -z \"\$BIN\" ]; then " +
+                                            "  if command -v bash >/dev/null 2>&1; then BIN=bash; " +
+                                            "  elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
+                                            "  else BIN=sh; fi ; " +
+                                            "fi ; " +
+                                            "echo \"[解释器] \$BIN\" ; " +
                                             "cd / ; " +
                                             // 大于 2MB 的脚本才做性能优化（大核 + 高优先级），避免拖累游戏帧率
                                             "SZ=\$(stat -c%s \"\$XD\" 2>/dev/null || echo 0) ; " +
@@ -1310,21 +1323,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             // 关键：绑「小核」+ 降优先级，把大核让给游戏，执行脚本时游戏不卡
                                             "echo \"[优化] \$SZ 字节，绑定小核 + 最低优先级，不抢游戏大核\" ; " +
                                             // 适配任意 SoC：按各核 max_freq 找最低频那一档当小核（MTK 0-3 / 高通 0 / 麒麟 0-3 都能正确识别）
-                                            "NC=\$(nproc 2>/dev/null || echo 8) ; " +
-                                            "MINF=\"\" ; MASK=\"\" ; " +
+                                            "NC=\$(ls -d /sys/devices/system/cpu/cpu[0-9]* 2>/dev/null | wc -l) ; " +
+                                            "[ \"\$NC\" -gt 0 ] 2>/dev/null || NC=8 ; " +
+                                            "MASK=0 ; " +
                                             "for c in \$(seq 0 \$((NC-1))); do " +
                                             "  f=\$(cat /sys/devices/system/cpu/cpu\$c/cpufreq/cpuinfo_max_freq 2>/dev/null || cat /sys/devices/system/cpu/cpu\$c/cpufreq/scaling_max_freq 2>/dev/null || echo 0) ; " +
                                             "  echo \"\$c \$f\" ; " +
                                             "done > /data/local/tmp/.cpus$$ ; " +
                                             "MINF=\$(sort -k2 -n /data/local/tmp/.cpus$$ | head -1 | awk '{print \$2}') ; " +
                                             "if [ -n \"\$MINF\" ] && [ \"\$MINF\" -gt 0 ] 2>/dev/null; then " +
-                                            "  MASK=\$(awk -v m=\"\$MINF\" '$2==m{printf (n++?\",\":\"\") $1}' /data/local/tmp/.cpus$$) ; " +
+                                            "  for _c in \$(awk -v m=\"\$MINF\" '$2==m{print $1}' /data/local/tmp/.cpus$$); do MASK=\$(( MASK | (1 << _c) )) ; done ; " +
                                             "fi ; " +
                                             "rm -f /data/local/tmp/.cpus$$ ; " +
                                             // 识别失败兜底：前一半核
-                                            "[ -z \"\$MASK\" ] && MASK=\$(seq -s, 0 \$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) ))) ; " +
-                                            "echo \"[优化] 小核掩码=\$MASK（共 \$NC 核）\" ; " +
-                                            "if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset -c \"\$MASK\" \"\$BIN\" \"\$XD\" 2>&1 ; " +
+                                            "if [ \"\$MASK\" = \"0\" ]; then _L=\$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); MASK=\$(( (1 << (_L+1)) - 1 )) ; fi ; " +
+                                            "HEX=\$(printf '%x' \"\$MASK\") ; " +
+                                            "echo \"[优化] 小核掩码=0x\$HEX（共 \$NC 核）\" ; " +
+                                            "if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset \"0x\$HEX\" \"\$BIN\" \"\$XD\" 2>&1 ; " +
                                             "else nice -n 19 \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
                                             "else \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
                                             "rm -f \"\$XD\""
@@ -5058,7 +5073,7 @@ private fun ProMaxIsland(
             1f,
             // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
             tween(
-                durationMillis = 1500,
+                durationMillis = 1200,
                 easing = androidx.compose.animation.core.FastOutSlowInEasing
             )
         )
@@ -5068,11 +5083,11 @@ private fun ProMaxIsland(
     // 前 12% 静止 → 升到 1.072 → 缓慢回落到 1.0
     val bumpPhase = ((bt - 0.12f) / 0.88f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
-    val bump = 1f + 0.072f * bumpEnv
+    val bump = 1f + 0.088f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
-    val sway = 8f * sin(bt * 9.424778f) * (1f - bt)
+    val sway = 10f * sin(bt * 9.424778f) * (1f - bt)
     // 轻微上浮，增加"弹起"感
-    val lift = -5f * sin(bt * PI.toFloat())
+    val lift = -6f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
     val wingPress = remember { Animatable(0f) }
@@ -5302,15 +5317,40 @@ private fun ProMaxIsland(
                         )
                     }
                 } else if (terminalMode || (running && expanded)) {
+                    val tmAppear = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.90f) }
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        tmAppear.animateTo(1f, tween(380, easing = zyEase))
+                    }
                     YukiWave(
                         color = Color(0xFFFFB6C8),
                         running = running,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (tmAppear.value < 0.98f) Modifier.blur(((1f - tmAppear.value) * 3f).dp) else Modifier
+                            )
+                            .graphicsLayer {
+                                val sc = tmAppear.value
+                                scaleX = sc; scaleY = sc
+                            }
                     )
                 } else if (sel != null || longPressPath != null) {
+                    val smAppear = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.90f) }
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        smAppear.animateTo(1f, tween(380, easing = zyEase))
+                    }
                     Text(
                         text = if (longPressPath != null) longPressPath.substringAfterLast('/') else selName,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (smAppear.value < 0.98f) Modifier.blur(((1f - smAppear.value) * 3f).dp) else Modifier
+                            )
+                            .graphicsLayer {
+                                val sc = smAppear.value
+                                scaleX = sc; scaleY = sc
+                            }
+                            .padding(horizontal = 8.dp),
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -5479,11 +5519,21 @@ private fun ProMaxIsland(
                     animationSpec = tween(220),
                     label = "contentAlpha"
                 )
+                // 和文件管理器一致的入场：从小到大 + 模糊到清晰（0→1 由 contentAlpha 驱动）
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (contentAlpha < 0.98f) Modifier.blur(((1f - contentAlpha) * 3f).dp)
+                            else Modifier
+                        )
                         .graphicsLayer {
                             alpha = contentAlpha
+                            // 0.90 → 1.0
+                            val sc = 0.90f + contentAlpha * 0.10f
+                            scaleX = sc
+                            scaleY = sc
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                         }
                         .animateContentSize(animationSpec = tween(260, easing = zyEase))
                 ) {
@@ -8344,7 +8394,7 @@ private fun FsRow(
         if (animateIn && !rowVisible) {
             // 以屏幕可见第一行为起点；越往下的行越晚，形成一道向下的波
             // 延迟压到 8ms/行、最多 6 行（原来 32ms×14 = 448ms，乱滚时会算出 1 秒多 → 空白）
-            val rel = (index - animBase).coerceIn(0, 6)
+            val rel = (index - animBase).coerceIn(0, 5)
             kotlinx.coroutines.delay(rel * 8L)
             rowVisible = true
         }
