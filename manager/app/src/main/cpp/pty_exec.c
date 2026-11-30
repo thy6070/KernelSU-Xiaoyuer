@@ -108,3 +108,25 @@ JNIEXPORT void JNICALL
 Java_com_tencent_THY_ui_screen_PtyExec_nativeClose(JNIEnv *env, jclass clazz, jint fd) {
     if (fd >= 0) close(fd);
 }
+
+
+// ── 显式注册：不依赖符号名（LTO/--exclude-libs 可能把 JNI 符号剥掉）──
+static const JNINativeMethod g_methods[] = {
+    { "nativeOpenPty", "(Ljava/lang/String;II)I", (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty },
+    { "nativeRead",    "(I[B)I",                  (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeRead },
+    { "nativeWrite",   "(I[B)I",                  (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeWrite },
+    { "nativeClose",   "(I)V",                    (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeClose },
+};
+
+JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **) &env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    jclass cls = (*env)->FindClass(env, "com/tencent/THY/ui/screen/PtyExec");
+    if (!cls) return JNI_ERR;
+    if ((*env)->RegisterNatives(env, cls, g_methods, sizeof(g_methods) / sizeof(g_methods[0])) != 0) {
+        LOGE("RegisterNatives failed");
+        return JNI_ERR;
+    }
+    LOGI("JNI_OnLoad ok, registered %d methods", (int)(sizeof(g_methods) / sizeof(g_methods[0])));
+    return JNI_VERSION_1_6;
+}
