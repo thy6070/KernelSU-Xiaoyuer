@@ -1279,9 +1279,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 }
                             }
                             withContext(Dispatchers.Main) { termText = termText + "\n[debug] " + _dbg }
+                            // ── 详细诊断日志（每步写 fps 日志，定位卡在哪）──
+                            fun xlog(m: String) {
+                                android.util.Log.i("XY-EXEC", m)
+                                runCatching { java.io.File(appCtx.filesDir, "执行日志.txt").appendText(
+                                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " " + m + "\n") }
+                            }
+                            xlog("开始执行: " + p)
+                            xlog("PTY可用=" + PtyExec.isAvailable() + " isZip=" + lower.endsWith(".zip") + " isApk=" + isApk(p))
+                            xlog("cmd长度=" + cmd.length + " cmd=" + cmd.take(300))
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
                                 val ptyFd = PtyExec.open(cmd)
+                                xlog("PTY open 结果 fd=" + ptyFd)
                                 if (ptyFd >= 0) {
                                     activePtyFd = ptyFd
                                     try {
@@ -1306,9 +1316,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         activePtyFd = -1
                                         PtyExec.close(ptyFd)
                                     }
+                                    xlog("PTY 读取结束，输出长度=" + termText.length)
                                     refreshTick += 1
                                     // 已用 PTY 跑完，跳过下面的 ProcessBuilder 分支
                                 } else {
+                            xlog("走 ProcessBuilder: suBin=" + suBin())
                             val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             pb.redirectErrorStream(true)
                             pb.directory(java.io.File("/data/local/tmp"))
