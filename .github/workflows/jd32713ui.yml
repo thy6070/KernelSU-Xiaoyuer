@@ -113,6 +113,11 @@ jobs:
           S=src/manager/app/src/main/java/me/weishu/kernelsu
           cp overlay/MainActivity.kt $S/ui/MainActivity.kt
           cp overlay/FileManager.kt $S/ui/screen/FileManager.kt
+          # 原生 PTY 库（git checkout 上游会覆盖，必须在这里重新拷回）
+          cp manager/app/src/main/cpp/CMakeLists.txt src/manager/app/src/main/cpp/CMakeLists.txt
+          cp manager/app/src/main/cpp/pty_exec.c src/manager/app/src/main/cpp/pty_exec.c
+          echo "pty_exec.c: $(ls -la src/manager/app/src/main/cpp/pty_exec.c 2>/dev/null || echo MISSING)"
+          echo "ptyexec in cmake: $(grep -c ptyexec src/manager/app/src/main/cpp/CMakeLists.txt || echo 0)"
           cp overlay/CardLogin.kt $S/ui/screen/CardLogin.kt
           cp overlay/FileLocate.kt $S/ui/screen/FileLocate.kt
           cp overlay/IntentDispatcher.kt $S/ui/navigation3/IntentDispatcher.kt
