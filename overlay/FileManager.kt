@@ -1290,7 +1290,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         // 反检测：复制到 /data/local/tmp 随机隐藏名，777 权限，root 执行后立即删除
                                         // （任何原目录都能跑；/data/local/tmp 一定可执行）
                                         "XD=/data/local/tmp/.x\$(date +%S)$$ ; " +
-                                            "cp -f " + shq(p) + " \"\$XD\" 2>/dev/null ; " +
+                                            "if ! cp -f " + shq(p) + " \"\$XD\"; then echo \"复制失败: " + shq(p) + "\" ; fi ; " +
                                             "chmod 777 \"\$XD\" 2>/dev/null ; " +
                                             "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
