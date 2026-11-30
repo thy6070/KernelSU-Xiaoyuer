@@ -1303,17 +1303,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // #1320 流程；诊断步骤只写日志文件（不占用终端输出）
-                                        "LG=/sdcard/执行日志.txt ; " +
-                                            "echo '[1/4] 复制到 tmp…' >> \"\$LG\" ; " +
-                                            "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>>\"\$LG\" ; " +
-                                            "echo '[1/4] cp 退出码='\$? >> \"\$LG\" ; " +
-                                            "ls -l /data/local/tmp/xy_exec.sh >> \"\$LG\" 2>&1 ; " +
-                                            "chmod 777 /data/local/tmp/xy_exec.sh ; " +
-                                            "echo '[2/4] 开始执行脚本' >> \"\$LG\" ; " +
+                                        // 完全按 #1320 原样（那版实测能执行）
+                                        "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
-                                            "echo '[3/4] 脚本退出码='\$? >> \"\$LG\" ; " +
-                                            "rm -f /data/local/tmp/xy_exec.sh ; echo '[4/4] 已清理' >> \"\$LG\""
+                                            "rm -f /data/local/tmp/xy_exec.sh"
                                     }
                                 }
                             }
@@ -8017,10 +8011,11 @@ private fun BrowserPane(
             restoredPath = path
         }
     }
-    androidx.compose.runtime.DisposableEffect(path) {
-        onDispose {
-            scrollPositions[path] = listState.firstVisibleItemIndex
-        }
+    // 实时记录滚动位置：onDispose 时 listState 可能已重置成 0，
+    // 那样 dirScroll[path] 存下来永远是 0，返回上级就只能从列表顶部开始
+    androidx.compose.runtime.LaunchedEffect(path, listState) {
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { idx -> if (idx > 0 || !scrollPositions.containsKey(path)) scrollPositions[path] = idx }
     }
     LaunchedEffect(highlightName, entries) {
         // 优先按完整路径定位；匹配不到时回退到文件名
