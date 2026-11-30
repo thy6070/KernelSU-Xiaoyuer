@@ -688,7 +688,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         termDrawerConfirm = null
                         askResetReboot()
                     }
-                    // 重置完成 → 自动收起抽屉并弹「重启完全生效」
+                    // 重置完成 → 弹「重启完全生效」
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         runCatching { askResetReboot() }
                     }, 600)
@@ -1936,7 +1936,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         termDrawerConfirm = null
                         showResult()
                     }
-                    // 自动弹出：日志写完 0.8s 后收起抽屉并弹结果
+                    // 自动弹出：日志写完 0.8s 后弹结果
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         runCatching { showResult() }
                     }, 800)
@@ -3774,7 +3774,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         // 外部请求收起（带下滑动画）
         // 只在「本次请求」时收：记住已处理的 tick，避免抽屉重新打开时被上次的 tick 立刻关掉
 
+        // 首次组合时不执行收起（否则抽屉一出现就被上一次残留的 tick 关掉 → 表现为"抽屉打不开"）
+        var termFirstRun = androidx.compose.runtime.remember { true }
         LaunchedEffect(termHideTick) {
+            if (termFirstRun) {
+                termFirstRun = false
+                lastHandledHideTickGlobal = termHideTick
+                return@LaunchedEffect
+            }
             if (termHideTick > lastHandledHideTickGlobal) {
                 lastHandledHideTickGlobal = termHideTick
                 try { termSheetState.hide() } catch (t: Throwable) {}
@@ -8844,6 +8851,12 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
         }
         // 去掉【厂商】前缀
         val m = sel.replace(Regex("^【[^】]*】"), "").trim()
+        // 和签名/重置一样：先弹出日志抽屉（否则用户只看到结果 toast，没有过程）
+        runCatching {
+            termDrawerTitle = "改机型"
+            termDrawerIcon = null
+            termDrawer = "改机型：" + sel + "\n准备写入…\n"
+        }
         try {
             val sp = ctx.getSharedPreferences("settings", 0)
             // 首次保存原值
