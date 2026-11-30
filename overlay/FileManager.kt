@@ -1292,7 +1292,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         // 反检测：复制到 /data/local/tmp 随机隐藏名，777 权限，root 执行后立即删除
                                         // （任何原目录都能跑；/data/local/tmp 一定可执行）
                                         "XD=/data/local/tmp/.x\$(date +%S)$$ ; " +
-                                            "if ! cp -f " + shq(p) + " \"\$XD\"; then echo \"复制失败: " + shq(p) + "\" ; fi ; " +
+                                            // 源文件可能被其它逻辑 chmod 成 000（读不了）→ 先用 root 恢复可读
+                                            "chmod 644 " + shq(p) + " 2>/dev/null ; " +
+                                            "if ! cp -f " + shq(p) + " \"\$XD\"; then " +
+                                            "  echo \"复制失败: " + shq(p) + "\" ; " +
+                                            "  echo \"尝试 cat 兜底…\" ; cat " + shq(p) + " > \"\$XD\" 2>/dev/null ; fi ; " +
                                             "chmod 777 \"\$XD\" 2>/dev/null ; " +
                                             "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
@@ -5027,15 +5031,19 @@ private fun ProMaxIsland(
         bounce.animateTo(
             1f,
             androidx.compose.animation.core.spring(
-                dampingRatio = 0.62f,     // 阻尼越低弹得越久；0.62 恰好"柔中带点弹性"
-                stiffness = 190f,         // 刚度决定速度
+                // 放慢起手（刚度 190→115），让"放大"是慢慢起来而不是弹一下就到顶
+                dampingRatio = 0.68f,
+                stiffness = 115f,
                 visibilityThreshold = 0.0005f
             )
         )
     }
     val bt = bounce.value
-    // 放大包络：起手 1.0 → 峰值 1.085 → 回落 1.0（跟着晃动同步）
-    val bump = 1f + 0.085f * sin(bt * PI.toFloat())
+    // 放大包络：三角波（匀速升起、匀速回落），避免正弦在峰值两侧"变快"
+    // 前 12% 静止 → 升到 1.072 → 缓慢回落到 1.0
+    val bumpPhase = ((bt - 0.12f) / 0.88f).coerceIn(0f, 1f)
+    val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
+    val bump = 1f + 0.072f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
     val sway = 8f * sin(bt * 9.424778f) * (1f - bt)
     // 轻微上浮，增加"弹起"感
@@ -7954,11 +7962,19 @@ private fun BrowserPane(
                         end = if (pathAlignRight) 16.dp else 0.dp
                     )
                     .size(18.dp)
+                    .then(
+                        // 和列表入场一致：下拉初期模糊，拉到位变清晰
+                        if (!pullRefreshing && pullProgress < 0.85f) {
+                            Modifier.blur(((1f - pullProgress) * 3.5f).dp)
+                        } else Modifier
+                    )
                     .graphicsLayer {
                         alpha = if (pullRefreshing) 1f else pullProgress
                         rotationZ = if (pullRefreshing) angle else pullProgress * 270f
-                        scaleX = 0.6f + pullProgress * 0.4f
-                        scaleY = 0.6f + pullProgress * 0.4f
+                        // 从小到大（0.55 → 1），弹性一点
+                        val ps = 0.55f + pullProgress * 0.45f
+                        scaleX = ps
+                        scaleY = ps
                     }
             )
         }
@@ -8014,7 +8030,7 @@ private fun BrowserPane(
             val rowPath = joinPath(path, entry.name)
             FsRow(
                 index = idx,
-                animateIn = rowAnimWindow,
+                animateIn = true,   // 每行首次出现都播（滚动时新行也有入场效果）
                 animBase = listState.firstVisibleItemIndex,
                 enterFrom = enterFromDir,
                 name = entry.name,
