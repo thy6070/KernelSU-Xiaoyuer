@@ -1289,12 +1289,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // 反检测：复制到 /data/local/tmp 随机隐藏名，777 权限，root 执行后立即删除
-                                        // （任何原目录都能跑；/data/local/tmp 一定可执行）
-                                        // 精简反检测：固定名副本 → 777 → 执行 → 立即删（游戏扫不到这个路径）
-                                        "XP=/data/local/tmp/xy_run.sh ; " +
-                                            "chmod 644 " + shq(p) + " 2>/dev/null ; " +
-                                            "if ! cp -f " + shq(p) + " \"\$XP\"; then cat " + shq(p) + " > \"\$XP\" 2>/dev/null ; fi ; " +
+                                        // 直接执行原文件：$0 / dirname $0 / 相对路径 / 同级文件 全部和 MT 一致
+                                        "XP=" + shq(p) + " ; " +
+                                            "SDIR0=\$(dirname \"\$XP\") ; " +
                                             "chmod 777 \"\$XP\" 2>/dev/null ; " +
                                             "sed -i 's/\\r$//' \"\$XP\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
@@ -1313,12 +1310,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "fi ; " +
                                             "echo \"[解释器] \$BIN\" ; " +
                                             // cwd = 脚本所在目录（和 MT 一致，相对路径才能找到）
-                                            "SDIR=\$(dirname " + shq(p) + ") ; cd \"\$SDIR\" 2>/dev/null || cd / ; " +
+                                            "cd \"\$SDIR0\" 2>/dev/null || cd / ; " +
                                             // >2MB 用低优先级跑，不抢游戏 CPU（绑核由 PTY 的 sched_setaffinity 负责）
                                             "SZ=\$(stat -c%s \"\$XP\" 2>/dev/null || echo 0) ; " +
                                             "if [ \"\$SZ\" -gt 2097152 ]; then echo \"[优化] \$SZ 字节，低优先级执行\" ; nice -n 19 \"\$BIN\" \"\$XP\" 2>&1 ; " +
-                                            "else \"\$BIN\" \"\$XP\" 2>&1 ; fi ; " +
-                                            "rm -f \"\$XP\""
+                                            "else \"\$BIN\" \"\$XP\" 2>&1 ; fi"
                                     }
                                 }
                             }
@@ -5105,7 +5101,7 @@ private fun ProMaxIsland(
             1f,
             // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
             tween(
-                durationMillis = 1400,
+                durationMillis = 1100,
                 easing = androidx.compose.animation.core.FastOutSlowInEasing
             )
         )
@@ -5267,6 +5263,9 @@ private fun ProMaxIsland(
             modifier = Modifier
                 .zIndex(1f)
                 .width(pillW)
+                // 注意顺序：clip 必须在 graphicsLayer 之前，
+                // 否则放大后的部分会被裁回原尺寸（之前"上下不变宽"就是这个原因）
+                .clip(RoundedCornerShape(34.dp))
                 .graphicsLayer {
                     scaleX = bump
                     scaleY = bumpY
@@ -5275,7 +5274,6 @@ private fun ProMaxIsland(
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
-                .clip(RoundedCornerShape(34.dp))
                 .background(Color.Black)
                 .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(34.dp))
                 .combinedClickable(
@@ -5561,12 +5559,16 @@ private fun ProMaxIsland(
                     shrinkTowards = Alignment.Bottom
                 ) + fadeOut(tween(150))
             ) {
-                // 收起时内容淡出（能看到当前层按钮的收起，又不闪回上一级）
-                // 必须用 Animatable 从 0 开始（animateFloatAsState 初始值就是目标值，不会动）
+                // 内容入场：从 0 开始（animateFloatAsState 初始值就是目标值，不会动）
                 val contentAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
                 androidx.compose.runtime.LaunchedEffect(navTarget, navMode, navClosing) {
-                    if (navClosing) contentAlpha.animateTo(0f, tween(200))
-                    else contentAlpha.animateTo(1f, tween(380, easing = zyEase))
+                    if (navClosing) {
+                        contentAlpha.animateTo(0f, tween(180))
+                    } else {
+                        // 等 expandVertically 撑起高度(250ms)再播，否则高度还是 0 时动画已跑完 → 看不到效果
+                        kotlinx.coroutines.delay(240)
+                        contentAlpha.animateTo(1f, tween(420, easing = zyEase))
+                    }
                 }
                 // 和文件管理器一致的入场：从小到大 + 模糊到清晰（0→1 由 contentAlpha 驱动）
                 Column(
@@ -7932,6 +7934,14 @@ private fun BrowserPane(
     val paneScope = androidx.compose.runtime.rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<FsEntry>>(emptyList()) }
     // 刚进目录时播「行进入动画」，滚动时不播（窗口放宽到 1600ms，左右栏都播得完）
+    // 进目录/返回上级时「屏幕最上面那行」的索引（等布局完成后捕获一次，之后固定）
+    var animBaseIdx by remember { mutableStateOf(0) }
+    LaunchedEffect(path) {
+        kotlinx.coroutines.yield()
+        animBaseIdx = listState.firstVisibleItemIndex
+        kotlinx.coroutines.delay(120)
+        animBaseIdx = listState.firstVisibleItemIndex
+    }
     var rowAnimWindow by remember { mutableStateOf(true) }
     // 注意：左右栏动画各自独立播放（不联动），只保证参数一致
     LaunchedEffect(path, entries.size) {
@@ -8155,7 +8165,7 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行首次出现都播（滚动时新行也有入场效果）
-                animBase = listState.firstVisibleItemIndex,
+                animBase = animBaseIdx,
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
