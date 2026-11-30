@@ -17,6 +17,8 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+static volatile pid_t g_child_pid = -1;
+
 static void set_winsize(int fd, int rows, int cols) {
     struct winsize ws;
     memset(&ws, 0, sizeof(ws));
@@ -78,6 +80,7 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
     int fl = fcntl(master, F_GETFL, 0);
     if (fl >= 0) fcntl(master, F_SETFL, fl | O_NONBLOCK);
     (*env)->ReleaseStringUTFChars(env, jcmd, cmd);
+    g_child_pid = pid;
     LOGI("pty opened master=%d pid=%d", master, pid);
     return master;
 }
@@ -116,6 +119,7 @@ static const JNINativeMethod g_methods[] = {
     { "nativeRead",    "(I[B)I",                  (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeRead },
     { "nativeWrite",   "(I[B)I",                  (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeWrite },
     { "nativeClose",   "(I)V",                    (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeClose },
+    { "nativeIsAlive", "()Z",                     (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeIsAlive },
 };
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
@@ -129,4 +133,16 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     }
     LOGI("JNI_OnLoad ok, registered %d methods", (int)(sizeof(g_methods) / sizeof(g_methods[0])));
     return JNI_VERSION_1_6;
+}
+
+
+// 子进程是否还活着（WNOHANG 探测，不阻塞）
+JNIEXPORT jboolean JNICALL
+Java_com_tencent_THY_ui_screen_PtyExec_nativeIsAlive(JNIEnv *env, jclass clazz) {
+    if (g_child_pid <= 0) return JNI_FALSE;
+    int st = 0;
+    pid_t r = waitpid(g_child_pid, &st, WNOHANG);
+    if (r == 0) return JNI_TRUE;         // 还在跑
+    g_child_pid = -1;                    // 已退出/被回收
+    return JNI_FALSE;
 }
