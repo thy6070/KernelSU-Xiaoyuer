@@ -1099,7 +1099,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             pickConfirm = null
             termDrawerConfirm = null
             pickCancelClosesDrawer = false
-            val p = longPressPath ?: selectedFile
+            // zip 内的 APK 是虚拟路径（zipview://…），cp 必然失败 →
+            // 先解压到 cache 换成真实路径，再走原有安装流程
+            val p0 = longPressPath ?: selectedFile
+            val p = if (p0 != null && ZipView.isZipPath(p0) && isApk(p0)) {
+                runCatching {
+                    val (zip, inner) = ZipView.parse(p0)
+                    val out = java.io.File(appCtx.cacheDir, "zip_install.apk")
+                    val ok = ProcessBuilder(suBin(), "--mount-master", "-c",
+                        "unzip -p " + "'" + zip.replace("'", "'\''") + "' " +
+                        "'" + inner.replace("'", "'\''") + "' > " +
+                        "'" + out.absolutePath + "' 2>/dev/null ; " +
+                        "chmod 644 '" + out.absolutePath + "'").redirectErrorStream(true).start().waitFor()
+                    if (out.exists() && out.length() > 0) out.absolutePath else p0
+                }.getOrDefault(p0)
+            } else p0
             val apkName = p?.substringAfterLast('/') ?: ""
             if (p != null) {
                 val lower = p.lowercase()
@@ -1289,11 +1303,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // 和 #1320 完全一样（之前能正常执行的版本）：cp → 777 → sh → 删
-                                        "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                        // #1320 流程；诊断步骤只写日志文件（不占用终端输出）
+                                        "LG=/sdcard/执行日志.txt ; " +
+                                            "echo '[1/4] 复制到 tmp…' >> \"\$LG\" ; " +
+                                            "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>>\"\$LG\" ; " +
+                                            "echo '[1/4] cp 退出码='\$? >> \"\$LG\" ; " +
+                                            "ls -l /data/local/tmp/xy_exec.sh >> \"\$LG\" 2>&1 ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.sh ; " +
+                                            "echo '[2/4] 开始执行脚本' >> \"\$LG\" ; " +
                                             "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
-                                            "rm -f /data/local/tmp/xy_exec.sh"
+                                            "echo '[3/4] 脚本退出码='\$? >> \"\$LG\" ; " +
+                                            "rm -f /data/local/tmp/xy_exec.sh ; echo '[4/4] 已清理' >> \"\$LG\""
                                     }
                                 }
                             }
@@ -1350,8 +1370,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("走 ProcessBuilder: suBin=" + suBin())
                             val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             pb.redirectErrorStream(true)
-                            // cwd 用脚本所在目录（和 MT 一致，脚本里的相对路径才找得到）
-                            pb.directory(java.io.File(p.substringBeforeLast('/', "/data/local/tmp")))
+                            // 必须用 /data/local/tmp：App（uid 10xxx）无权访问 /data/科技强国 这类目录，
+                            // directory() 指向无权限目录会导致 start() 抛异常 → 命令根本不执行（这就是"没反应"）
+                            pb.directory(java.io.File("/data/local/tmp"))
                             pb.environment()["PATH"] = "/system/bin:/system/xbin:/sbin:/vendor/bin"
                             pb.environment()["HOME"] = "/data"
                             pb.environment()["TMPDIR"] = "/data/local/tmp"
@@ -1443,12 +1464,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 "n=\$(basename \"\$f\"); t=" + q(trash) + "/\"\$n\" ; " +
                                 "rm -rf \"\$t\" 2>/dev/null ; " +
                                 "if cp -a \"\$f\" \"\$t\" 2>/dev/null; then echo \"备份 \$n .OK\"; " +
-                                "else echo \"备份 \$n .NO\"; fi; done"
+                                "else echo \"备份 \$n .NO\"; fi; done ; " +
+                                "echo '--回收站内容--' ; ls -la " + q(trash) + " 2>&1"
                             val prepOut = ProcessBuilder(suBin(), "--mount-master", "-c", prep)
                                 .redirectErrorStream(true).start()
                             val prepTxt = prepOut.inputStream.bufferedReader().readText()
                             prepOut.waitFor()
-                            android.util.Log.i("XY-UNDO", "备份(" + paths.size + "项): " + prepTxt.replace("\n", " | "))
+                            runCatching {
+                                java.io.File("/sdcard/撤回日志.txt").appendText(
+                                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                                    " 备份(" + paths.size + "项): " + prepTxt.replace("\n", " | ") + "\n")
+                            }
                         }
                         // 删除不弹抽屉（撤回靠胶囊图标）；其他操作才显示日志
                         val opName = when (op) {
@@ -1460,7 +1486,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 termDrawer = opName + " " + paths.size + " 项 → " + arg + "\n"
                             }
                         }
-                        val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd + " >> '" + appCtx.cacheDir.absolutePath + "/xy_archive_log.txt' 2>&1")
+                        val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             .redirectErrorStream(true).start()
                         // 逐行读：每个条目立即出现 .OK / .NO
                         val sbAll = StringBuilder()
@@ -1607,7 +1633,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             // 逐行输出（每移动/复制一个文件就一行 .OK/.NO），不再轮询
                         }
-                        val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd + " >> '" + appCtx.cacheDir.absolutePath + "/xy_archive_log.txt' 2>&1")
+                        val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             .redirectErrorStream(true).start()
                         val txt: String
                         if (isVerbose) {
@@ -4455,7 +4481,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val gutter = android.widget.TextView(vctx).apply {
                             typeface = android.graphics.Typeface.MONOSPACE
                             setTextColor(android.graphics.Color.parseColor("#66FFFFFF"))
-                            setBackgroundColor(android.graphics.Color.parseColor("#33000000"))
                             textSize = 12f * editFontScale
                             setPadding(12, 10, 12, 10)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.END
@@ -4484,6 +4509,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                                         editFontScale = (editFontScale * d.scaleFactor).coerceIn(0.6f, 3f)
                                         textSize = 12f * editFontScale
+                                        // 行号栏字号跟着一起缩放（否则行号和内容对不齐）
+                                        gutter.textSize = 12f * editFontScale
                                         return true
                                     }
                                 })
@@ -5455,6 +5482,7 @@ private fun ProMaxIsland(
                                                         var okN = 0
                                                         var failN = 0
                                                         val failed = StringBuilder()
+                                                        val detail = StringBuilder()
                                                         op.src.forEach { src ->
                                                             val name = src.substringAfterLast('/')
                                                             val dir = src.substringBeforeLast('/', "/")
@@ -5467,7 +5495,14 @@ private fun ProMaxIsland(
                                                             val outTxt = r?.let {
                                                                 val o = it.inputStream.bufferedReader().readText(); it.waitFor(); o
                                                             } ?: ""
-                                                            if (outTxt.contains("__OK__")) okN++ else { failN++; failed.append(name).append(" ") }
+                                                            if (outTxt.contains("__OK__")) {
+                                                                okN++
+                                                                detail.append("恢复" + name + "←" + trash + "/" + name + "→" + dir + "/ .OK; ")
+                                                            } else {
+                                                                failN++
+                                                                failed.append(name).append(" ")
+                                                                detail.append("恢复" + name + "←" + trash + "/" + name + "→" + dir + "/ .NO(" + outTxt.take(80).replace("\n", " ") + "); ")
+                                                            }
                                                         }
                                                         // 只有全部成功才清回收站（否则保留，能再试）
                                                         if (failN == 0) {
@@ -5475,8 +5510,12 @@ private fun ProMaxIsland(
                                                                 "rm -rf " + q(trash))
                                                                 .redirectErrorStream(true).start().waitFor()
                                                         }
-                                                        android.util.Log.i("XY-UNDO", "撤回(" + op.src.size + "项): 成功 $okN, 失败 $failN" +
-                                                            (if (failN > 0) "（$failed）" else ""))
+                                                        runCatching {
+                                                            java.io.File("/sdcard/撤回日志.txt").appendText(
+                                                                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                                                                " 撤回(" + op.src.size + "项): 成功 $okN, 失败 $failN" +
+                                                                (if (failN > 0) "（$failed）" else "") + "\n  " + detail + "\n")
+                                                        }
                                                     }
                                                     "move" -> {
                                                         var mvOk = 0
@@ -8153,7 +8192,9 @@ private fun BrowserPane(
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
                 scrolling = listState.isScrollInProgress,
-                realtimeBase = { listState.firstVisibleItemIndex },
+                // 用「离开该目录时记录的第一行」当基准：同步可取，
+                // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
+                realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
                 onClick = {
                     if (ZipView.isZipPath(path)) {
                         // 压缩包内：点文件夹进入；点文件只选中（不解压）
@@ -8968,8 +9009,17 @@ private val RT_DRIVER_MIRRORS = listOf(
 // 改机型（iOS 风格选择 → resetprop 伪装）
 internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
-        // 目前只保留这一个（其他机型改了指纹不一致，检测还是会认出原机）
-        "【红米】Redmi K Pad 2"
+        "【红米】Redmi K Pad 2",
+        // 来自「全局机型模拟」模块包（系统信息已核对）
+        "【OPPO】Find X10 Pro Max", "【OPPO】Pad 5 Pro", "【OPPO】Pad Mini",
+        "【iQOO】15 Ultra", "【iQOO】16", "【iQOO】Pad Ultra",
+        "【vivo】X500 Pro",
+        "【一加】16", "【一加】平板 3 Pro",
+        "【华为】Mate 90 Pro Max",
+        "【小米】18 Pro Max",
+        "【红米】K100 Pro Max",
+        "【红魔】电竞平板3 Pro",
+        "【荣耀】Magic 9 Pro Max", "【荣耀】Magic Pad 4"
     )
     uiPickerTitle = "选择机型"
     uiPickerIcons = null
@@ -8997,11 +9047,31 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                         .apply()
                 }
             }
-            val brand = m.substringBefore(" ")
+            // 品牌优先取显示名里【】中的厂商（"【OPPO】Find X10 Pro Max" → OPPO），
+            // 没有再退回型号首词（"Redmi K Pad 2" → Redmi）
+            val brandTag = Regex("^【([^】]+)】").find(sel)?.groupValues?.getOrNull(1) ?: ""
+            val brand = if (brandTag.isNotEmpty()) brandTag else m.substringBefore(" ")
             // 显示名 -> 真实型号（游戏按 ro.product.model 识别）
             val realModel = when (m) {
                 // 已验证的真实型号
                 "Redmi K Pad 2" -> "26048RP6AC"
+                // 全局机型模拟包里的真实型号
+                "Find X10 Pro Max" -> "PMX110"
+                "Pad 5 Pro" -> "OPD2511"
+                "Pad Mini" -> "OPD2515"
+                "15 Ultra" -> "V2546A"
+                "iQOO 16" -> "V2606A"
+                "Pad Ultra" -> "iPA2691"
+                "X500 Pro" -> "V2608A"
+                "一加 16" -> "PYB110"
+                "16" -> "PYB110"
+                "平板 3 Pro" -> "OPD2513"
+                "Mate 90 Pro Max" -> "CMM-AL10"
+                "18 Pro Max" -> "M962FA"
+                "K100 Pro Max" -> "M098FE"
+                "电竞平板3 Pro" -> "NP05J"
+                "Magic 9 Pro Max" -> "WKL-AN20"
+                "Magic Pad 4" -> "MLA-W09"
                 "Redmi K Pad" -> "25079RPDCC"
                 "Xiaomi Pad 8 Pro" -> "25091RP04C"
                 "Xiaomi 15 Ultra" -> "25010PN30C"
@@ -9017,20 +9087,35 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
             // 由 KernelSU/Magisk 在 post-fs-data 阶段用 resetprop -n 内存态加载，
             // 重启即还原；出问题删 /data/adb/modules/xy_spoof 即可，永不影响开机。
             // 写法对齐「全局机型模拟-红米 K Pad 2」模块：brand 用厂商官方写法、manufacturer 填真厂商
-            val (spoofBrand, spoofMfr) = when (brand) {
-                "Redmi" -> "REDMI" to "Xiaomi"
+            val brandNorm = when (brand.lowercase()) {
+                "oppo" -> "OPPO"
+                "vivo" -> "vivo"
+                "iqoo" -> "iQOO"
+                "一加", "oneplus" -> "OnePlus"
+                "华为", "huawei" -> "HUAWEI"
+                "小米", "xiaomi" -> "Xiaomi"
+                "红米", "redmi" -> "REDMI"
+                "红魔", "nubia" -> "nubia"
+                "荣耀", "honor" -> "HONOR"
+                "真我", "realme" -> "realme"
+                "三星", "samsung" -> "samsung"
+                else -> brand
+            }
+            // 注意：key 必须和上面 brandNorm 的输出完全一致（之前用中文 key，永远匹配不上）
+            val (spoofBrand, spoofMfr) = when (brandNorm) {
+                "REDMI" -> "REDMI" to "Xiaomi"
                 "Xiaomi" -> "Xiaomi" to "Xiaomi"
                 "HUAWEI" -> "HUAWEI" to "HUAWEI"
                 "OPPO" -> "OPPO" to "OPPO"
                 "vivo" -> "vivo" to "vivo"
                 "iQOO" -> "iQOO" to "vivo"
-                "真我" -> "realme" to "realme"
-                "一加" -> "OnePlus" to "OnePlus"
-                "红魔" -> "REDMAGIC" to "nubia"
-                "荣耀" -> "HONOR" to "HONOR"
-                "三星" -> "samsung" to "samsung"
-                "ROG" -> "ASUS" to "ASUS"
-                else -> brand to brand
+                "realme" -> "realme" to "realme"
+                "OnePlus" -> "OnePlus" to "OnePlus"
+                "nubia" -> "REDMAGIC" to "nubia"
+                "HONOR" -> "HONOR" to "HONOR"
+                "samsung" -> "samsung" to "samsung"
+                "ASUS" -> "ASUS" to "ASUS"
+                else -> brandNorm to brandNorm
             }
             // 设备指纹一致性：model/brand/manufacturer/device/name/fingerprint 必须同源，
             // 否则「品牌小米 + 指纹一加」是最典型的黑设备特征
