@@ -126,6 +126,20 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeClose(JNIEnv *env, jclass clazz, ji
 }
 
 
+
+
+
+// 子进程是否还活着（WNOHANG 探测，不阻塞）
+JNIEXPORT jboolean JNICALL
+Java_com_tencent_THY_ui_screen_PtyExec_nativeIsAlive(JNIEnv *env, jclass clazz) {
+    if (g_child_pid <= 0) return JNI_FALSE;
+    int st = 0;
+    pid_t r = waitpid(g_child_pid, &st, WNOHANG);
+    if (r == 0) return JNI_TRUE;         // 还在跑
+    g_child_pid = -1;                    // 已退出/被回收
+    return JNI_FALSE;
+}
+
 // ── 显式注册：不依赖符号名（LTO/--exclude-libs 可能把 JNI 符号剥掉）──
 static const JNINativeMethod g_methods[] = {
     { "nativeOpenPty", "(Ljava/lang/String;II)I", (void *) Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty },
@@ -146,16 +160,4 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     }
     LOGI("JNI_OnLoad ok, registered %d methods", (int)(sizeof(g_methods) / sizeof(g_methods[0])));
     return JNI_VERSION_1_6;
-}
-
-
-// 子进程是否还活着（WNOHANG 探测，不阻塞）
-JNIEXPORT jboolean JNICALL
-Java_com_tencent_THY_ui_screen_PtyExec_nativeIsAlive(JNIEnv *env, jclass clazz) {
-    if (g_child_pid <= 0) return JNI_FALSE;
-    int st = 0;
-    pid_t r = waitpid(g_child_pid, &st, WNOHANG);
-    if (r == 0) return JNI_TRUE;         // 还在跑
-    g_child_pid = -1;                    // 已退出/被回收
-    return JNI_FALSE;
 }
