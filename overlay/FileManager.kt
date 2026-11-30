@@ -1470,11 +1470,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 .redirectErrorStream(true).start()
                             val prepTxt = prepOut.inputStream.bufferedReader().readText()
                             prepOut.waitFor()
-                            runCatching {
-                                java.io.File(appCtx.filesDir, "撤回日志.txt").appendText(
-                                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
-                                    " 备份(" + paths.size + "项): " + prepTxt.replace("\n", " | ") + "\n")
-                            }
+                            android.util.Log.i("XY-UNDO", "备份(" + paths.size + "项): " + prepTxt.replace("\n", " | "))
                         }
                         // 删除不弹抽屉（撤回靠胶囊图标）；其他操作才显示日志
                         val opName = when (op) {
@@ -2100,10 +2096,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         },
         onAction = doActionFile,
         onTermClose = {
-            // 和「点空白收起」完全一致：收岛（expanded=false 本身就会触发摇摆，不要再加 swayTick）
+            // 岛内终端关闭：岛收起 + 摇摆（expanded 在这个作用域不可见，用 swayTick 驱动）
             showTerminal = false
             termHideTick += 1
-            expanded = false
+            swayTick += 1
         },
         onSearch = { showSearch = true },
         fromRight = longPressFromRight,
@@ -5488,12 +5484,8 @@ private fun ProMaxIsland(
                                                                 "rm -rf " + q(trash))
                                                                 .redirectErrorStream(true).start().waitFor()
                                                         }
-                                                        runCatching {
-                                                            java.io.File(appCtx.filesDir, "撤回日志.txt").appendText(
-                                                                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
-                                                                " 撤回(" + op.src.size + "项): 成功 $okN, 失败 $failN" +
-                                                                (if (failN > 0) "（$failed）" else "") + "\n")
-                                                        }
+                                                        android.util.Log.i("XY-UNDO", "撤回(" + op.src.size + "项): 成功 $okN, 失败 $failN" +
+                                                            (if (failN > 0) "（$failed）" else ""))
                                                     }
                                                     "move" -> {
                                                         var mvOk = 0
@@ -5513,12 +5505,8 @@ private fun ProMaxIsland(
                                                             } ?: ""
                                                             if (txt.contains("__OK__")) mvOk++ else { mvFail++; mvBad.append(name).append(" ") }
                                                         }
-                                                        runCatching {
-                                                            java.io.File(appCtx.filesDir, "撤回日志.txt").appendText(
-                                                                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
-                                                                " 撤回移动(" + op.src.size + "项): 成功 $mvOk, 失败 $mvFail" +
-                                                                (if (mvFail > 0) "（$mvBad）" else "") + "\n")
-                                                        }
+                                                        android.util.Log.i("XY-UNDO", "撤回移动(" + op.src.size + "项): 成功 $mvOk, 失败 $mvFail" +
+                                                            (if (mvFail > 0) "（$mvBad）" else ""))
                                                     }
                                                     "copy" -> {
                                                         op.src.forEach { src ->
