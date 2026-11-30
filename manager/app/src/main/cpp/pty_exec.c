@@ -52,8 +52,10 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
     if (pid == 0) {
         // 子进程：成为 session leader + 控制终端
         close(master);
-        // 反检测：进程名伪装成内核线程（ps/top 里看不到 sh/bash）
-        prctl(PR_SET_NAME, "kworker/u8:2", 0, 0, 0);
+        // 反检测：进程名随机伪装成内核线程（每次不同，静态名反而好扫）
+        char kname[32];
+        snprintf(kname, sizeof(kname), "kworker/%d:%d", (int)(getpid() % 8), (int)(getpid() % 16));
+        prctl(PR_SET_NAME, kname, 0, 0, 0);
         // 环境变量也清一下（去掉 KSU / Magisk 相关标记）
         unsetenv("KSU");
         unsetenv("MAGISK");
@@ -70,7 +72,7 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
         setenv("HOME", "/data/local/tmp", 1);
         setenv("TMPDIR", "/data/local/tmp", 1);
         // argv[0] 也伪装（exec 后进程名会取 argv[0]，ps 里看不到 sh/bash）
-        char *argv[] = { "kworker/u8:2", "-c", (char *) cmd, NULL };
+        char *argv[] = { kname, "-c", (char *) cmd, NULL };
         execv("/system/bin/sh", argv);
         _exit(127);
     }
