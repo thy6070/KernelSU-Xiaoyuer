@@ -1298,7 +1298,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
                                             "else BIN=sh; fi; " +
                                             "cd / ; " +
-                                            "\\$BIN \"\$XD\" 2>&1 ; rm -f \"\$XD\""
+                                            "\$BIN \"\$XD\" 2>&1 ; rm -f \"\$XD\""
                                     }
                                 }
                             }
