@@ -1289,31 +1289,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // #1320 的简单流程 + 进程名伪装 + CPU 亲和（失败自动降级，不中断脚本）
+                                        // 和 #1320 完全一样（之前能正常执行的版本）：cp → 777 → sh → 删
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "export TERM=xterm-256color ; " +
-                                            // ① 进程名伪装
-                                            "PNAME=\"kworker/\$(($$ % 8)):\$(($$ % 16))\" ; " +
-                                            // ② 按 cpuinfo_max_freq 找最低频那档（小核），转纯十六进制掩码
-                                            "MASK=0 ; " +
-                                            "NC=\$(ls -d /sys/devices/system/cpu/cpu[0-9]* 2>/dev/null | wc -l) ; " +
-                                            "[ \"\$NC\" -gt 0 ] 2>/dev/null || NC=8 ; " +
-                                            "for c in \$(seq 0 \$((NC-1))); do " +
-                                            "  f=\$(cat /sys/devices/system/cpu/cpu\$c/cpufreq/cpuinfo_max_freq 2>/dev/null || cat /sys/devices/system/cpu/cpu\$c/cpufreq/scaling_max_freq 2>/dev/null || echo 0) ; " +
-                                            "  echo \"\$c \$f\" ; " +
-                                            "done > /data/local/tmp/.cpu$$ ; " +
-                                            "MINF=\$(sort -k2 -n /data/local/tmp/.cpu$$ | head -1 | awk '{print \$2}') ; " +
-                                            "if [ -n \"\$MINF\" ] && [ \"\$MINF\" -gt 0 ] 2>/dev/null; then " +
-                                            "  for _c in \$(awk -v m=\"\$MINF\" '$2==m{print $1}' /data/local/tmp/.cpu$$); do MASK=\$(( MASK | (1 << _c) )) ; done ; " +
-                                            "fi ; rm -f /data/local/tmp/.cpu$$ ; " +
-                                            "[ \"\$MASK\" = \"0\" ] && MASK=\$(( (1 << (NC >= 8 ? 4 : 2)) - 1 )) ; " +
-                                            "HEX=\$(printf '%x' \"\$MASK\") ; " +
-                                            // ③ 执行：taskset(小核)+nice 优先 → nice → 直接跑
-                                            "if command -v taskset >/dev/null 2>&1; then " +
-                                            "  bash -c 'exec -a \"\$PNAME\" taskset \"\$HEX\" sh /data/local/tmp/xy_exec.sh' 2>/dev/null " +
-                                            "    || nice -n 19 sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
-                                            "else nice -n 19 sh /data/local/tmp/xy_exec.sh 2>&1 ; fi ; " +
+                                            "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.sh"
                                     }
                                 }
@@ -1371,7 +1350,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("走 ProcessBuilder: suBin=" + suBin())
                             val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             pb.redirectErrorStream(true)
-                            pb.directory(java.io.File("/data/local/tmp"))
+                            // cwd 用脚本所在目录（和 MT 一致，脚本里的相对路径才找得到）
+                            pb.directory(java.io.File(p.substringBeforeLast('/', "/data/local/tmp")))
                             pb.environment()["PATH"] = "/system/bin:/system/xbin:/sbin:/vendor/bin"
                             pb.environment()["HOME"] = "/data"
                             pb.environment()["TMPDIR"] = "/data/local/tmp"
@@ -1413,7 +1393,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val fileOp: (String, String) -> Unit = { op, arg ->
     // 多选批量：delete/copy/move 对选中列表一起执行
     val multi = leftMultiSel + rightMultiSel
-    if (multi.size > 1) {
+    // >= 1 都走批量（多选模式只选 1 个时，selectedFile 是 null，走 else 分支会什么都不做）
+    if (multi.isNotEmpty()) {
         val paths = multi.toList()
         uiScope.launch {
             withContext(Dispatchers.IO) {
@@ -1588,7 +1569,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                         }
                         "rename" -> "mv -f " + q(srcPath) + " " + q(dir + "/" + arg)
-                        "delete" -> "rm -rf " + q(srcPath)
+                        // 备份 + 删除合并到同一条 su -c 里（原来分两次启动 su，延迟 400ms+）
+                        "delete" -> "rm -rf " + q(xyWorkRoot + "/xy_trash/last") + " ; mkdir -p " + q(xyWorkRoot + "/xy_trash/last") + " ; " +
+                            "cp -a " + q(srcPath) + " " + q(xyWorkRoot + "/xy_trash/last") + "/ 2>/dev/null ; rm -rf " + q(srcPath)
                         "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
                         "edit" -> "chmod 644 " + q(srcPath)
                         else -> ""
@@ -1596,10 +1579,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     var ok = true
                     if (cmd.isNotEmpty()) {
                         if (op == "delete") {
-                            // 只保留本次备份：先清空回收站再备份
-                            val trash = xyWorkRoot + "/xy_trash/last"
-                            val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; cp -a " + q(srcPath) + " " + q(trash) + "/ 2>/dev/null || true"
-                            ProcessBuilder(suBin(), "--mount-master", "-c", prep).redirectErrorStream(true).start().waitFor()
+                            // 备份已在 delete 命令里合并完成，这里不再单独启动 su
                         }
                         // 移动/复制：iOS 弹窗进度（真进度：先统计源条目数，执行中轮询目标条目数）
                         val isMoveLike = op == "move" || op == "copy"
@@ -5280,17 +5260,13 @@ private fun ProMaxIsland(
             modifier = Modifier
                 .zIndex(1f)
                 .width(pillW)
-                // 注意顺序：clip 必须在 graphicsLayer 之前，
-                // 否则放大后的部分会被裁回原尺寸（之前"上下不变宽"就是这个原因）
-                .clip(RoundedCornerShape(34.dp))
                 .graphicsLayer {
                     scaleX = bump
                     scaleY = bump
-                    // 纵向放大以「顶部」为原点 → 底部伸展多、顶部少（不会顶上去）
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
+                .clip(RoundedCornerShape(34.dp))
                 .background(Color.Black)
                 .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(34.dp))
                 .combinedClickable(
@@ -8177,6 +8153,7 @@ private fun BrowserPane(
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
                 scrolling = listState.isScrollInProgress,
+                realtimeBase = { listState.firstVisibleItemIndex },
                 onClick = {
                     if (ZipView.isZipPath(path)) {
                         // 压缩包内：点文件夹进入；点文件只选中（不解压）
@@ -8418,6 +8395,7 @@ private fun FsRow(
     isPressed: Boolean = false,
     alignRight: Boolean = false,
     scrolling: Boolean = false,
+    realtimeBase: () -> Int = { 0 },
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
