@@ -1291,24 +1291,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     } else {
                                         // 反检测：复制到 /data/local/tmp 随机隐藏名，777 权限，root 执行后立即删除
                                         // （任何原目录都能跑；/data/local/tmp 一定可执行）
-                                        "XD=/data/local/tmp/.x\$(date +%S)$$ ; " +
-                                            // 源文件可能被其它逻辑 chmod 成 000（读不了）→ 先用 root 恢复可读
+                                        // 精简反检测：固定名副本 → 777 → 执行 → 立即删（游戏扫不到这个路径）
+                                        "XP=/data/local/tmp/xy_run.sh ; " +
                                             "chmod 644 " + shq(p) + " 2>/dev/null ; " +
-                                            "if ! cp -f " + shq(p) + " \"\$XD\"; then " +
-                                            "  echo \"复制失败: " + shq(p) + "\" ; " +
-                                            "  echo \"尝试 cat 兜底…\" ; cat " + shq(p) + " > \"\$XD\" 2>/dev/null ; fi ; " +
-                                            "chmod 777 \"\$XD\" 2>/dev/null ; " +
-                                            "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
+                                            "if ! cp -f " + shq(p) + " \"\$XP\"; then cat " + shq(p) + " > \"\$XP\" 2>/dev/null ; fi ; " +
+                                            "chmod 777 \"\$XP\" 2>/dev/null ; " +
+                                            "sed -i 's/\\r$//' \"\$XP\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
-                                            // ① 先看 shebang（#!/usr/bin/python3 / #!/bin/perl / #!/system/bin/sh …）
-                                            //    找到就用对应解释器，找不到再回退 bash/sh
+                                            // shebang 优先（python/perl/node…），否则 bash → sh
                                             "BIN=\"\" ; " +
-                                            "SB=\$(head -c 128 \"\$XD\" 2>/dev/null | head -1 | sed -n 's|^#![[:space:]]*\\([^[:space:]]*\\).*|\\1|p') ; " +
+                                            "SB=\$(head -1 \"\$XP\" 2>/dev/null | sed -n 's|^#![[:space:]]*\\([^[:space:]]*\\).*|\\1|p') ; " +
                                             "if [ -n \"\$SB\" ]; then " +
                                             "  if [ -x \"\$SB\" ]; then BIN=\"\$SB\" ; " +
-                                            "  elif [ -x /system/bin/\"\$(basename \"\$SB\")\" ]; then BIN=/system/bin/\"\$(basename \"\$SB\")\" ; " +
                                             "  elif command -v \"\$(basename \"\$SB\")\" >/dev/null 2>&1; then BIN=\"\$(command -v \"\$(basename \"\$SB\")\")\" ; " +
-                                            "  else echo \"[提示] shebang 解释器不存在：\$SB，改用 bash/sh\" ; fi ; " +
+                                            "  fi ; " +
                                             "fi ; " +
                                             "if [ -z \"\$BIN\" ]; then " +
                                             "  if command -v bash >/dev/null 2>&1; then BIN=bash; " +
@@ -1316,33 +1312,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "  else BIN=sh; fi ; " +
                                             "fi ; " +
                                             "echo \"[解释器] \$BIN\" ; " +
-                                            "cd / ; " +
-                                            // 大于 2MB 的脚本才做性能优化（大核 + 高优先级），避免拖累游戏帧率
-                                            "SZ=\$(stat -c%s \"\$XD\" 2>/dev/null || echo 0) ; " +
-                                            "if [ \"\$SZ\" -gt 2097152 ]; then " +
-                                            // 关键：绑「小核」+ 降优先级，把大核让给游戏，执行脚本时游戏不卡
-                                            "echo \"[优化] \$SZ 字节，绑定小核 + 最低优先级，不抢游戏大核\" ; " +
-                                            // 适配任意 SoC：按各核 max_freq 找最低频那一档当小核（MTK 0-3 / 高通 0 / 麒麟 0-3 都能正确识别）
-                                            "NC=\$(ls -d /sys/devices/system/cpu/cpu[0-9]* 2>/dev/null | wc -l) ; " +
-                                            "[ \"\$NC\" -gt 0 ] 2>/dev/null || NC=8 ; " +
-                                            "MASK=0 ; " +
-                                            "for c in \$(seq 0 \$((NC-1))); do " +
-                                            "  f=\$(cat /sys/devices/system/cpu/cpu\$c/cpufreq/cpuinfo_max_freq 2>/dev/null || cat /sys/devices/system/cpu/cpu\$c/cpufreq/scaling_max_freq 2>/dev/null || echo 0) ; " +
-                                            "  echo \"\$c \$f\" ; " +
-                                            "done > /data/local/tmp/.cpus$$ ; " +
-                                            "MINF=\$(sort -k2 -n /data/local/tmp/.cpus$$ | head -1 | awk '{print \$2}') ; " +
-                                            "if [ -n \"\$MINF\" ] && [ \"\$MINF\" -gt 0 ] 2>/dev/null; then " +
-                                            "  for _c in \$(awk -v m=\"\$MINF\" '$2==m{print $1}' /data/local/tmp/.cpus$$); do MASK=\$(( MASK | (1 << _c) )) ; done ; " +
-                                            "fi ; " +
-                                            "rm -f /data/local/tmp/.cpus$$ ; " +
-                                            // 识别失败兜底：前一半核
-                                            "if [ \"\$MASK\" = \"0\" ]; then _L=\$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); MASK=\$(( (1 << (_L+1)) - 1 )) ; fi ; " +
-                                            "HEX=\$(printf '%x' \"\$MASK\") ; " +
-                                            "echo \"[优化] 小核掩码=0x\$HEX（共 \$NC 核）\" ; " +
-                                            "if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset \"\$HEX\" \"\$BIN\" \"\$XD\" 2>&1 ; " +
-                                            "else nice -n 19 \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
-                                            "else \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
-                                            "rm -f \"\$XD\""
+                                            // cwd = 脚本所在目录（和 MT 一致，相对路径才能找到）
+                                            "SDIR=\$(dirname " + shq(p) + ") ; cd \"\$SDIR\" 2>/dev/null || cd / ; " +
+                                            // >2MB 用低优先级跑，不抢游戏 CPU（绑核由 PTY 的 sched_setaffinity 负责）
+                                            "SZ=\$(stat -c%s \"\$XP\" 2>/dev/null || echo 0) ; " +
+                                            "if [ \"\$SZ\" -gt 2097152 ]; then echo \"[优化] \$SZ 字节，低优先级执行\" ; nice -n 19 \"\$BIN\" \"\$XP\" 2>&1 ; " +
+                                            "else \"\$BIN\" \"\$XP\" 2>&1 ; fi ; " +
+                                            "rm -f \"\$XP\""
                                     }
                                 }
                             }
@@ -2633,6 +2609,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         alpha = amAlpha.value
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
                     }
+                    .then(
+                        // 和长按菜单完全一致：弹出时模糊 → 清晰
+                        if (amAlpha.value < 0.995f) Modifier.blur(((1f - amAlpha.value) * 4f).dp)
+                        else Modifier
+                    )
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
@@ -4243,7 +4224,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             onRun = { termRun() },
             onExit = {
                 termFull = false
-                termHideTick += 1      // 全屏终端收起 → 灵动岛左右摇摆
+                swayTick += 1          // 只触发灵动岛摇摆（不动 expanded）
             }
         )
     }
@@ -5066,7 +5047,7 @@ private fun ProMaxIsland(
 
     // iOS 风格收放：晃动时轻微放大再回弹（3 个振荡，幅度递减，带一点上浮）
     val bounce = remember { Animatable(0f) }
-    LaunchedEffect(expanded, selectedFile) {
+    LaunchedEffect(expanded, selectedFile, swayTick) {
         bounce.snapTo(0f)
         // 用弹簧（spring）驱动进度，收尾自然带一点回弹 —— 这是 iOS 手感的关键
         bounce.animateTo(
@@ -5086,7 +5067,7 @@ private fun ProMaxIsland(
     val bump = 1f + 0.088f * bumpEnv
     val bumpY = 1f + 0.16f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
-    val sway = 10f * sin(bt * 9.424778f) * (1f - bt)
+    val sway = 7f * sin(bt * 9.424778f) * (1f - bt)   // 左右摇摆 7dp
     // 轻微上浮，增加"弹起"感
     val lift = -6f * sin(bt * PI.toFloat())
 
@@ -5230,14 +5211,33 @@ private fun ProMaxIsland(
             }
         }
 
+        // 展开脉冲：expanded 变 true 时，整个岛从小放大 + 从模糊到清晰
+        val expandPulse = remember { androidx.compose.animation.core.Animatable(1f) }
+        LaunchedEffect(expanded) {
+            if (expanded) {
+                expandPulse.snapTo(0.86f)
+                expandPulse.animateTo(
+                    1f,
+                    tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                )
+            }
+        }
         // main pill on top
         Column(
             modifier = Modifier
                 .zIndex(1f)
                 .width(pillW)
+                .then(
+                    if (expanded && expandPulse.value < 0.99f) {
+                        Modifier.blur(((1f - expandPulse.value) * 5f).coerceIn(0f, 4f).dp)
+                    } else Modifier
+                )
                 .graphicsLayer {
-                    scaleX = bump
-                    scaleY = bumpY
+                    val ep = if (expanded) expandPulse.value else 1f
+                    scaleX = bump * ep
+                    scaleY = bumpY * ep
+                    // 纵向放大以「顶部」为原点 → 底部伸展多、顶部少（不会顶上去）
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
@@ -5518,7 +5518,7 @@ private fun ProMaxIsland(
                 // 必须用 Animatable 从 0 开始（animateFloatAsState 初始值就是目标值，不会动）
                 val contentAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
                 androidx.compose.runtime.LaunchedEffect(navTarget, navMode, navClosing) {
-                    if (navClosing) contentAlpha.animateTo(0f, tween(180))
+                    if (navClosing) contentAlpha.animateTo(0f, tween(200))
                     else contentAlpha.animateTo(1f, tween(380, easing = zyEase))
                 }
                 // 和文件管理器一致的入场：从小到大 + 模糊到清晰（0→1 由 contentAlpha 驱动）
@@ -8400,7 +8400,7 @@ private fun FsRow(
             val d = if (!scrolling) {
                 (index - animBase).coerceIn(0, 14) * 32L   // 进目录/返回上级：波浪
             } else {
-                (index - animBase).coerceIn(0, 5) * 8L     // 滚动：低延迟，不空白
+                (index - animBase).coerceIn(0, 4) * 8L     // 滚动：低延迟，不空白
             }
             kotlinx.coroutines.delay(d)
             rowVisible = true
@@ -9806,6 +9806,8 @@ var pickCancelClosesDrawer by androidx.compose.runtime.mutableStateOf(false)
 var pickConfirmSingle by androidx.compose.runtime.mutableStateOf(false)
 // 请求收起终端抽屉（走 ModalBottomSheet 下滑动画）
 var termHideTick by androidx.compose.runtime.mutableIntStateOf(0)
+// 单独触发灵动岛摇摆（不影响 expanded，用于全屏终端收起等场景）
+var swayTick by androidx.compose.runtime.mutableIntStateOf(0)
 // 左右两栏共享的入场动画 tick：任何一栏切换目录都让两边同时重播，观感完全一致
 var fileAnimTick by androidx.compose.runtime.mutableIntStateOf(0)
 var lastHandledHideTickGlobal by androidx.compose.runtime.mutableIntStateOf(0)
