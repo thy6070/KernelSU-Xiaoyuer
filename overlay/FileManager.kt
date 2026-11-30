@@ -1286,7 +1286,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " " + m + "\n") }
                             }
                             xlog("开始执行: " + p)
-                            xlog("PTY可用=" + PtyExec.isAvailable() + " isZip=" + lower.endsWith(".zip") + " isApk=" + isApk(p))
+                            xlog("PTY库加载=" + PtyExec.libLoaded() + " PTY可用=" + PtyExec.isAvailable() + " isZip=" + lower.endsWith(".zip") + " isApk=" + isApk(p))
                             xlog("cmd长度=" + cmd.length + " cmd=" + cmd.take(300))
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
@@ -11783,10 +11783,19 @@ object PtyExec {
     private external fun nativeWrite(fd: Int, buf: ByteArray): Int
     private external fun nativeClose(fd: Int)
 
-    private val availCache: Boolean by lazy {
-        if (!loaded) false else runCatching { nativeOpenPty("true", 24, 80) >= 0 }.getOrDefault(false)
+    @Volatile private var availCache: Boolean? = null
+    fun isAvailable(): Boolean {
+        availCache?.let { return it }
+        val r = try {
+            if (!loaded) false else nativeOpenPty("true", 24, 80) >= 0
+        } catch (t: Throwable) {
+            android.util.Log.e("PtyExec", "isAvailable failed: ${t.javaClass.simpleName} ${t.message}")
+            false
+        }
+        availCache = r
+        return r
     }
-    fun isAvailable(): Boolean = availCache
+    fun libLoaded(): Boolean = loaded
 
     fun open(cmd: String, rows: Int = 24, cols: Int = 80): Int =
         if (!loaded) -1 else runCatching { nativeOpenPty(cmd, rows, cols) }.getOrDefault(-1)
