@@ -1,3 +1,4 @@
+#define _GNU_SOURCE 1
 #include <jni.h>
 #include <stdio.h>
 #include <stdlib.h>
