@@ -1456,7 +1456,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 } else {
                                     // 有失败 → 「N 处失败」+ 取消 / 重试
                                     pickConfirmOk = "重试"
-                                    pickConfirmAccentWord = failN
+                                    pickConfirmAccentWord = failN.toString()
                                     pickConfirmAccentColor = 0xFFFF3B30
                                     pickConfirmSingle = false
                                     pickConfirm = (failN.toString() + " 处失败") to {
