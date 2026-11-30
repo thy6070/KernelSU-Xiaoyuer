@@ -5019,19 +5019,27 @@ private fun ProMaxIsland(
         }
     }
 
-    // Island.kt motion: 1s bump/sway/lift envelope（#1119 原样：展开/选中也晃）
+    // iOS 风格收放：晃动时轻微放大再回弹（3 个振荡，幅度递减，带一点上浮）
     val bounce = remember { Animatable(0f) }
-    // 终端收起（termHideTick 变化）也要晃一下，和其它收起一致
-    LaunchedEffect(expanded, selectedFile, termHideTick) {
-        android.util.Log.i("XY-SWAY", "bounce start tick=$termHideTick expanded=$expanded sel=$selectedFile")
+    LaunchedEffect(expanded, selectedFile) {
         bounce.snapTo(0f)
-        bounce.animateTo(1f, tween(1000))
-        android.util.Log.i("XY-SWAY", "bounce end")
+        // 用弹簧（spring）驱动进度，收尾自然带一点回弹 —— 这是 iOS 手感的关键
+        bounce.animateTo(
+            1f,
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.62f,     // 阻尼越低弹得越久；0.62 恰好"柔中带点弹性"
+                stiffness = 190f,         // 刚度决定速度
+                visibilityThreshold = 0.0005f
+            )
+        )
     }
     val bt = bounce.value
-    val bump = 1f + 0.06f * sin(bt * PI.toFloat())
-    val sway = 6f * sin(bt * 9.424778f) * (1f - bt)
-    val lift = -4f * sin(bt * PI.toFloat())
+    // 放大包络：起手 1.0 → 峰值 1.085 → 回落 1.0（跟着晃动同步）
+    val bump = 1f + 0.085f * sin(bt * PI.toFloat())
+    // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
+    val sway = 8f * sin(bt * 9.424778f) * (1f - bt)
+    // 轻微上浮，增加"弹起"感
+    val lift = -5f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
     val wingPress = remember { Animatable(0f) }
