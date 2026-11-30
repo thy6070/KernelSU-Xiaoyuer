@@ -1173,9 +1173,27 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 pickConfirmAccentWord = "完成"
                                                 pickConfirmAccentColor = 0xFF007AFF
                                                 pickConfirm = nm + " 完成" to {
-                                                    runCatching {
-                                                        val it2 = appCtx.packageManager.getLaunchIntentForPackage(pkgNow)
-                                                        if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                    // 先用 root 打开（普通权限常因后台限制/冻结打不开）
+                                                    uiScope.launch {
+                                                        val launched = withContext(Dispatchers.IO) {
+                                                            runCatching {
+                                                                val li = appCtx.packageManager.getLaunchIntentForPackage(pkgNow)
+                                                                val comp = li?.component
+                                                                if (comp == null) false else {
+                                                                    // 先解冻（有些 ROM 会冻结新装应用）
+                                                                    Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                                        "cmd package set-enabled-setting " + pkgNow + " default 2>/dev/null ; " +
+                                                                        "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
+                                                                    true
+                                                                }
+                                                            }.getOrDefault(false)
+                                                        }
+                                                        if (!launched) {
+                                                            runCatching {
+                                                                val it2 = appCtx.packageManager.getLaunchIntentForPackage(pkgNow)
+                                                                if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             } else {
@@ -1225,7 +1243,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     // 我们的安装方式：-r 覆盖 + -d 允许降级 + -g 授予权限
                                     "cp -f " + shq(p) + " /data/local/tmp/xy_install.apk ; " +
                                         "chmod 644 /data/local/tmp/xy_install.apk ; " +
-                                        "pm install -r -d -g /data/local/tmp/xy_install.apk 2>&1 ; " +
+                                        "pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 ; " +
                                         "rm -f /data/local/tmp/xy_install.apk"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
@@ -1541,7 +1559,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         "rename" -> "mv -f " + q(srcPath) + " " + q(dir + "/" + arg)
                         "delete" -> "rm -rf " + q(srcPath)
-                        "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g /data/local/tmp/xy_install.apk 2>&1 | tail -n 3 ; rm -f /data/local/tmp/xy_install.apk"
+                        "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
                         "edit" -> "chmod 644 " + q(srcPath)
                         else -> ""
                     }
@@ -1858,9 +1876,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             pickConfirmAccentWord = "完成"
                             pickConfirmAccentColor = 0xFF007AFF
                             pickConfirm = label + " 完成" to {
-                                runCatching {
-                                    val it2 = appCtx.packageManager.getLaunchIntentForPackage(pkg)
-                                    if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                // 用 root 打开（普通权限可能被冻结/后台限制挡住）
+                                uiScope.launch {
+                                    val done = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val li = appCtx.packageManager.getLaunchIntentForPackage(pkg)
+                                            val comp = li?.component ?: return@runCatching false
+                                            Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
+                                            true
+                                        }.getOrDefault(false)
+                                    }
+                                    if (!done) runCatching {
+                                        val it2 = appCtx.packageManager.getLaunchIntentForPackage(pkg)
+                                        if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
                                 }
                             }
                         } else {
@@ -8950,12 +8980,12 @@ internal fun installApkReport(ctx: android.content.Context, path: String, onLine
         // 把「用什么方式安装」写清楚：复制到 tmp + pm install 参数
         onLine("安装方式：su -c（KernelSU root）", true)
         onLine("复制到：/data/local/tmp/xy_install.apk", true)
-        onLine("命令：pm install -r -d -g（覆盖/允许降级/授予权限）", true)
+        onLine("命令：pm install -r -d -g --user 0（覆盖/降级/授权/主用户）", true)
         val pair: Pair<Boolean, String> = try {
             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
                 "cp -f '" + path.replace("'", "'\\''") + "' /data/local/tmp/xy_install.apk && " +
                     "chmod 644 /data/local/tmp/xy_install.apk && " +
-                    "pm install -r -d -g /data/local/tmp/xy_install.apk 2>&1 ; " +
+                    "pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 ; " +
                     // 装完立刻删掉临时副本（/data/local/tmp 重启不会清，会一直占几十 MB）
                     "rm -f /data/local/tmp/xy_install.apk"))
             val t = pr.inputStream.bufferedReader().readText()
