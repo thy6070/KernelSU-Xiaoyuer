@@ -7746,6 +7746,8 @@ private fun BrowserPane(
             },
             label = "dirTransition"
         ) { _ ->
+        // 下拉进度（果冻拉伸与指示器共用）
+        val pullProgress = (pullDy / 260f).coerceIn(0f, 1f)
         // 去掉整体旋转（用户反馈"感觉会倾斜"）；下拉时整列轻微纵向拉伸（果冻感）
         Box(
             modifier = Modifier
@@ -7757,7 +7759,6 @@ private fun BrowserPane(
                 }
         ) {
         // 下拉/刷新指示器：跟手下拉时旋转放大，刷新中转圈
-        val pullProgress = (pullDy / 260f).coerceIn(0f, 1f)
         if (pullProgress > 0.02f || pullRefreshing) {
             val spin = rememberInfiniteTransition(label = "pullspin")
             val angle by spin.animateFloat(
