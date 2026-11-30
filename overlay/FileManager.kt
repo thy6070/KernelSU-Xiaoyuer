@@ -788,14 +788,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             try {
                                 val b = ByteArray(4096)
                                 var idleMs = 0L
-                                while (idleMs < 4000L) {
+                                while (true) {
                                     val n = PtyExec.read(fd, b)
                                     if (n > 0) {
                                         idleMs = 0L
                                         val chunk = String(b, 0, n)
                                         withContext(Dispatchers.Main) { termText = termText + chunk }
                                     } else if (n == 0) break
-                                    else { kotlinx.coroutines.delay(30); idleMs += 30 }
+                                    else {
+                                        kotlinx.coroutines.delay(30); idleMs += 30
+                                        if (!PtyExec.isAlive() && idleMs > 300L) break
+                                        if (idleMs > 300000L) break
+                                    }
                                 }
                             } finally {
                                 activePtyFd = -1
@@ -1265,16 +1269,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // 反检测 + 兼容：随机隐藏名、去 CRLF、优先 bash、执行完即删
-                                        "XD=/data/local/tmp/.x\$(date +%S)$$ ; " +
-                                            "cp -f " + shq(p) + " \"\$XD\" 2>/dev/null ; " +
+                                        // 反检测 + 兼容：在原目录下建隐藏副本（脚本里的 $0/dirname/相对路径才正确）
+                                        "ORIG=" + shq(p) + " ; " +
+                                            "ODIR=\$(dirname \"\$ORIG\") ; " +
+                                            "XD=\"\$ODIR/.x\$(date +%S)$$\" ; " +
+                                            "cp -f \"\$ORIG\" \"\$XD\" 2>/dev/null || XD=\"\$ORIG\" ; " +
                                             "chmod 700 \"\$XD\" 2>/dev/null ; " +
                                             "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
                                             "if command -v bash >/dev/null 2>&1; then BIN=bash; " +
                                             "elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
                                             "else BIN=sh; fi; " +
-                                            "\"\$BIN\" \"\$XD\" 2>&1 ; rm -f \"\$XD\""
+                                            "cd \"\$ODIR\" ; " +
+                                            "\"\$BIN\" \"\$XD\" 2>&1 ; " +
+                                            "[ \"\$XD\" != \"\$ORIG\" ] && rm -f \"\$XD\""
                                     }
                                 }
                             }
@@ -1296,20 +1304,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     activePtyFd = ptyFd
                                     try {
                                         val pbuf = ByteArray(4096)
+                                        // 只要子进程还活着就一直等；退出才结束（不再用 4s 静止超时）
                                         var idleMs = 0L
-                                        var gotAny = false
-                                        while (idleMs < 4000L) {
+                                        while (true) {
                                             val n = PtyExec.read(ptyFd, pbuf)
                                             if (n > 0) {
-                                                gotAny = true; idleMs = 0L
+                                                idleMs = 0L
                                                 val chunk = String(pbuf, 0, n)
                                                 withContext(Dispatchers.Main) { termText = termText + chunk }
                                             } else if (n == 0) {
-                                                break   // 子进程退出
+                                                break
                                             } else {
-                                                // 非阻塞无数据：小睡后重试
                                                 kotlinx.coroutines.delay(30)
                                                 idleMs += 30
+                                                // 只有进程已退出或长时间(5min)无任何输出才收尾
+                                                if (!PtyExec.isAlive() && idleMs > 300L) break
+                                                if (idleMs > 300000L) break
                                             }
                                         }
                                     } finally {
@@ -3648,6 +3658,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 termDrawer = null
                 termDrawerIcon = null        // 清空图标，避免下次显示上一个的
                 termDrawerConfirm = null
+                termHideTick += 1            // 触发灵动岛摇摆（所有收起路径统一走这里）
             }
         }
         // 外部请求收起（带下滑动画）
@@ -3835,7 +3846,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     try {
                                                         val b = ByteArray(4096)
                                                         var idleMs = 0L
-                                                        while (idleMs < 4000L) {
+                                                        while (true) {
                                                             val n = PtyExec.read(fd, b)
                                                             if (n > 0) {
                                                                 idleMs = 0L
@@ -3844,7 +3855,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                     termDrawer = (termDrawer ?: "") + chunk
                                                                 }
                                                             } else if (n == 0) break
-                                                            else { kotlinx.coroutines.delay(30); idleMs += 30 }
+                                                            else {
+                                                                kotlinx.coroutines.delay(30); idleMs += 30
+                                                                if (!PtyExec.isAlive() && idleMs > 300L) break
+                                                                if (idleMs > 300000L) break
+                                                            }
                                                         }
                                                     } finally {
                                                         PtyExec.close(fd)
@@ -7729,10 +7744,10 @@ private fun BrowserPane(
                 // 视差：新内容从上方落下（0.97→1），旧内容向下沉并缩到 0.92
                 (androidx.compose.animation.slideInVertically(
                     animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { h -> -dir * (h / 6) } +
+                ) { h -> -dir * (h / 4) } +
                     androidx.compose.animation.scaleIn(
                         animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        initialScale = 0.97f
+                        initialScale = 0.94f
                     ) +
                     fadeIn(tween(180))) togetherWith
                     (androidx.compose.animation.slideOutVertically(
@@ -7740,7 +7755,7 @@ private fun BrowserPane(
                     ) { h -> dir * (h / 8) } +
                         androidx.compose.animation.scaleOut(
                             animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            targetScale = 0.92f
+                            targetScale = 0.86f
                         ) +
                         fadeOut(tween(160)))
             },
@@ -7753,7 +7768,7 @@ private fun BrowserPane(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val stretch = 1f + (pullProgress * 0.02f)
+                    val stretch = 1f + (pullProgress * 0.045f)
                     scaleY = stretch
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                 }
@@ -8120,7 +8135,7 @@ private fun FsRow(
     )
     // 入场：从小到大（0.94 → 1），配合淡入，不再用位移
     val rowScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (rowVisible) 1f else 0.96f,
+        targetValue = if (rowVisible) 1f else 0.90f,
         animationSpec = tween(520, easing = waveEase),
         label = "rowScale"
     )
@@ -11805,6 +11820,7 @@ object PtyExec {
     private external fun nativeRead(fd: Int, buf: ByteArray): Int
     private external fun nativeWrite(fd: Int, buf: ByteArray): Int
     private external fun nativeClose(fd: Int)
+    private external fun nativeIsAlive(): Boolean
 
     @Volatile private var availCache: Boolean? = null
     fun isAvailable(): Boolean {
@@ -11832,4 +11848,7 @@ object PtyExec {
     fun close(fd: Int) {
         runCatching { nativeClose(fd) }
     }
+
+    /** 子进程是否还活着（决定 PTY 读取循环何时结束） */
+    fun isAlive(): Boolean = runCatching { nativeIsAlive() }.getOrDefault(false)
 }
