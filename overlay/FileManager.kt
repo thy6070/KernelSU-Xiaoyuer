@@ -2093,7 +2093,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         onTermClose = {
             // 岛内终端关闭：岛要像其它收起一样「收起来 + 左右晃」
             showTerminal = false
-            expanded = false
             termHideTick += 1
         },
         onSearch = { showSearch = true },
@@ -2883,12 +2882,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 runCatching {
                                     // 和主入口一致：>2MB 脚本绑小核 + 最低优先级，不抢游戏大核
                                     val qp = "'" + p.replace("'", "'\\''") + "'"
-                                    val cmd = "SZ=$(stat -c%s " + qp + " 2>/dev/null || echo 0); " +
-                                        "NC=$(nproc 2>/dev/null || echo 8); " +
-                                        "if [ \"$SZ\" -gt 2097152 ]; then " +
-                                        "  LAST=$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); " +
-                                        "  MASK=$(seq -s, 0 $LAST); " +
-                                        "  if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset -c \"$MASK\" sh " + qp + " 2>/dev/null; " +
+                                    val cmd = "SZ=\$(stat -c%s " + qp + " 2>/dev/null || echo 0); " +
+                                        "NC=\$(nproc 2>/dev/null || echo 8); " +
+                                        "if [ \"\$SZ\" -gt 2097152 ]; then " +
+                                        "  LAST=\$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); " +
+                                        "  MASK=\$(seq -s, 0 \$LAST); " +
+                                        "  if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset -c \"\$MASK\" sh " + qp + " 2>/dev/null; " +
                                         "  else nice -n 19 sh " + qp + " 2>/dev/null; fi; " +
                                         "else sh " + qp + " 2>/dev/null; fi"
                                     Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", cmd)).waitFor()
