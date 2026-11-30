@@ -27,7 +27,7 @@ target_link_libraries(adbroot ${log-lib})
 
 # 伪终端执行（MT 同款交互环境）
 add_library(ptyexec SHARED pty_exec.c)
-target_link_libraries(ptyexec ${log-lib} util)
+target_link_libraries(ptyexec ${log-lib})
 # 不让 LTO/--exclude-libs 把 JNI 符号剥掉
 target_link_options(ptyexec PRIVATE -Wl,--export-dynamic-symbol=JNI_OnLoad -Wl,--undefined=JNI_OnLoad)
 set_target_properties(ptyexec PROPERTIES C_VISIBILITY_PRESET default)
