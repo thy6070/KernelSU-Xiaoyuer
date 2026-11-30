@@ -1459,13 +1459,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (op == "delete") {
                             // 只保留本次备份：先清空回收站再备份
                             val trash = xyWorkRoot + "/xy_trash/last"
-                            // 逐个备份并记录（之前 || true 吞失败，回收站只留成功的那几个）
+                            // 逐个备份：必须显式指定目标路径（只给目录会让目录嵌套成 trash/name/name，撤回就对不上）
                             val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; " +
                                 "for f in " + list + "; do " +
-                                "n=\$(basename \"\$f\"); " +
-                                "if cp -a \"\$f\" " + q(trash) + "/ 2>/dev/null; then echo \"备份 \$n .OK\"; " +
-                                "else echo \"备份 \$n .NO（撤回将不完整）\"; fi; done"
-                            ProcessBuilder(suBin(), "--mount-master", "-c", prep).redirectErrorStream(true).start().waitFor()
+                                "n=\$(basename \"\$f\"); t=" + q(trash) + "/\"\$n\" ; " +
+                                "rm -rf \"\$t\" 2>/dev/null ; " +
+                                "if cp -a \"\$f\" \"\$t\" 2>/dev/null; then echo \"备份 \$n .OK\"; " +
+                                "else echo \"备份 \$n .NO\"; fi; done"
+                            val prepOut = ProcessBuilder(suBin(), "--mount-master", "-c", prep)
+                                .redirectErrorStream(true).start()
+                            val prepTxt = prepOut.inputStream.bufferedReader().readText()
+                            prepOut.waitFor()
+                            runCatching {
+                                java.io.File(appCtx.filesDir, "撤回日志.txt").appendText(
+                                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                                    " 备份(" + paths.size + "项): " + prepTxt.replace("\n", " | ") + "\n")
+                            }
                         }
                         // 删除不弹抽屉（撤回靠胶囊图标）；其他操作才显示日志
                         val opName = when (op) {
@@ -2091,9 +2100,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         },
         onAction = doActionFile,
         onTermClose = {
-            // 岛内终端关闭：岛要像其它收起一样「收起来 + 左右晃」
+            // 和「点空白收起」完全一致：收岛（expanded=false 本身就会触发摇摆，不要再加 swayTick）
             showTerminal = false
             termHideTick += 1
+            expanded = false
         },
         onSearch = { showSearch = true },
         fromRight = longPressFromRight,
@@ -4224,7 +4234,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             onRun = { termRun() },
             onExit = {
                 termFull = false
-                swayTick += 1          // 只触发灵动岛摇摆（不动 expanded）
+                // 等 TerminalOverlay 的退出动画（260ms）走完、岛真正露出来再摇，否则摇晃被盖住看不到
+                uiScope.launch {
+                    kotlinx.coroutines.delay(320)
+                    swayTick += 1
+                }
             }
         )
     }
@@ -4444,7 +4458,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 原生 EditText：大文件也能编辑（BasicTextField 会卡死）
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { vctx ->
-                        android.widget.EditText(vctx).apply {
+                        // 左侧行号栏 + 右侧 EditText（行号随内容行数更新，并跟着滚动同步）
+                        val rootLay = android.widget.LinearLayout(vctx).apply {
+                            orientation = android.widget.LinearLayout.HORIZONTAL
+                        }
+                        val gutter = android.widget.TextView(vctx).apply {
+                            typeface = android.graphics.Typeface.MONOSPACE
+                            setTextColor(android.graphics.Color.parseColor("#66FFFFFF"))
+                            setBackgroundColor(android.graphics.Color.parseColor("#33000000"))
+                            textSize = 12f * editFontScale
+                            setPadding(12, 10, 12, 10)
+                            gravity = android.view.Gravity.TOP or android.view.Gravity.END
+                            includeFontPadding = false
+                        }
+                        val et = android.widget.EditText(vctx).apply {
                             editView = this
                             setText(editText)
                             // 允许长按选择/复制/粘贴
@@ -4481,7 +4508,35 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             setPadding(10, 10, 10, 10)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
+                            // 行号：行数变化就重建（最多 9999 行，避免超大文件卡）
+                            fun rebuildGutter() {
+                                // 只有「有内容的行」才显示行号；空行留空（保持行位置对齐）
+                                val lines = text?.toString()?.split('\n') ?: emptyList()
+                                val sb = StringBuilder()
+                                var num = 0
+                                lines.take(9999).forEachIndexed { idx, ln ->
+                                    if (idx > 0) sb.append('\n')
+                                    if (ln.isNotBlank()) { num++; sb.append(num) } else { sb.append(' ') }
+                                }
+                                gutter.text = sb
+                            }
+                            addTextChangedListener(object : android.text.TextWatcher {
+                                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { rebuildGutter() }
+                                override fun afterTextChanged(s: android.text.Editable?) {}
+                            })
+                            post { rebuildGutter() }
+                            // 滚动联动行号栏
+                            setOnScrollChangeListener { _, _, _, _, _ -> gutter.scrollTo(0, scrollY) }
                         }
+                        rootLay.addView(gutter, android.widget.LinearLayout.LayoutParams(
+                            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                            android.widget.LinearLayout.LayoutParams.MATCH_PARENT
+                        ))
+                        rootLay.addView(et, android.widget.LinearLayout.LayoutParams(
+                            0, android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1f
+                        ))
+                        rootLay
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
@@ -5211,31 +5266,14 @@ private fun ProMaxIsland(
             }
         }
 
-        // 展开脉冲：expanded 变 true 时，整个岛从小放大 + 从模糊到清晰
-        val expandPulse = remember { androidx.compose.animation.core.Animatable(1f) }
-        LaunchedEffect(expanded) {
-            if (expanded) {
-                expandPulse.snapTo(0.86f)
-                expandPulse.animateTo(
-                    1f,
-                    tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                )
-            }
-        }
         // main pill on top
         Column(
             modifier = Modifier
                 .zIndex(1f)
                 .width(pillW)
-                .then(
-                    if (expanded && expandPulse.value < 0.99f) {
-                        Modifier.blur(((1f - expandPulse.value) * 5f).coerceIn(0f, 4f).dp)
-                    } else Modifier
-                )
                 .graphicsLayer {
-                    val ep = if (expanded) expandPulse.value else 1f
-                    scaleX = bump * ep
-                    scaleY = bumpY * ep
+                    scaleX = bump
+                    scaleY = bumpY
                     // 纵向放大以「顶部」为原点 → 底部伸展多、顶部少（不会顶上去）
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     translationX = with(density) { sway.dp.toPx() }
@@ -5450,15 +5488,36 @@ private fun ProMaxIsland(
                                                                 "rm -rf " + q(trash))
                                                                 .redirectErrorStream(true).start().waitFor()
                                                         }
-                                                        android.util.Log.i("XY-UNDO", "撤回删除：成功 $okN 个，失败 $failN 个" + (if (failN > 0) "（$failed）" else ""))
+                                                        runCatching {
+                                                            java.io.File(appCtx.filesDir, "撤回日志.txt").appendText(
+                                                                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                                                                " 撤回(" + op.src.size + "项): 成功 $okN, 失败 $failN" +
+                                                                (if (failN > 0) "（$failed）" else "") + "\n")
+                                                        }
                                                     }
                                                     "move" -> {
+                                                        var mvOk = 0
+                                                        var mvFail = 0
+                                                        val mvBad = StringBuilder()
                                                         op.src.forEachIndexed { i, src ->
                                                             val name = src.substringAfterLast('/')
                                                             val target = op.dst.getOrElse(i) { op.dst.firstOrNull() ?: "" }
-                                                            ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                                "mv -f " + q(target + "/" + name) + " " + q(src))
-                                                                .redirectErrorStream(true).start().waitFor()
+                                                            val r = runCatching {
+                                                                ProcessBuilder(suBin(), "--mount-master", "-c",
+                                                                    "mv -f " + q(target + "/" + name) + " " + q(src) +
+                                                                    " 2>&1; test -e " + q(src) + " && echo __OK__")
+                                                                    .redirectErrorStream(true).start()
+                                                            }.getOrNull()
+                                                            val txt = r?.let {
+                                                                val o = it.inputStream.bufferedReader().readText(); it.waitFor(); o
+                                                            } ?: ""
+                                                            if (txt.contains("__OK__")) mvOk++ else { mvFail++; mvBad.append(name).append(" ") }
+                                                        }
+                                                        runCatching {
+                                                            java.io.File(appCtx.filesDir, "撤回日志.txt").appendText(
+                                                                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                                                                " 撤回移动(" + op.src.size + "项): 成功 $mvOk, 失败 $mvFail" +
+                                                                (if (mvFail > 0) "（$mvBad）" else "") + "\n")
                                                         }
                                                     }
                                                     "copy" -> {
