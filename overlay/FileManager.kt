@@ -7933,9 +7933,8 @@ private fun BrowserPane(
     val paneHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val paneScope = androidx.compose.runtime.rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<FsEntry>>(emptyList()) }
-    // 刚进目录时播「行进入动画」，滚动时不播（窗口放宽到 1600ms，左右栏都播得完）
-    // 进目录/返回上级时「屏幕最上面那行」的索引（等布局完成后捕获一次，之后固定）
-    // 注意：左右栏动画各自独立播放（不联动），只保证参数一致
+    // 刚进目录时播「行进入动画」，滚动时不播（窗口 1600ms）
+    var rowAnimWindow by remember { mutableStateOf(true) }
     LaunchedEffect(path, entries.size) {
         if (entries.isEmpty()) return@LaunchedEffect
         rowAnimWindow = true
@@ -7952,7 +7951,6 @@ private fun BrowserPane(
         kotlinx.coroutines.delay(120)
         animBaseIdx = listState.firstVisibleItemIndex
     }
-    var rowAnimWindow by remember { mutableStateOf(true) }
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
