@@ -787,11 +787,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         withContext(Dispatchers.IO) {
                             try {
                                 val b = ByteArray(4096)
-                                while (true) {
+                                var idleMs = 0L
+                                while (idleMs < 4000L) {
                                     val n = PtyExec.read(fd, b)
-                                    if (n <= 0) break
-                                    val chunk = String(b, 0, n)
-                                    withContext(Dispatchers.Main) { termText = termText + chunk }
+                                    if (n > 0) {
+                                        idleMs = 0L
+                                        val chunk = String(b, 0, n)
+                                        withContext(Dispatchers.Main) { termText = termText + chunk }
+                                    } else if (n == 0) break
+                                    else { kotlinx.coroutines.delay(30); idleMs += 30 }
                                 }
                             } finally {
                                 activePtyFd = -1
@@ -1282,11 +1286,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     activePtyFd = ptyFd
                                     try {
                                         val pbuf = ByteArray(4096)
-                                        while (true) {
+                                        var idleMs = 0L
+                                        var gotAny = false
+                                        while (idleMs < 4000L) {
                                             val n = PtyExec.read(ptyFd, pbuf)
-                                            if (n <= 0) break
-                                            val chunk = String(pbuf, 0, n)
-                                            withContext(Dispatchers.Main) { termText = termText + chunk }
+                                            if (n > 0) {
+                                                gotAny = true; idleMs = 0L
+                                                val chunk = String(pbuf, 0, n)
+                                                withContext(Dispatchers.Main) { termText = termText + chunk }
+                                            } else if (n == 0) {
+                                                break   // 子进程退出
+                                            } else {
+                                                // 非阻塞无数据：小睡后重试
+                                                kotlinx.coroutines.delay(30)
+                                                idleMs += 30
+                                            }
                                         }
                                     } finally {
                                         activePtyFd = -1
@@ -3771,11 +3785,40 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     termDrawerCmd = ""
                                     termDrawer = (termDrawer ?: "") + "\$ " + c + "\n"
                                     termScope.launch {
-                                        val out = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                                            runCatching { suNow(c) }.getOrDefault("")
+                                        // 抽屉命令走真 PTY（交互 + 颜色）；非阻塞读 + 4 秒静止超时
+                                        var done = false
+                                        if (PtyExec.isAvailable()) {
+                                            val fd = PtyExec.open("su -c \"" + c.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+                                            if (fd >= 0) {
+                                                done = true
+                                                withContext(Dispatchers.IO) {
+                                                    try {
+                                                        val b = ByteArray(4096)
+                                                        var idleMs = 0L
+                                                        while (idleMs < 4000L) {
+                                                            val n = PtyExec.read(fd, b)
+                                                            if (n > 0) {
+                                                                idleMs = 0L
+                                                                val chunk = String(b, 0, n)
+                                                                withContext(Dispatchers.Main) {
+                                                                    termDrawer = (termDrawer ?: "") + chunk
+                                                                }
+                                                            } else if (n == 0) break
+                                                            else { kotlinx.coroutines.delay(30); idleMs += 30 }
+                                                        }
+                                                    } finally {
+                                                        PtyExec.close(fd)
+                                                    }
+                                                }
+                                            }
                                         }
-                                        if (out.isNotBlank()) {
-                                            termDrawer = (termDrawer ?: "") + out.trimEnd() + "\n"
+                                        if (!done) {
+                                            val out = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                                runCatching { suNow(c) }.getOrDefault("")
+                                            }
+                                            if (out.isNotBlank()) {
+                                                termDrawer = (termDrawer ?: "") + out.trimEnd() + "\n"
+                                            }
                                         }
                                         termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
                                     }
