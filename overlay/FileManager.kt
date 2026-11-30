@@ -8859,12 +8859,6 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
         }
         // 去掉【厂商】前缀
         val m = sel.replace(Regex("^【[^】]*】"), "").trim()
-        // 和签名/重置一样：先弹出日志抽屉（否则用户只看到结果 toast，没有过程）
-        runCatching {
-            termDrawerTitle = "改机型"
-            termDrawerIcon = null
-            termDrawer = "改机型：" + sel + "\n准备写入…\n"
-        }
         try {
             val sp = ctx.getSharedPreferences("settings", 0)
             // 首次保存原值
