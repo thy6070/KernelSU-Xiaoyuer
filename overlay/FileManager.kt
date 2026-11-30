@@ -1343,7 +1343,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("cmd长度=" + cmd.length + " cmd=" + cmd.take(300))
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
-                                val ptyFd = PtyExec.open(cmd)
+                                // 关键：PTY 里必须再套一层 su！execv 直接起 sh 是 App 身份（uid 10xxx），
+                                // 会读不了源文件、写不了 /data/local/tmp（日志里 kworker: Permission denied 就是这个）
+                                val suCmd = suBin() + " -c \"" + cmd.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+                                val ptyFd = PtyExec.open(suCmd)
                                 xlog("PTY open 结果 fd=" + ptyFd)
                                 if (ptyFd >= 0) {
                                     activePtyFd = ptyFd
@@ -3693,7 +3696,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         items(pickList.size, key = { pickList[it] }) { i ->
                             val item = pickList[i]
                             val icon = uiPickerIcons?.getOrNull(i)
-                            Column {
+                            // 和文件管理器一致的入场：从小到大(0.9→1) + 淡入 + 模糊(3dp→0)，逐行错开
+                            val pkAlpha = androidx.compose.runtime.remember(i, item) { androidx.compose.animation.core.Animatable(0f) }
+                            val pkScale = androidx.compose.runtime.remember(i, item) { androidx.compose.animation.core.Animatable(0.90f) }
+                            androidx.compose.runtime.LaunchedEffect(i, item) {
+                                kotlinx.coroutines.delay((i % 12) * 10L)
+                                kotlinx.coroutines.coroutineScope {
+                                    val ease = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
+                                    launch { pkScale.animateTo(1f, tween(520, easing = ease)) }
+                                    pkAlpha.animateTo(1f, tween(420, easing = ease))
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .then(
+                                        if (pkAlpha.value < 0.98f) Modifier.blur(((1f - pkAlpha.value) * 3f).dp)
+                                        else Modifier
+                                    )
+                                    .graphicsLayer {
+                                        alpha = pkAlpha.value
+                                        val sc = pkScale.value
+                                        scaleX = sc; scaleY = sc
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                                    }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -5030,11 +5056,10 @@ private fun ProMaxIsland(
         // 用弹簧（spring）驱动进度，收尾自然带一点回弹 —— 这是 iOS 手感的关键
         bounce.animateTo(
             1f,
-            androidx.compose.animation.core.spring(
-                // 放慢起手（刚度 190→115），让"放大"是慢慢起来而不是弹一下就到顶
-                dampingRatio = 0.68f,
-                stiffness = 115f,
-                visibilityThreshold = 0.0005f
+            // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
+            tween(
+                durationMillis = 1500,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing
             )
         )
     }
@@ -8318,8 +8343,9 @@ private fun FsRow(
     LaunchedEffect(fullPath) {
         if (animateIn && !rowVisible) {
             // 以屏幕可见第一行为起点；越往下的行越晚，形成一道向下的波
-            val rel = (index - animBase).coerceAtLeast(0)
-            kotlinx.coroutines.delay(if (rel <= 14) rel * 32L else 14 * 32L)
+            // 延迟压到 8ms/行、最多 6 行（原来 32ms×14 = 448ms，乱滚时会算出 1 秒多 → 空白）
+            val rel = (index - animBase).coerceIn(0, 6)
+            kotlinx.coroutines.delay(rel * 8L)
             rowVisible = true
         }
     }
