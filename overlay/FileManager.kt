@@ -1442,9 +1442,37 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         proc.waitFor()
                         if (op != "delete") {
+                            // 统计失败数（输出里的 .NO 行数）
+                            val failN = sbAll.lines().count { it.contains(".NO") }
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                termDrawer = (termDrawer ?: "") + "完成 .OK\n"
-                                termDrawerConfirm = { termDrawerConfirm = null }
+                                val opLabel = when (op) { "move" -> "移动"; "copy" -> "复制"; "unzip" -> "解压"; else -> op }
+                                if (failN == 0) {
+                                    // 全部成功 → 「已完成」（单按钮）
+                                    pickConfirmOk = "好"
+                                    pickConfirmAccentWord = "已完成"
+                                    pickConfirmAccentColor = 0xFF007AFF
+                                    pickConfirmSingle = true
+                                    pickConfirm = (opLabel + " 已完成") to { pickConfirmSingle = false }
+                                } else {
+                                    // 有失败 → 「N 处失败」+ 取消 / 重试
+                                    pickConfirmOk = "重试"
+                                    pickConfirmAccentWord = failN
+                                    pickConfirmAccentColor = 0xFFFF3B30
+                                    pickConfirmSingle = false
+                                    pickConfirm = (failN.toString() + " 处失败") to {
+                                        pickConfirmSingle = false
+                                        // 重试：再跑一次同一命令
+                                        uiScope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+                                                        .redirectErrorStream(true).start().waitFor()
+                                                }
+                                            }
+                                            refreshTick += 1
+                                        }
+                                    }
+                                }
                             }
                         }
                         when (op) {
@@ -4723,7 +4751,8 @@ private fun ProMaxIsland(
             extractFailed = false
             expanded = false
         } else if (runMessage == "已完成") {
-            extractDone = true
+            // 灵动岛不再弹「已完成」（改为文件操作结束后的确认弹窗）
+            extractDone = false
             extractFailed = false
             expanded = false
         } else if (runMessage == "安装失败") {
@@ -6186,7 +6215,6 @@ private fun ProMaxIsland(
                                                                 navTarget = null
                                                                 navMode = false
                                                                 expanded = false
-                                                                extractDone = true
                                                             }
                                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                                         verticalAlignment = Alignment.CenterVertically
