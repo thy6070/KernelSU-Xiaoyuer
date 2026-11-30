@@ -1298,7 +1298,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
                                             "else BIN=sh; fi; " +
                                             "cd / ; " +
-                                            "\$BIN \"\$XD\" 2>&1 ; rm -f \"\$XD\""
+                                            // 大于 2MB 的脚本才做性能优化（大核 + 高优先级），避免拖累游戏帧率
+                                            "SZ=\$(stat -c%s \"\$XD\" 2>/dev/null || echo 0) ; " +
+                                            "if [ \"\$SZ\" -gt 2097152 ]; then " +
+                                            // 关键：绑「小核」+ 降优先级，把大核让给游戏，执行脚本时游戏不卡
+                                            "echo \"[优化] \$SZ 字节，绑定小核 + 最低优先级，不抢游戏大核\" ; " +
+                                            // 适配任意 SoC：按各核 max_freq 找最低频那一档当小核（MTK 0-3 / 高通 0 / 麒麟 0-3 都能正确识别）
+                                            "NC=\$(nproc 2>/dev/null || echo 8) ; " +
+                                            "MINF=\"\" ; MASK=\"\" ; " +
+                                            "for c in \$(seq 0 \$((NC-1))); do " +
+                                            "  f=\$(cat /sys/devices/system/cpu/cpu\$c/cpufreq/cpuinfo_max_freq 2>/dev/null || cat /sys/devices/system/cpu/cpu\$c/cpufreq/scaling_max_freq 2>/dev/null || echo 0) ; " +
+                                            "  echo \"\$c \$f\" ; " +
+                                            "done > /data/local/tmp/.cpus$$ ; " +
+                                            "MINF=\$(sort -k2 -n /data/local/tmp/.cpus$$ | head -1 | awk '{print \$2}') ; " +
+                                            "if [ -n \"\$MINF\" ] && [ \"\$MINF\" -gt 0 ] 2>/dev/null; then " +
+                                            "  MASK=\$(awk -v m=\"\$MINF\" '$2==m{printf (n++?\",\":\"\") $1}' /data/local/tmp/.cpus$$) ; " +
+                                            "fi ; " +
+                                            "rm -f /data/local/tmp/.cpus$$ ; " +
+                                            // 识别失败兜底：前一半核
+                                            "[ -z \"\$MASK\" ] && MASK=\$(seq -s, 0 \$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) ))) ; " +
+                                            "echo \"[优化] 小核掩码=\$MASK（共 \$NC 核）\" ; " +
+                                            "if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset -c \"\$MASK\" \"\$BIN\" \"\$XD\" 2>&1 ; " +
+                                            "else nice -n 19 \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
+                                            "else \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
+                                            "rm -f \"\$XD\""
                                     }
                                 }
                             }
@@ -2340,9 +2363,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            val zipPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
+            LaunchedEffect(Unit) {
+                zipPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
             Column(
                 modifier = Modifier
                     .width(240.dp)
+                    .then(
+                        if (zipPop.value < 0.995f) Modifier.blur(((1f - zipPop.value) * 30f).coerceIn(0f, 4f).dp)
+                        else Modifier
+                    )
+                    .graphicsLayer {
+                        scaleX = zipPop.value
+                        scaleY = zipPop.value
+                        alpha = ((zipPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
                     .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0xFFF2F2F7))
@@ -2433,6 +2469,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             Column(
                 modifier = Modifier
                     .width(240.dp)
+                    .then(
+                        if (rnPop.value < 0.995f) Modifier.blur(((1f - rnPop.value) * 30f).coerceIn(0f, 4f).dp)
+                        else Modifier
+                    )
                     .graphicsLayer {
                         scaleX = rnPop.value
                         scaleY = rnPop.value
@@ -2769,6 +2809,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 锚点固定左下角：展开向右上弹出，收起向左下缩回
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
                     }
+                    .then(
+                        if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
+                        else Modifier
+                    )
                     .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
                     .clip(SmoothCornerShape(14.dp))
                     .background(Color(0xFFF2F2F7))
@@ -2835,7 +2879,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             } catch (t: Throwable) { android.widget.Toast.makeText(appCtx, "安装失败", android.widget.Toast.LENGTH_SHORT).show() }
                         }
                         "exec" -> uiScope.launch {
-                            withContext(Dispatchers.IO) { runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", "sh '" + p.replace("'", "'\\''") + "' 2>/dev/null")).waitFor() } }
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    // 和主入口一致：>2MB 脚本绑小核 + 最低优先级，不抢游戏大核
+                                    val qp = "'" + p.replace("'", "'\\''") + "'"
+                                    val cmd = "SZ=$(stat -c%s " + qp + " 2>/dev/null || echo 0); " +
+                                        "NC=$(nproc 2>/dev/null || echo 8); " +
+                                        "if [ \"$SZ\" -gt 2097152 ]; then " +
+                                        "  LAST=$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); " +
+                                        "  MASK=$(seq -s, 0 $LAST); " +
+                                        "  if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset -c \"$MASK\" sh " + qp + " 2>/dev/null; " +
+                                        "  else nice -n 19 sh " + qp + " 2>/dev/null; fi; " +
+                                        "else sh " + qp + " 2>/dev/null; fi"
+                                    Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", cmd)).waitFor()
+                                }
+                            }
                         }
                         else -> cmPanel()
                     }
@@ -3209,9 +3267,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            val upPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
+            LaunchedEffect(Unit) {
+                upPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
             Column(
                 modifier = Modifier
                     .width(280.dp)
+                    .then(
+                        if (upPop.value < 0.995f) Modifier.blur(((1f - upPop.value) * 30f).coerceIn(0f, 4f).dp)
+                        else Modifier
+                    )
+                    .graphicsLayer {
+                        scaleX = upPop.value
+                        scaleY = upPop.value
+                        alpha = ((upPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0xFFF2F2F7))
                     // 描边与灵动岛同款：0.5dp 细边
@@ -3963,6 +4034,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 Column(
                     modifier = Modifier
                         .width(240.dp)
+                        .then(
+                            // 刚弹出时模糊，随缩放一起变清晰（和列表入场一致）
+                            if (pop.value < 0.995f) {
+                                Modifier.blur(((1f - pop.value) * 30f).coerceIn(0f, 4f).dp)
+                            } else Modifier
+                        )
                         .graphicsLayer {
                             scaleX = pop.value
                             scaleY = pop.value
@@ -7526,9 +7603,22 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 decorFitsSystemWindows = false
             )
         ) {
+            val pathPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
+            LaunchedEffect(Unit) {
+                pathPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
             Column(
                 modifier = Modifier
                     .width(240.dp)
+                    .then(
+                        if (pathPop.value < 0.995f) Modifier.blur(((1f - pathPop.value) * 30f).coerceIn(0f, 4f).dp)
+                        else Modifier
+                    )
+                    .graphicsLayer {
+                        scaleX = pathPop.value
+                        scaleY = pathPop.value
+                        alpha = ((pathPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
                     .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0xFFF2F2F7))
