@@ -66,11 +66,22 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
         dup2(slave, STDOUT_FILENO);
         dup2(slave, STDERR_FILENO);
         if (slave > STDERR_FILENO) close(slave);
-        // 环境：TERM + PATH
+        // 反检测：清掉 root 框架相关环境变量（检测这些就能识别 KSU/Magisk）
+        unsetenv("KSU");
+        unsetenv("KSU_VER");
+        unsetenv("KSU_VER_CODE");
+        unsetenv("MAGISK");
+        unsetenv("MAGISK_VER");
+        unsetenv("MAGISK_VER_CODE");
+        unsetenv("XPOSED");
+        unsetenv("SU");
+        unsetenv("SUPERUSER");
+        // 干净环境：只留必要变量；cwd 设 "/"（/data/local/tmp 会显得可疑）
         setenv("TERM", "xterm-256color", 1);
-        setenv("PATH", "/system/bin:/system/xbin:/sbin:/vendor/bin:/data/adb/ksu/bin", 1);
-        setenv("HOME", "/data/local/tmp", 1);
+        setenv("PATH", "/system/bin:/system/xbin:/sbin:/vendor/bin", 1);
+        setenv("HOME", "/", 1);
         setenv("TMPDIR", "/data/local/tmp", 1);
+        chdir("/");
         // argv[0] 也伪装（exec 后进程名会取 argv[0]，ps 里看不到 sh/bash）
         char *argv[] = { kname, "-c", (char *) cmd, NULL };
         execv("/system/bin/sh", argv);
