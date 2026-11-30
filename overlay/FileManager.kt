@@ -1525,6 +1525,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             leftMultiSel = emptySet()
             rightMultiSel = emptySet()
+            // 多选批量结束后：清掉单击选中/长按态，否则会残留一行看着像"自动选中一个"
+            selectedFile = null
+            longPressPath = null
             refreshTick += 1
         }
     } else run {
@@ -2064,7 +2067,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
         },
         onAction = doActionFile,
-        onTermClose = { showTerminal = false },
+        onTermClose = {
+            // 岛内终端关闭：岛要像其它收起一样「收起来 + 左右晃」
+            showTerminal = false
+            expanded = false
+            termHideTick += 1
+        },
         onSearch = { showSearch = true },
         fromRight = longPressFromRight,
         onArchiveEnter = {
