@@ -4871,7 +4871,8 @@ private fun ProMaxIsland(
 
     // Island.kt motion: 1s bump/sway/lift envelope（#1119 原样：展开/选中也晃）
     val bounce = remember { Animatable(0f) }
-    LaunchedEffect(expanded, selectedFile) {
+    // 终端收起（termHideTick 变化）也要晃一下，和其它收起一致
+    LaunchedEffect(expanded, selectedFile, termHideTick) {
         bounce.snapTo(0f)
         bounce.animateTo(1f, tween(1000))
     }
@@ -7724,28 +7725,37 @@ private fun BrowserPane(
             transitionSpec = {
                 val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
                 val dir = if (forward) 1 else -1
-                (androidx.compose.animation.slideInHorizontally(
-                    animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { w -> dir * w / 4 } +
+                // 垂直滑入：从屏幕顶端落下（横向滑入在列表不在顶部时观感奇怪）
+                // 视差：新内容从上方落下（0.97→1），旧内容向下沉并缩到 0.92
+                (androidx.compose.animation.slideInVertically(
+                    animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                ) { h -> -dir * (h / 6) } +
                     androidx.compose.animation.scaleIn(
-                        animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        initialScale = 0.98f
+                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        initialScale = 0.97f
                     ) +
-                    fadeIn(tween(160))) togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(
-                        animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                    ) { w -> -dir * w / 6 } +
-                        fadeOut(tween(120)))
+                    fadeIn(tween(180))) togetherWith
+                    (androidx.compose.animation.slideOutVertically(
+                        animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    ) { h -> dir * (h / 8) } +
+                        androidx.compose.animation.scaleOut(
+                            animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            targetScale = 0.92f
+                        ) +
+                        fadeOut(tween(160)))
             },
             label = "dirTransition"
         ) { _ ->
-        // 轻微倾斜：左栏右低左高→回正；右栏左低右高→回正（对称的"落定"感）
-        val tilt = remember { androidx.compose.animation.core.Animatable(if (pathAlignRight) -1.1f else 1.1f) }
-        LaunchedEffect(path) {
-            tilt.snapTo(if (pathAlignRight) -1.1f else 1.1f)
-            tilt.animateTo(0f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        }
-        Box(modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = tilt.value }) {
+        // 去掉整体旋转（用户反馈"感觉会倾斜"）；下拉时整列轻微纵向拉伸（果冻感）
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val stretch = 1f + (pullProgress * 0.02f)
+                    scaleY = stretch
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                }
+        ) {
         // 下拉/刷新指示器：跟手下拉时旋转放大，刷新中转圈
         val pullProgress = (pullDy / 260f).coerceIn(0f, 1f)
         if (pullProgress > 0.02f || pullRefreshing) {
@@ -7851,6 +7861,7 @@ private fun BrowserPane(
                 onLongPressEnterMulti = { multiMode = true },
                 onRowPos = { y -> onRowPos(rowPath, y) },
                 isPressed = pressedPath == rowPath,
+                alignRight = pathAlignRight,
                 onClick = {
                     if (ZipView.isZipPath(path)) {
                         // 压缩包内：点文件夹进入；点文件只选中（不解压）
@@ -8090,6 +8101,7 @@ private fun FsRow(
     onLongPressEnterMulti: () -> Unit = {},
     onRowPos: (Float) -> Unit = {},
     isPressed: Boolean = false,
+    alignRight: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -8098,23 +8110,24 @@ private fun FsRow(
     // 用 animateFloatAsState：即使被打断也一定会落到 1f/0f，不会卡在透明
     var rowVisible by remember { mutableStateOf(!animateIn) }
     // 波浪曲线：快起慢收（iOS 那种"荡开"的手感）
-    val waveEase = androidx.compose.animation.core.CubicBezierEasing(0.22f, 0.9f, 0.3f, 1f)
+    // 丝滑缓动：慢起 → 加速 → 柔收（不用"快起"曲线，避免突兀）
+    val waveEase = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
     val rowAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (rowVisible) 1f else 0f,
-        animationSpec = tween(300, easing = waveEase),
+        animationSpec = tween(420, easing = waveEase),
         label = "rowAlpha"
     )
-    val rowShift by androidx.compose.animation.core.animateFloatAsState(
-        // 位移从 12px 收到 0，配合淡入形成"浮上来"的波
-        targetValue = if (rowVisible) 0f else (if (enterFrom > 0) 12f else -12f),
-        animationSpec = tween(360, easing = waveEase),
-        label = "rowShift"
+    // 入场：从小到大（0.94 → 1），配合淡入，不再用位移
+    val rowScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (rowVisible) 1f else 0.96f,
+        animationSpec = tween(520, easing = waveEase),
+        label = "rowScale"
     )
     LaunchedEffect(fullPath) {
         if (animateIn && !rowVisible) {
             // 以屏幕可见第一行为起点；越往下的行越晚，形成一道向下的波
             val rel = (index - animBase).coerceAtLeast(0)
-            kotlinx.coroutines.delay(if (rel <= 14) rel * 34L else 14 * 34L)
+            kotlinx.coroutines.delay(if (rel <= 14) rel * 32L else 14 * 32L)
             rowVisible = true
         }
     }
@@ -8128,17 +8141,25 @@ private fun FsRow(
                     onRowPos(coords.positionInWindow().y)
                 }
                 .graphicsLayer {
-                    // 长按时整行放大（1.06）
-                    val sc = if (isPressed) 1.06f else 1f
+                    // 按压放大（1.06） × 入场从小到大（0.94→1）
+                    val sc = (if (isPressed) 1.06f else 1f) * (if (animateIn) rowScale else 1f)
                     scaleX = sc
                     scaleY = sc
-                }
-                .graphicsLayer {
-                    // 交错进入：前 8 行依次淡入 + 从下方 8dp 滑入
+                    // 缩放原点：左栏从左上角，右栏从右上角（对称向外展开）
                     if (animateIn) {
-                        alpha = rowAlpha
-                        translationY = rowShift
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                            if (alignRight) 1f else 0f, 0f
+                        )
                     }
+                }
+                .then(
+                    // 入场模糊：alpha 从 0→1 时 blur 从 5dp→0（API 31+ 生效，低版本自动忽略）
+                    if (animateIn && rowAlpha < 0.98f) {
+                        Modifier.blur(((1f - rowAlpha) * 3f).dp)
+                    } else Modifier
+                )
+                .graphicsLayer {
+                    if (animateIn) alpha = rowAlpha
                 }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 // 定位/选中高亮：直角、铺满整行宽度（不做圆角）
@@ -8155,6 +8176,7 @@ private fun FsRow(
         ) {
             RowIcon(isDir = isDir, name = name, fullPath = fullPath)
             Spacer(modifier = Modifier.width(8.dp))
+            // （模糊只在入场时作用于整行，见上方 graphicsLayer 的 alpha 曲线）
             Text(
                 text = name,
                 modifier = Modifier.weight(1f),
