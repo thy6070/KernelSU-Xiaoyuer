@@ -609,6 +609,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         termDrawerConfirm = null
         pickCancelClosesDrawer = false
         termDrawerTitle = label
+        // 关键：先给抽屉放初始内容，否则 termDrawer 为 null → 抽屉根本不出现，只有弹窗
+        termDrawer = "重置 " + label + "\n准备中…\n"
         uiScope.launch {
 
             // label 是应用名不是包名 → 逐级兜底查包名
