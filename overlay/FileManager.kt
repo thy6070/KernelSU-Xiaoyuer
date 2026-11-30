@@ -1289,32 +1289,32 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // 直接执行原文件：$0 / dirname $0 / 相对路径 / 同级文件 全部和 MT 一致
-                                        "XP=" + shq(p) + " ; " +
-                                            "SDIR0=\$(dirname \"\$XP\") ; " +
-                                            "chmod 777 \"\$XP\" 2>/dev/null ; " +
-                                            "sed -i 's/\\r$//' \"\$XP\" 2>/dev/null ; " +
+                                        // #1320 的简单流程 + 进程名伪装 + CPU 亲和（失败自动降级，不中断脚本）
+                                        "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
-                                            // shebang 优先（python/perl/node…），否则 bash → sh
-                                            "BIN=\"\" ; " +
-                                            "SB=\$(head -1 \"\$XP\" 2>/dev/null | sed -n 's|^#![[:space:]]*\\([^[:space:]]*\\).*|\\1|p') ; " +
-                                            "if [ -n \"\$SB\" ]; then " +
-                                            "  if [ -x \"\$SB\" ]; then BIN=\"\$SB\" ; " +
-                                            "  elif command -v \"\$(basename \"\$SB\")\" >/dev/null 2>&1; then BIN=\"\$(command -v \"\$(basename \"\$SB\")\")\" ; " +
-                                            "  fi ; " +
-                                            "fi ; " +
-                                            "if [ -z \"\$BIN\" ]; then " +
-                                            "  if command -v bash >/dev/null 2>&1; then BIN=bash; " +
-                                            "  elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
-                                            "  else BIN=sh; fi ; " +
-                                            "fi ; " +
-                                            "echo \"[解释器] \$BIN\" ; " +
-                                            // cwd = 脚本所在目录（和 MT 一致，相对路径才能找到）
-                                            "cd \"\$SDIR0\" 2>/dev/null || cd / ; " +
-                                            // >2MB 用低优先级跑，不抢游戏 CPU（绑核由 PTY 的 sched_setaffinity 负责）
-                                            "SZ=\$(stat -c%s \"\$XP\" 2>/dev/null || echo 0) ; " +
-                                            "if [ \"\$SZ\" -gt 2097152 ]; then echo \"[优化] \$SZ 字节，低优先级执行\" ; nice -n 19 \"\$BIN\" \"\$XP\" 2>&1 ; " +
-                                            "else \"\$BIN\" \"\$XP\" 2>&1 ; fi"
+                                            // ① 进程名伪装
+                                            "PNAME=\"kworker/\$(($$ % 8)):\$(($$ % 16))\" ; " +
+                                            // ② 按 cpuinfo_max_freq 找最低频那档（小核），转纯十六进制掩码
+                                            "MASK=0 ; " +
+                                            "NC=\$(ls -d /sys/devices/system/cpu/cpu[0-9]* 2>/dev/null | wc -l) ; " +
+                                            "[ \"\$NC\" -gt 0 ] 2>/dev/null || NC=8 ; " +
+                                            "for c in \$(seq 0 \$((NC-1))); do " +
+                                            "  f=\$(cat /sys/devices/system/cpu/cpu\$c/cpufreq/cpuinfo_max_freq 2>/dev/null || cat /sys/devices/system/cpu/cpu\$c/cpufreq/scaling_max_freq 2>/dev/null || echo 0) ; " +
+                                            "  echo \"\$c \$f\" ; " +
+                                            "done > /data/local/tmp/.cpu$$ ; " +
+                                            "MINF=\$(sort -k2 -n /data/local/tmp/.cpu$$ | head -1 | awk '{print \$2}') ; " +
+                                            "if [ -n \"\$MINF\" ] && [ \"\$MINF\" -gt 0 ] 2>/dev/null; then " +
+                                            "  for _c in \$(awk -v m=\"\$MINF\" '$2==m{print $1}' /data/local/tmp/.cpu$$); do MASK=\$(( MASK | (1 << _c) )) ; done ; " +
+                                            "fi ; rm -f /data/local/tmp/.cpu$$ ; " +
+                                            "[ \"\$MASK\" = \"0\" ] && MASK=\$(( (1 << (NC >= 8 ? 4 : 2)) - 1 )) ; " +
+                                            "HEX=\$(printf '%x' \"\$MASK\") ; " +
+                                            // ③ 执行：taskset(小核)+nice 优先 → nice → 直接跑
+                                            "if command -v taskset >/dev/null 2>&1; then " +
+                                            "  bash -c 'exec -a \"\$PNAME\" taskset \"\$HEX\" sh /data/local/tmp/xy_exec.sh' 2>/dev/null " +
+                                            "    || nice -n 19 sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
+                                            "else nice -n 19 sh /data/local/tmp/xy_exec.sh 2>&1 ; fi ; " +
+                                            "rm -f /data/local/tmp/xy_exec.sh"
                                     }
                                 }
                             }
@@ -1329,7 +1329,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("PTY库加载=" + PtyExec.libLoaded() + " PTY可用=" + PtyExec.isAvailable() + " isZip=" + lower.endsWith(".zip") + " isApk=" + isApk(p))
                             xlog("cmd长度=" + cmd.length + " cmd=" + cmd.take(300))
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
-                            if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
+                            // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
+                            if (false && !lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
                                 // 关键：PTY 里必须再套一层 su！execv 直接起 sh 是 App 身份（uid 10xxx），
                                 // 会读不了源文件、写不了 /data/local/tmp（日志里 kworker: Permission denied 就是这个）
                                 val suCmd = suBin() + " -c \"" + cmd.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
@@ -3166,13 +3167,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                     items(searchResults.size) { i ->
                         val r = searchResults[i]
-                        // 结果逐条淡入
+                        // 和文件管理器同款入场：从小到大(0.90→1) + 淡入 + 模糊(3dp→0)，逐条错开
                         val rowAlpha = remember(r) { androidx.compose.animation.core.Animatable(0f) }
+                        val rowScale = remember(r) { androidx.compose.animation.core.Animatable(0.90f) }
                         LaunchedEffect(r) {
-                            kotlinx.coroutines.delay((i % 8) * 30L)
-                            rowAlpha.animateTo(1f, tween(160))
+                            kotlinx.coroutines.delay((i % 8) * 28L)
+                            kotlinx.coroutines.coroutineScope {
+                                val ease = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
+                                launch { rowScale.animateTo(1f, tween(480, easing = ease)) }
+                                rowAlpha.animateTo(1f, tween(400, easing = ease))
+                            }
                         }
-                        Column(modifier = Modifier.graphicsLayer { alpha = rowAlpha.value }) {
+                        Column(
+                            modifier = Modifier
+                                .then(
+                                    if (rowAlpha.value < 0.98f) Modifier.blur(((1f - rowAlpha.value) * 3f).dp)
+                                    else Modifier
+                                )
+                                .graphicsLayer {
+                                    alpha = rowAlpha.value
+                                    val sc = rowScale.value
+                                    scaleX = sc; scaleY = sc
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                                }
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -5101,7 +5119,7 @@ private fun ProMaxIsland(
             1f,
             // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
             tween(
-                durationMillis = 1100,
+                durationMillis = 1000,
                 easing = androidx.compose.animation.core.FastOutSlowInEasing
             )
         )
@@ -5111,12 +5129,11 @@ private fun ProMaxIsland(
     // 前 12% 静止 → 升到 1.072 → 缓慢回落到 1.0
     val bumpPhase = ((bt - 0.12f) / 0.88f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
-    val bump = 1f + 0.088f * bumpEnv
-    val bumpY = 1f + 0.16f * bumpEnv
+    val bump = 1f + 0.06f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
-    val sway = 7f * sin(bt * 9.424778f) * (1f - bt)   // 左右摇摆 7dp
+    val sway = 6f * sin(bt * 9.424778f) * (1f - bt)
     // 轻微上浮，增加"弹起"感
-    val lift = -6f * sin(bt * PI.toFloat())
+    val lift = -4f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
     val wingPress = remember { Animatable(0f) }
@@ -5268,7 +5285,7 @@ private fun ProMaxIsland(
                 .clip(RoundedCornerShape(34.dp))
                 .graphicsLayer {
                     scaleX = bump
-                    scaleY = bumpY
+                    scaleY = bump
                     // 纵向放大以「顶部」为原点 → 底部伸展多、顶部少（不会顶上去）
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     translationX = with(density) { sway.dp.toPx() }
@@ -5559,33 +5576,10 @@ private fun ProMaxIsland(
                     shrinkTowards = Alignment.Bottom
                 ) + fadeOut(tween(150))
             ) {
-                // 内容入场：从 0 开始（animateFloatAsState 初始值就是目标值，不会动）
-                val contentAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-                androidx.compose.runtime.LaunchedEffect(navTarget, navMode, navClosing) {
-                    if (navClosing) {
-                        contentAlpha.animateTo(0f, tween(180))
-                    } else {
-                        // 等 expandVertically 撑起高度(250ms)再播，否则高度还是 0 时动画已跑完 → 看不到效果
-                        kotlinx.coroutines.delay(240)
-                        contentAlpha.animateTo(1f, tween(420, easing = zyEase))
-                    }
-                }
-                // 和文件管理器一致的入场：从小到大 + 模糊到清晰（0→1 由 contentAlpha 驱动）
+                // 内容入场动画已回退（只用 AnimatedVisibility 的 expandVertically + fadeIn）
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (contentAlpha.value < 0.98f) Modifier.blur(((1f - contentAlpha.value) * 3f).dp)
-                            else Modifier
-                        )
-                        .graphicsLayer {
-                            alpha = contentAlpha.value
-                            // 0.90 → 1.0
-                            val sc = 0.90f + contentAlpha.value * 0.10f
-                            scaleX = sc
-                            scaleY = sc
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                        }
                         .animateContentSize(animationSpec = tween(260, easing = zyEase))
                 ) {
 
@@ -7944,13 +7938,9 @@ private fun BrowserPane(
     var multiMode by remember { mutableStateOf(false) }
     var pullDy by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
-    var animBaseIdx by remember { mutableStateOf(0) }
-    LaunchedEffect(path) {
-        kotlinx.coroutines.yield()
-        animBaseIdx = listState.firstVisibleItemIndex
-        kotlinx.coroutines.delay(120)
-        animBaseIdx = listState.firstVisibleItemIndex
-    }
+    // 进目录/返回上级时「屏幕最上面那行」= 这个目录记录过的滚动位置（scrollToItem 会恢复到这里）
+    // 直接同步取，不等布局，避免行动画已经播完才更新
+    val animBaseIdx = (dirScroll[path] ?: 0).coerceAtLeast(0)
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -8455,7 +8445,7 @@ private fun FsRow(
             val d = if (!scrolling) {
                 (index - animBase).coerceIn(0, 14) * 32L   // 进目录/返回上级：波浪
             } else {
-                (index - animBase).coerceIn(0, 4) * 8L     // 滚动：低延迟，不空白
+                (index - animBase).coerceIn(0, 3) * 8L     // 滚动：4 行（0-3），最大 24ms
             }
             kotlinx.coroutines.delay(d)
             rowVisible = true
