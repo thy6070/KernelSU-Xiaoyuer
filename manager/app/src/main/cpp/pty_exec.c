@@ -74,6 +74,9 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
     }
     // 父进程
     close(slave);
+    // 关键：master 设非阻塞，否则脚本后台进程不退时 read 永远阻塞
+    int fl = fcntl(master, F_GETFL, 0);
+    if (fl >= 0) fcntl(master, F_SETFL, fl | O_NONBLOCK);
     (*env)->ReleaseStringUTFChars(env, jcmd, cmd);
     LOGI("pty opened master=%d pid=%d", master, pid);
     return master;
