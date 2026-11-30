@@ -1269,20 +1269,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
-                                        // 反检测 + 兼容：在原目录下建隐藏副本（脚本里的 $0/dirname/相对路径才正确）
-                                        "ORIG=" + shq(p) + " ; " +
-                                            "ODIR=\$(dirname \"\$ORIG\") ; " +
-                                            "XD=\"\$ODIR/.x\$(date +%S)$$\" ; " +
-                                            "cp -f \"\$ORIG\" \"\$XD\" 2>/dev/null || XD=\"\$ORIG\" ; " +
-                                            "chmod 700 \"\$XD\" 2>/dev/null ; " +
+                                        // 反检测：复制到 /data/local/tmp 随机隐藏名，777 权限，root 执行后立即删除
+                                        // （任何原目录都能跑；/data/local/tmp 一定可执行）
+                                        "XD=/data/local/tmp/.x\$(date +%S)$$ ; " +
+                                            "cp -f " + shq(p) + " \"\$XD\" 2>/dev/null ; " +
+                                            "chmod 777 \"\$XD\" 2>/dev/null ; " +
                                             "sed -i 's/\\r$//' \"\$XD\" 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " +
                                             "if command -v bash >/dev/null 2>&1; then BIN=bash; " +
                                             "elif [ -x /system/bin/bash ]; then BIN=/system/bin/bash; " +
                                             "else BIN=sh; fi; " +
-                                            "cd \"\$ODIR\" ; " +
-                                            "\"\$BIN\" \"\$XD\" 2>&1 ; " +
-                                            "[ \"\$XD\" != \"\$ORIG\" ] && rm -f \"\$XD\""
+                                            "cd /data/local/tmp ; " +
+                                            "\\$BIN \"\$XD\" 2>&1 ; rm -f \"\$XD\""
                                     }
                                 }
                             }
