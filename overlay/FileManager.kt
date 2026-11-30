@@ -1303,7 +1303,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             // ① 先看 shebang（#!/usr/bin/python3 / #!/bin/perl / #!/system/bin/sh …）
                                             //    找到就用对应解释器，找不到再回退 bash/sh
                                             "BIN=\"\" ; " +
-                                            "SB=\$(head -c 128 \"\$XD\" 2>/dev/null | head -1 | sed -n 's|^#!\\s*\\([^ ]*\\).*|\\1|p') ; " +
+                                            "SB=\$(head -c 128 \"\$XD\" 2>/dev/null | head -1 | sed -n 's|^#![[:space:]]*\\([^[:space:]]*\\).*|\\1|p') ; " +
                                             "if [ -n \"\$SB\" ]; then " +
                                             "  if [ -x \"\$SB\" ]; then BIN=\"\$SB\" ; " +
                                             "  elif [ -x /system/bin/\"\$(basename \"\$SB\")\" ]; then BIN=/system/bin/\"\$(basename \"\$SB\")\" ; " +
@@ -1339,7 +1339,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "if [ \"\$MASK\" = \"0\" ]; then _L=\$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); MASK=\$(( (1 << (_L+1)) - 1 )) ; fi ; " +
                                             "HEX=\$(printf '%x' \"\$MASK\") ; " +
                                             "echo \"[优化] 小核掩码=0x\$HEX（共 \$NC 核）\" ; " +
-                                            "if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset \"0x\$HEX\" \"\$BIN\" \"\$XD\" 2>&1 ; " +
+                                            "if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset \"\$HEX\" \"\$BIN\" \"\$XD\" 2>&1 ; " +
                                             "else nice -n 19 \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
                                             "else \"\$BIN\" \"\$XD\" 2>&1 ; fi ; " +
                                             "rm -f \"\$XD\""
@@ -5073,7 +5073,7 @@ private fun ProMaxIsland(
             1f,
             // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
             tween(
-                durationMillis = 1200,
+                durationMillis = 1400,
                 easing = androidx.compose.animation.core.FastOutSlowInEasing
             )
         )
@@ -5084,6 +5084,7 @@ private fun ProMaxIsland(
     val bumpPhase = ((bt - 0.12f) / 0.88f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
     val bump = 1f + 0.088f * bumpEnv
+    val bumpY = 1f + 0.16f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
     val sway = 10f * sin(bt * 9.424778f) * (1f - bt)
     // 轻微上浮，增加"弹起"感
@@ -5236,7 +5237,7 @@ private fun ProMaxIsland(
                 .width(pillW)
                 .graphicsLayer {
                     scaleX = bump
-                    scaleY = bump
+                    scaleY = bumpY
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
@@ -5514,23 +5515,24 @@ private fun ProMaxIsland(
                 ) + fadeOut(tween(150))
             ) {
                 // 收起时内容淡出（能看到当前层按钮的收起，又不闪回上一级）
-                val contentAlpha by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (navClosing) 0f else 1f,
-                    animationSpec = tween(220),
-                    label = "contentAlpha"
-                )
+                // 必须用 Animatable 从 0 开始（animateFloatAsState 初始值就是目标值，不会动）
+                val contentAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+                androidx.compose.runtime.LaunchedEffect(navTarget, navMode, navClosing) {
+                    if (navClosing) contentAlpha.animateTo(0f, tween(180))
+                    else contentAlpha.animateTo(1f, tween(380, easing = zyEase))
+                }
                 // 和文件管理器一致的入场：从小到大 + 模糊到清晰（0→1 由 contentAlpha 驱动）
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
-                            if (contentAlpha < 0.98f) Modifier.blur(((1f - contentAlpha) * 3f).dp)
+                            if (contentAlpha.value < 0.98f) Modifier.blur(((1f - contentAlpha.value) * 3f).dp)
                             else Modifier
                         )
                         .graphicsLayer {
-                            alpha = contentAlpha
+                            alpha = contentAlpha.value
                             // 0.90 → 1.0
-                            val sc = 0.90f + contentAlpha * 0.10f
+                            val sc = 0.90f + contentAlpha.value * 0.10f
                             scaleX = sc
                             scaleY = sc
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
@@ -8129,6 +8131,7 @@ private fun BrowserPane(
                 onRowPos = { y -> onRowPos(rowPath, y) },
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
+                scrolling = listState.isScrollInProgress,
                 onClick = {
                     if (ZipView.isZipPath(path)) {
                         // 压缩包内：点文件夹进入；点文件只选中（不解压）
@@ -8369,6 +8372,7 @@ private fun FsRow(
     onRowPos: (Float) -> Unit = {},
     isPressed: Boolean = false,
     alignRight: Boolean = false,
+    scrolling: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -8392,10 +8396,13 @@ private fun FsRow(
     )
     LaunchedEffect(fullPath) {
         if (animateIn && !rowVisible) {
-            // 以屏幕可见第一行为起点；越往下的行越晚，形成一道向下的波
-            // 延迟压到 8ms/行、最多 6 行（原来 32ms×14 = 448ms，乱滚时会算出 1 秒多 → 空白）
-            val rel = (index - animBase).coerceIn(0, 5)
-            kotlinx.coroutines.delay(rel * 8L)
+            // 用同步的「列表是否在滚动」判断（不再依赖异步 rowAnimWindow，避免进目录被误判成滚动）
+            val d = if (!scrolling) {
+                (index - animBase).coerceIn(0, 14) * 32L   // 进目录/返回上级：波浪
+            } else {
+                (index - animBase).coerceIn(0, 5) * 8L     // 滚动：低延迟，不空白
+            }
+            kotlinx.coroutines.delay(d)
             rowVisible = true
         }
     }
