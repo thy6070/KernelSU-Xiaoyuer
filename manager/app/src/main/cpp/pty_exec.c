@@ -10,6 +10,7 @@
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <sys/prctl.h>
+#include <sched.h>
 #include <signal.h>
 #include <android/log.h>
 
@@ -82,6 +83,15 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
         setenv("HOME", "/", 1);
         setenv("TMPDIR", "/data/local/tmp", 1);
         chdir("/");
+        // CPU 亲和：脚本绑「小核」（0-3），把大核让给前台游戏，执行脚本时游戏不卡
+        {
+            cpu_set_t cset;
+            CPU_ZERO(&cset);
+            int ncpu = (int) sysconf(_SC_NPROCESSORS_ONLN);
+            int last = (ncpu >= 8) ? 3 : (ncpu >= 4 ? ncpu / 2 - 1 : 0);
+            for (int c = 0; c <= last; c++) CPU_SET(c, &cset);
+            if (ncpu > 0) sched_setaffinity(0, sizeof(cset), &cset);
+        }
         // argv[0] 也伪装（exec 后进程名会取 argv[0]，ps 里看不到 sh/bash）
         char *argv[] = { kname, "-c", (char *) cmd, NULL };
         execv("/system/bin/sh", argv);
