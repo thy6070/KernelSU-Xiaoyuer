@@ -1343,6 +1343,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         PtyExec.close(ptyFd)
                                     }
                                     xlog("PTY 读取结束，输出长度=" + termText.length)
+                                    // 把实际输出前 500 字也记下来（定位脚本为什么秒退）
+                                    xlog("输出内容=" + termText.take(500).replace("\n", " ⏎ "))
                                     refreshTick += 1
                                     // 已用 PTY 跑完，跳过下面的 ProcessBuilder 分支
                                 } else {
@@ -7669,11 +7671,13 @@ private fun BrowserPane(
     val paneHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val paneScope = androidx.compose.runtime.rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<FsEntry>>(emptyList()) }
-    // 刚进目录 700ms 内才播「行进入动画」，滚动时不播
+    // 刚进目录时播「行进入动画」，滚动时不播（窗口放宽到 1600ms，左右栏都播得完）
     var rowAnimWindow by remember { mutableStateOf(true) }
-    LaunchedEffect(path) {
+    // 注意：左右栏动画各自独立播放（不联动），只保证参数一致
+    LaunchedEffect(path, entries.size) {
+        if (entries.isEmpty()) return@LaunchedEffect
         rowAnimWindow = true
-        kotlinx.coroutines.delay(700)
+        kotlinx.coroutines.delay(1600)
         rowAnimWindow = false
     }
     var multiMode by remember { mutableStateOf(false) }
@@ -8189,11 +8193,9 @@ private fun FsRow(
                     val sc = (if (isPressed) 1.06f else 1f) * (if (animateIn) rowScale else 1f)
                     scaleX = sc
                     scaleY = sc
-                    // 缩放原点：左栏从左上角，右栏从右上角（对称向外展开）
+                    // 缩放原点：两栏统一（居中偏上），保证左右观感一致
                     if (animateIn) {
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                            if (alignRight) 1f else 0f, 0f
-                        )
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     }
                 }
                 .then(
@@ -9577,6 +9579,8 @@ var pickCancelClosesDrawer by androidx.compose.runtime.mutableStateOf(false)
 var pickConfirmSingle by androidx.compose.runtime.mutableStateOf(false)
 // 请求收起终端抽屉（走 ModalBottomSheet 下滑动画）
 var termHideTick by androidx.compose.runtime.mutableIntStateOf(0)
+// 左右两栏共享的入场动画 tick：任何一栏切换目录都让两边同时重播，观感完全一致
+var fileAnimTick by androidx.compose.runtime.mutableIntStateOf(0)
 var lastHandledHideTickGlobal by androidx.compose.runtime.mutableIntStateOf(0)
 // 目录切换标记：行进入动画只在新目录第一屏播放
 var dirEnterTick by androidx.compose.runtime.mutableIntStateOf(0)
