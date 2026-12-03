@@ -1259,10 +1259,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 ; " +
                                         "rm -f /data/local/tmp/xy_install.apk"
                                 lower.endsWith(".sh") || lower.endsWith(".rc") ->
-                                    // 和 MT 管理器一致：纯 su -c，cwd 为文件目录，直接 sh 执行
+                                    // 和 MT 管理器一致：ELF 直接执行，文本脚本才用 sh
                                     "cd " + shq(dir) + " 2>/dev/null ; " +
                                         "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; " +
-                                        "sh " + shq(p) + " 2>&1"
+                                        "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
+                                        "chmod 755 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1 ; " +
+                                        "else sh " + shq(p) + " 2>&1 ; fi"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
                                     // 用 shell 判断（root 能查 /data/adb）；app 的 canExecute 会误判
