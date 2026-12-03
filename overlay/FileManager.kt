@@ -1126,9 +1126,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         try {
                             val dir = p.substringBeforeLast('/', "/")
                             val file = p.substringAfterLast('/')
-                            // 诊断：输出分支判断
-                            val _dbg = "p=" + p + " lower=" + lower + " isZip=" + lower.endsWith(".zip") + " isSh=" + lower.endsWith(".sh") + "\n"
-                            run { }
                             // APK：走结构化安装报告（抽屉终端 5 行）
                             if (isApk(p)) {
                                 termDrawerTitle = file
@@ -1261,6 +1258,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "chmod 644 /data/local/tmp/xy_install.apk ; " +
                                         "pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 ; " +
                                         "rm -f /data/local/tmp/xy_install.apk"
+                                lower.endsWith(".sh") || lower.endsWith(".rc") ->
+                                    // 和 MT 管理器一致：纯 su -c，cwd 为文件目录，直接 sh 执行
+                                    "cd " + shq(dir) + " 2>/dev/null ; " +
+                                        "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; " +
+                                        "sh " + shq(p) + " 2>&1"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
                                     // 用 shell 判断（root 能查 /data/adb）；app 的 canExecute 会误判
@@ -1311,7 +1313,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     }
                                 }
                             }
-                            withContext(Dispatchers.Main) { termText = termText + "\n[debug] " + _dbg }
                             // ── 详细诊断日志（每步写 fps 日志，定位卡在哪）──
                             fun xlog(m: String) {
                                 android.util.Log.i("XY-EXEC", m)
@@ -1362,7 +1363,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     // 已用 PTY 跑完，跳过下面的 ProcessBuilder 分支
                                 } else {
                             xlog("走 ProcessBuilder: suBin=" + suBin())
-                            val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+                            val pb = if (lower.endsWith(".sh") || lower.endsWith(".rc"))
+                                ProcessBuilder(suBin(), "-c", cmd)
+                            else
+                                ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             pb.redirectErrorStream(true)
                             // 必须用 /data/local/tmp：App（uid 10xxx）无权访问 /data/科技强国 这类目录，
                             // directory() 指向无权限目录会导致 start() 抛异常 → 命令根本不执行（这就是"没反应"）
