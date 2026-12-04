@@ -1,0 +1,5 @@
+[
+ {"repo":"Seyud/device_faker","name":"Device Faker","desc":"按应用伪装机型、指纹、Build 字段"},
+ {"repo":"andrielc/doppid","name":"DoppId","desc":"按应用伪装 Android ID、广告 ID、Widevine ID"},
+ {"repo":"Dr-TSNG/ZygiskNext","name":"Zygisk Next","desc":"Zygisk 注入框架（已内置则无需安装）"}
+]
