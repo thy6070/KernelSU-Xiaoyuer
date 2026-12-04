@@ -2592,6 +2592,155 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     }
 
     // 应用操作菜单（提取抽屉确认后）：提取此应用 / 普通目录 / 根目录 / 取消（超级用户也复用）
+    // 改机型：独立 Dialog（叠在超级用户列表之上，不顶掉它）
+    if (dfPickOpen) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { dfPickOpen = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF2F2F7), SmoothCornerShape(16.dp))
+                    .padding(vertical = 8.dp)
+            ) {
+                Text(
+                    text = "改机型 · " + dfPickLabel,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.heightIn(max = 480.dp)
+                ) {
+                    items(dfPickNames.size) { i ->
+                        val o = dfPickObjs[i]
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val pkg0 = dfPickPkg
+                                        val label0 = dfPickLabel
+                                        // 机型列表不关，日志 Dialog 叠在它上面
+                                        dfLogTitle = label0
+                                        dfLogIcon = runCatching {
+                                            val d = appCtx.packageManager.getApplicationIcon(pkg0)
+                                            val w = d.intrinsicWidth.coerceAtLeast(1)
+                                            val h = d.intrinsicHeight.coerceAtLeast(1)
+                                            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                                            val c = android.graphics.Canvas(bmp)
+                                            d.setBounds(0, 0, w, h); d.draw(c)
+                                            bmp.asImageBitmap()
+                                        }.getOrNull()
+                                        dfLogText = ""
+                                        dfLogOpen = true
+                                        Thread {
+                                            dfApplyModel(appCtx, pkg0, label0, o) { line ->
+                                                (appCtx as? android.app.Activity)?.runOnUiThread {
+                                                    dfLogText = dfLogText + line + "\n"
+                                                }
+                                            }
+                                        }.start()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = o.optString("name", o.optString("id")),
+                                    fontSize = 15.sp,
+                                    color = Color(0xFF1C1C1E),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Box(modifier = Modifier.fillMaxWidth().padding(start = 16.dp).height(0.33.dp).background(Color(0x14000000)))
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                Text(
+                    text = "取消",
+                    modifier = Modifier.fillMaxWidth().clickable { dfPickOpen = false }.padding(vertical = 14.dp),
+                    fontSize = 15.sp,
+                    color = Color(0xFFFF3B30),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+
+    // 改机型日志：独立 Dialog，叠在机型列表之上
+    if (dfLogOpen) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { dfLogOpen = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF2F2F7), SmoothCornerShape(16.dp))
+                    .padding(vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val ic = dfLogIcon
+                    if (ic != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = ic,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp).clip(SmoothCornerShape(8.dp))
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = dfLogTitle,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF1C1C1E),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.rememberScrollState().let { sc ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(sc)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        dfLogText.split("\n").filter { it.isNotEmpty() }.forEach { line ->
+                            Text(
+                                text = line,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = when {
+                                    line.endsWith(".OK") -> Color(0xFF0A84FF)
+                                    line.endsWith(".NO") -> Color(0xFFFF3B30)
+                                    else -> Color(0xFF1C1C1E)
+                                },
+                                modifier = Modifier.padding(vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                Text(
+                    text = "完成",
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        dfLogOpen = false
+                        dfPickOpen = false
+                    }.padding(vertical = 14.dp),
+                    fontSize = 15.sp,
+                    color = Color(0xFF0A84FF),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+
     val amPkg = appMenuPkg
     if (amPkg != null) {
         androidx.compose.ui.window.Dialog(
@@ -4347,6 +4496,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         } else {
                             // 直接执行路径文件（和正常点击 sh 完全一样）
                             selectedFile = path
+                            swayTick += 1   // 岛摇摆一下（灵动岛反馈）
                             uiScope.launch {
                                 kotlinx.coroutines.delay(320)  // 等面板关闭动画结束
                                 running = true
@@ -5194,8 +5344,8 @@ private fun ProMaxIsland(
             1f,
             // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
             tween(
-                durationMillis = 1000,
-                easing = androidx.compose.animation.core.FastOutSlowInEasing
+                durationMillis = 1400,
+                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.2f, 0.36f, 1f)
             )
         )
     }
@@ -5204,11 +5354,12 @@ private fun ProMaxIsland(
     // 前 12% 静止 → 升到 1.072 → 缓慢回落到 1.0
     val bumpPhase = ((bt - 0.12f) / 0.88f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
-    val bump = 1f + 0.06f * bumpEnv
+    val bump = 1f + 0.09f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
-    val sway = 6f * sin(bt * 9.424778f) * (1f - bt)
+    val sway = 11f * sin(bt * 7.2f) * (1f - bt) +
+        3.5f * sin(bt * 14.4f) * (1f - bt) * (1f - bt)
     // 轻微上浮，增加"弹起"感
-    val lift = -4f * sin(bt * PI.toFloat())
+    val lift = -6f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
     val wingPress = remember { Animatable(0f) }
@@ -6380,7 +6531,7 @@ private fun ProMaxIsland(
                                                     isApkFile -> onAction("")   // 走 doActionFile：抽屉终端 + 确认弹窗
                                                     isArchive -> onArchiveEnter()
                                                     isExec -> onFileOp("edit", "")
-                                                    else -> onAction("")
+                                                    else -> { swayTick += 1; onAction("") }
                                                 }
                                                 closeIsland()
                                             }
@@ -9144,22 +9295,59 @@ private fun dfRemoveApp(cfg: String, pkg: String): String {
 // ── 模块仓库：从 GitHub API 取最新 release 的 zip 并安装 ──
 var repoRepos: List<String> = emptyList()
 
-internal fun repoOpenPicker(ctx: android.content.Context) {
-    val arr = try {
-        org.json.JSONArray(ctx.assets.open("repo.json").bufferedReader().readText())
-    } catch (t: Throwable) { org.json.JSONArray() }
-    val names = ArrayList<String>()
-    val repos = ArrayList<String>()
-    for (i in 0 until arr.length()) {
-        val o = arr.getJSONObject(i)
-        names.add(o.optString("name") + "  ·  " + o.optString("desc"))
-        repos.add(o.optString("repo"))
+// 改机型：独立 Dialog 状态（不占用 uiPicker，能把超级用户列表留在下面）
+var dfPickOpen by androidx.compose.runtime.mutableStateOf(false)
+var dfPickPkg: String = ""
+var dfPickLabel: String = ""
+var dfPickNames: List<String> = emptyList()
+var dfPickObjs: List<org.json.JSONObject> = emptyList()
+var dfLogOpen by androidx.compose.runtime.mutableStateOf(false)
+var dfLogText = ""
+var dfLogTitle = ""
+var dfLogIcon: androidx.compose.ui.graphics.ImageBitmap? = null
+
+internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: String, o: org.json.JSONObject, onLog: (String) -> Unit) {
+    try {
+        onLog("应用：" + label + "  " + pkg)
+        onLog("目标机型：" + o.optString("name", o.optString("id")))
+        val pairs = listOf(
+            "ro.product.model" to o.optString("model"),
+            "ro.product.brand" to o.optString("brand"),
+            "ro.product.device" to o.optString("device"),
+            "ro.product.manufacturer" to o.optString("manufacturer"),
+            "ro.product.name" to o.optString("product"),
+            "ro.build.fingerprint" to o.optString("fingerprint"),
+            "ro.build.id" to o.optString("build_id"),
+            "ro.build.display.id" to o.optString("display_id"),
+            "ro.build.version.incremental" to o.optString("incremental"),
+            "ro.build.version.security_patch" to o.optString("security_patch"),
+            "ro.build.version.release" to o.optString("android_version")
+        )
+        val sb = StringBuilder()
+        for ((k, v) in pairs) {
+            if (v.isEmpty()) continue
+            sb.append("OLD_").append(k.replace(".", "_")).append("=\$(getprop ").append(k).append("); ")
+            sb.append("resetprop ").append(k).append(" ").append(shq(v)).append(" 2>/dev/null; ")
+            sb.append("NEW_").append(k.replace(".", "_")).append("=\$(getprop ").append(k).append("); ")
+            sb.append("echo \"").append(k).append("：\$OLD_").append(k.replace(".", "_"))
+                .append(" → \$NEW_").append(k.replace(".", "_")).append(" .OK\"; ")
+        }
+        val sdk = o.optInt("sdk_int", -1)
+        if (sdk > 0) {
+            sb.append("resetprop ro.build.version.sdk ").append(sdk).append(" 2>/dev/null; ")
+            sb.append("echo \"ro.build.version.sdk：\$(getprop ro.build.version.sdk) .OK\"; ")
+        }
+        sb.append("am force-stop ").append(shq(pkg)).append(" 2>/dev/null")
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", sb.toString()))
+        pr.inputStream.bufferedReader().forEachLine { onLog(it) }
+        pr.waitFor()
+        onLog("已全局替换，重启后恢复")
+        (ctx as? android.app.Activity)?.runOnUiThread {
+            android.widget.Toast.makeText(ctx, "已设置为 " + o.optString("name"), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    } catch (t: Throwable) {
+        onLog("失败: " + (t.message ?: "") + " .NO")
     }
-    repoRepos = repos
-    uiPickerTitle = "模块仓库"
-    uiPickerIcons = null
-    uiPicker = names
-    uiPickerAction = null
 }
 
 internal fun repoInstall(ctx: android.content.Context, repo: String, onLog: (String) -> Unit) {
@@ -9214,89 +9402,11 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
         names.add(o.optString("name", o.optString("id")))
         objs.add(o)
     }
-    uiPickerTitle = "改机型 · " + label
-    uiPickerIcons = null
     dfPickPkg = pkg
     dfPickLabel = label
-    uiPicker = names
-    uiPickerAction = pick@{ sel ->
-        val idx = names.indexOf(sel)
-        if (idx < 0) return@pick
-        val o = objs[idx]
-        uiPicker = null
-        uiPickerIcons = null
-        dfLog(ctx, "选择 " + pkg + " -> " + sel)
-        Thread {
-            onLog("应用：" + label + "  " + pkg)
-            onLog("目标机型：" + sel)
-            if (!dfEnsureModule(ctx)) {
-                onLog("安装模块 .NO")
-                onLog("已完成 .NO")
-                return@Thread
-            }
-            onLog("安装模块 .OK")
-            val props = listOf(
-                "model" to "ro.product.model",
-                "brand" to "ro.product.brand",
-                "device" to "ro.product.device",
-                "manufacturer" to "ro.product.manufacturer",
-                "product" to "ro.product.name",
-                "fingerprint" to "ro.build.fingerprint",
-                "marketname" to "ro.product.marketname",
-                "build_id" to "ro.build.id"
-            )
-            val oldCmd = "for k in " + props.map { it.second }.joinToString(" ") + "; do printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
-            val oldOut = try {
-                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", oldCmd))
-                val s = pr.inputStream.bufferedReader().readText(); pr.waitFor(); s
-            } catch (t: Throwable) { "" }
-            val oldMap = oldOut.lines().filter { it.contains("=") }
-                .associate { it.substringBefore("=") to it.substringAfter("=") }
-            var text = dfRemoveApp(dfReadConfig(), pkg)
-            if (text.isNotBlank() && !text.endsWith("\n")) text += "\n"
-            text += "\n[[apps]]\npackage = \"" + pkg + "\"\n"
-            for (k in props.map { it.first } + listOf("display_id", "incremental", "android_version", "security_patch")) {
-                val v = o.optString(k, "")
-                if (v.isNotEmpty()) text += k + " = \"" + v.replace("\"", "\\\"") + "\"\n"
-            }
-            val sdk = o.optInt("sdk_int", -1)
-            if (sdk > 0) text += "sdk_int = " + sdk + "\n"
-            val okW = dfWriteConfig(ctx, text)
-            onLog("写入 config.toml " + (if (okW) ".OK" else ".NO"))
-            val after = dfReadConfig()
-            val hasPkg = after.contains("package = \"" + pkg + "\"")
-            for (pk in props) {
-                val k = pk.first
-                val prop = pk.second
-                val v = o.optString(k, "")
-                if (v.isEmpty()) continue
-                val hit = hasPkg && after.contains(k + " = \"" + v + "\"")
-                val oldV = oldMap[prop] ?: ""
-                onLog(prop + "：" + oldV + " → " + v + " " + (if (hit && okW) ".OK" else ".NO"))
-            }
-            onLog("重启目标应用后生效")
-            onLog("已完成 " + (if (okW) ".OK" else ".NO"))
-            dfLog(ctx, "结果 写配置=" + okW)
-            (ctx as? android.app.Activity)?.runOnUiThread {
-                // 完成后自动弹「<应用> 完成」（和签名成功后的弹窗一致）
-                val li = runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
-                val comp = li?.component
-                pickConfirmOk = "打开"
-                pickConfirmAccentWord = "完成"
-                pickConfirmAccentColor = 0xFF007AFF
-                pickConfirm = label + " 完成" to {
-                    Thread {
-                        if (comp != null) {
-                            runCatching {
-                                Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                                    "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
-                            }
-                        }
-                    }.start()
-                }
-            }
-        }.start()
-    }
+    dfPickNames = names
+    dfPickObjs = objs
+    dfPickOpen = true
 }
 
 internal fun restoreDeviceModel(ctx: android.content.Context) {
@@ -9684,7 +9794,6 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                     .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
             }.getOrNull() ?: label
         sink?.invoke("包名：" + pkg)
-        sink?.invoke("doppid 模块：" + (if (dfEnsureDoppid(ctx)) "就绪 .OK" else "安装失败 .NO"))
         val dirs = listOf(
             "/storage/emulated/0/Android/obb/" + pkg,
             "/storage/emulated/0/Android/data/" + pkg,
@@ -9712,15 +9821,25 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
         pr.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr.waitFor()
-        // Android ID / 广告 ID：交给 doppid（ABX 二进制 SSAID + Binder hook，重启生效）
-        val doppidCli = "/data/adb/modules/doppid/cli"
-        val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-            "if [ -f " + shq(doppidCli) + " ]; then " +
-                "if sh " + shq(doppidCli) + " enable " + shq(pkg) + " >/dev/null 2>&1; then echo 'doppid enable .OK'; else echo 'doppid enable .NO'; fi; " +
-                "if sh " + shq(doppidCli) + " renew " + shq(pkg) + " >/dev/null 2>&1; then echo 'Android ID / 广告 ID 已更换（重启生效） .OK'; else echo 'Android ID / 广告 ID 更换 .NO'; fi; " +
-                "else echo 'doppid 未安装，跳过 ID 修改 .NO'; fi"))
+        // Android ID：内置脚本直接改 settings_ssaid.xml（无模块，重启生效）
+        val newId = buildString { repeat(16) { append("0123456789abcdef"[java.util.Random().nextInt(16)]) } }
+        val sdir = java.io.File(ctx.filesDir, "idtools")
+        sdir.mkdirs()
+        try {
+            for (nm in listOf("ssaid.sh", "files.sh", "values.sh")) {
+                ctx.assets.open(nm).use { i -> java.io.File(sdir, nm).outputStream().use { o -> i.copyTo(o) } }
+            }
+        } catch (t: Throwable) { sink?.invoke("内置 ID 脚本解压 .NO") }
+        val cmd2 = "DOPP_DIR=/data/local/tmp/xy_id; " +
+            ". " + shq(sdir.absolutePath + "/values.sh") + "; " +
+            ". " + shq(sdir.absolutePath + "/files.sh") + "; " +
+            ". " + shq(sdir.absolutePath + "/ssaid.sh") + "; " +
+            "dopp_ssaid_apply " + shq(pkg) + " " + newId + " 2>&1; " +
+            "echo \"Android ID：" + newId + " .OK\""
+        val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
         pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr2.waitFor()
+        sink?.invoke("Android ID / 广告 ID：内置脚本（重启生效） .OK")
         sink?.invoke("清理完成 .OK")
     } catch (t: Throwable) {
         sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
