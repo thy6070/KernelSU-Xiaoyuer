@@ -2684,7 +2684,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val pkgTmp = amPkg
                         val labelTmp = appMenuLabel
                         appMenuPkg = null
-                        dfOpenPicker(appCtx, pkgTmp, labelTmp)
+                        dfOpenPicker(appCtx, pkgTmp, labelTmp) { line ->
+                            (appCtx as? android.app.Activity)?.runOnUiThread {
+                                termDrawer = (termDrawer ?: "") + line + "\n"
+                            }
+                        }
                     },
                     "重置" to {
                         val pkgTmp = amPkg
@@ -3663,6 +3667,33 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             uiPickerAction?.invoke(sel)
                                         }
                                         else -> {
+                                            // 改机型：先开终端抽屉，展开后自动弹「设为 X？」（同签名）
+                                            if ((pickTitle ?: "").startsWith("改机型")) {
+                                                val pkg0 = dfPickPkg
+                                                val label0 = dfPickLabel.ifBlank { pkg0 }
+                                                uiPicker = null
+                                                uiPickerIcons = null
+                                                termDrawerTitle = label0
+                                                termDrawerIcon = runCatching {
+                                                    val d = appCtx.packageManager.getApplicationIcon(pkg0)
+                                                    val w = d.intrinsicWidth.coerceAtLeast(1)
+                                                    val h = d.intrinsicHeight.coerceAtLeast(1)
+                                                    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                                                    val c = android.graphics.Canvas(bmp)
+                                                    d.setBounds(0, 0, w, h); d.draw(c)
+                                                    bmp.asImageBitmap()
+                                                }.getOrNull()
+                                                termDrawer = "应用：" + label0 + "  " + pkg0 + "\n目标机型：" + sel + "\n"
+                                                pickCancelClosesDrawer = true
+                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                                    pickConfirmOk = "确定"
+                                                    pickConfirmAccentWord = null
+                                                    pickConfirm = "设为 " + sel + " ？" to {
+                                                        uiPickerAction?.invoke(sel)
+                                                    }
+                                                }, 700)
+                                                return@clickable
+                                            }
                                             // 先弹确认，确定后再走日志抽屉
                                             pickConfirmOk = "确定"
                                             pickConfirmAccentWord = null
@@ -3724,7 +3755,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 min = 200.dp,
                                 // 整体 80%：扣掉标题栏+按钮行（约 44dp）
                                 max = if ((pickTitle ?: "").startsWith("改机型"))
-                                    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.50f - 44f).dp
+                                    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.75f - 44f).dp
                                 else (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
                             )
                             .animateContentSize(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -9039,6 +9070,28 @@ internal fun dfEnsureModule(ctx: android.content.Context): Boolean {
     } catch (t: Throwable) { dfLog(ctx, "模块安装异常: " + t.message); false }
 }
 
+internal fun dfEnsureDoppid(ctx: android.content.Context): Boolean {
+    fun installed(): Boolean = try {
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+            "[ -f /data/adb/modules/doppid/cli ] && echo 1"))
+        val o = pr.inputStream.bufferedReader().readText().trim()
+        pr.waitFor(); o == "1"
+    } catch (t: Throwable) { false }
+    if (installed()) { dfLog(ctx, "doppid 已存在"); return true }
+    dfLog(ctx, "开始安装 doppid")
+    return try {
+        val tmp = java.io.File(ctx.cacheDir, "doppid_module.zip")
+        ctx.assets.open("doppid_module.zip").use { i -> tmp.outputStream().use { i.copyTo(it) } }
+        val cmd = "mkdir -p /data/adb/modules/doppid && cd /data/adb/modules/doppid && " +
+                "unzip -o " + tmp.absolutePath + " >/dev/null 2>&1 ; " +
+                "chmod 755 cli action.sh *.sh 2>/dev/null ; true"
+        Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor()
+        val ok = installed()
+        dfLog(ctx, "doppid 安装结果=" + ok)
+        ok
+    } catch (t: Throwable) { dfLog(ctx, "doppid 安装异常: " + t.message); false }
+}
+
 private const val DF_CFG = "/data/adb/device_faker/config/config.toml"
 
 private fun dfReadConfig(): String = try {
@@ -9071,7 +9124,7 @@ private fun dfRemoveApp(cfg: String, pkg: String): String {
     return sb.toString()
 }
 
-internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: String) {
+internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: String, onLog: (String) -> Unit) {
     val arr = try {
         org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
     } catch (t: Throwable) { org.json.JSONArray() }
@@ -9084,25 +9137,82 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
     }
     uiPickerTitle = "改机型 · " + label
     uiPickerIcons = null
+    dfPickPkg = pkg
+    dfPickLabel = label
     uiPicker = names
     uiPickerAction = pick@{ sel ->
         val idx = names.indexOf(sel)
         if (idx < 0) return@pick
         val o = objs[idx]
-        dfLog(ctx, "选择 " + pkg + " -> " + sel + " (" + o.optString("id") + ")")
+        uiPicker = null
+        uiPickerIcons = null
+        dfLog(ctx, "选择 " + pkg + " -> " + sel)
         Thread {
-            if (!dfEnsureModule(ctx)) return@Thread
+            onLog("应用：" + label + "  " + pkg)
+            onLog("目标机型：" + sel)
+            if (!dfEnsureModule(ctx)) {
+                onLog("安装模块 .NO")
+                onLog("已完成 .NO")
+                return@Thread
+            }
+            onLog("安装模块 .OK")
+            val props = listOf(
+                "model" to "ro.product.model",
+                "brand" to "ro.product.brand",
+                "device" to "ro.product.device",
+                "manufacturer" to "ro.product.manufacturer",
+                "product" to "ro.product.name",
+                "fingerprint" to "ro.build.fingerprint",
+                "marketname" to "ro.product.marketname",
+                "build_id" to "ro.build.id"
+            )
+            val oldCmd = "for k in " + props.map { it.second }.joinToString(" ") + "; do printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
+            val oldOut = try {
+                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", oldCmd))
+                val s = pr.inputStream.bufferedReader().readText(); pr.waitFor(); s
+            } catch (t: Throwable) { "" }
+            val oldMap = oldOut.lines().filter { it.contains("=") }
+                .associate { it.substringBefore("=") to it.substringAfter("=") }
             var text = dfRemoveApp(dfReadConfig(), pkg)
             if (text.isNotBlank() && !text.endsWith("\n")) text += "\n"
             text += "\n[[apps]]\npackage = \"" + pkg + "\"\n"
-            for (k in listOf("manufacturer", "brand", "model", "device", "product", "fingerprint", "build_id", "marketname")) {
+            for (k in props.map { it.first }) {
                 val v = o.optString(k, "")
                 if (v.isNotEmpty()) text += k + " = \"" + v.replace("\"", "\\\"") + "\"\n"
             }
             val okW = dfWriteConfig(ctx, text)
+            onLog("写入 config.toml " + (if (okW) ".OK" else ".NO"))
+            val after = dfReadConfig()
+            val hasPkg = after.contains("package = \"" + pkg + "\"")
+            for (pk in props) {
+                val k = pk.first
+                val prop = pk.second
+                val v = o.optString(k, "")
+                if (v.isEmpty()) continue
+                val hit = hasPkg && after.contains(k + " = \"" + v + "\"")
+                val oldV = oldMap[prop] ?: ""
+                onLog(prop + "：" + oldV + " → " + v + " " + (if (hit && okW) ".OK" else ".NO"))
+            }
+            onLog("重启目标应用后生效")
+            onLog("已完成 " + (if (okW) ".OK" else ".NO"))
             dfLog(ctx, "结果 写配置=" + okW)
             (ctx as? android.app.Activity)?.runOnUiThread {
-                android.widget.Toast.makeText(ctx, "已设置 " + sel + "，重启目标应用生效", android.widget.Toast.LENGTH_LONG).show()
+                // 完成后自动弹「<应用> 完成」（和签名成功后的弹窗一致）
+                val li = runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
+                val comp = li?.component
+                pickConfirmOk = "打开"
+                pickConfirmAccentWord = "完成"
+                pickConfirmAccentColor = 0xFF007AFF
+                pickConfirm = label + " 完成" to {
+                    Thread {
+                        if (comp != null) {
+                            runCatching {
+                                Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                                    "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
+                            }
+                        }
+                    }.start()
+                }
             }
         }.start()
     }
@@ -9543,245 +9653,56 @@ internal fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri
 
 // 执行「改机/清理」的核心逻辑（不依赖列表：重置直接调它）
 internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null) {
-            try {
-                // 按名字找回包名（列表为空时遍历已安装应用兜底）
-                val pkg = apps.firstOrNull { it.label == label }?.pkg
-                    ?: runCatching {
-                        val pm0 = ctx.packageManager
-                        pm0.getInstalledApplications(0)
-                            .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
-                    }.getOrNull()
-                    ?: label
-                // 随机标识（安卓ID / 主机名 / 序列号）
-                val rnd = java.util.Random()
-                fun hex(n: Int): String {
-                    val sb = StringBuilder()
-                    for (i in 0 until n) sb.append("0123456789abcdef"[rnd.nextInt(16)])
-                    return sb.toString()
-                }
-                // UUID 格式（OAID/VAID/AAID 都是 UUIDv4 风格，纯 hex 会被判定格式非法）
-                fun uuid(): String {
-                    val h = hex(32).toCharArray()
-                    h[12] = '4'                                     // version 4
-                    h[16] = "89ab"[rnd.nextInt(4)]                  // variant
-                    val t = String(h)
-                    return t.substring(0, 8) + "-" + t.substring(8, 12) + "-" +
-                        t.substring(12, 16) + "-" + t.substring(16, 20) + "-" + t.substring(20, 32)
-                }
-                // 合法 IMEI：14 位 + Luhn 校验位（随机 15 位会被判定伪造）
-                fun imei(): String {
-                    val base = "86916" + (0 until 9).map { rnd.nextInt(10) }.joinToString("")
-                    var sum = 0
-                    for (i in base.indices.reversed()) {
-                        var d = base[i] - '0'
-                        // 从右往左第 2 位开始 ×2
-                        if ((base.length - 1 - i) % 2 == 1) {
-                            d *= 2
-                            if (d > 9) d -= 9
-                        }
-                        sum += d
-                    }
-                    val check = (10 - sum % 10) % 10
-                    return base + check
-                }
-                val androidId = hex(16)
-                val hostname = "android-" + hex(8)
-                val serial = "SN" + hex(12).uppercase()
-                // 按原源码：扫描4个目录，只删设备标识文件（<512k，保护obb/资源/so等）
-                val sb = StringBuilder()
-                sb.append("N=0; F=0; ")
-                sb.append("for d in '/data/data/").append(pkg).append("' ")
-                sb.append("'/data/user/0/").append(pkg).append("' ")
-                sb.append("'/sdcard/Android/data/").append(pkg).append("' ")
-                sb.append("'/sdcard/.").append(pkg).append("' ")
-                sb.append("'/storage/emulated/0/Documents'; do ")
-                sb.append("[ -d \"\$d\" ] || continue; ")
-                sb.append("for f in \$(find \"\$d\" -type f \\( ")
-                sb.append("-iname '*device*id*' -o -iname '*deviceid*' ")
-                sb.append("-o -iname '*guid*' -o -iname '*uuid*' ")
-                sb.append("-o -iname '*oaid*' -o -iname '*idfa*' -o -iname '*adid*' ")
-                sb.append("-o -iname '*imei*' -o -iname '*qimei*' ")
-                sb.append("-o -iname '*android_id*' -o -iname '*fingerprint*' ")
-                sb.append("-o -iname '*openudid*' -o -iname '*install_id*' ")
-                sb.append("-o -iname '*client_id*' -o -iname '*user_id*' ")
-                sb.append("-o -iname '*mac_address*' -o -iname '*serial*' ")
-                sb.append("-o -iname '*session*' -o -iname '*token*' ")
-                sb.append("-o -iname '*.did' -o -iname '*.id' ")
-                sb.append("\\) -size -512k 2>/dev/null); do ")
-                // 保护：资源包/资源目录/游戏数据/引擎文件
-                sb.append("case \"\$f\" in ")
-                sb.append("*/obb/*|*/OBB/*|*/resources/*|*/Resources/*|*/assets/*|*/Assets/*) continue;; ")
-                sb.append("*/files/data/*|*/files/Data/*|*/files/il2cpp/*|*/files/Unity/*) continue;; ")
-                sb.append("*/files/*.dat|*/files/*.pak|*/files/*.obb|*/files/*.so|*/files/*.bundle) continue;; ")
-                sb.append("*/cache/*|*/code_cache/*|*/files/log/*|*/files/logs/*) continue;; ")
-                sb.append("*/files/*Cache*|*/files/*cache*|*/files/*_data*|*/files/*Data*) continue;; ")
-                sb.append("*.so|*.pak|*.obb|*.bundle|*.dat|*.assetbundle|*.unity3d|*.mp4|*.mp3|*.png|*.jpg|*.webp) continue;; ")
-                sb.append("esac; ")
-                sb.append("[ -e \"\$f\" ] || continue; ")
-                sb.append("if rm -f \"\$f\" 2>/dev/null; then F=\$((F+1)); echo \"删除 \$f .OK\"; else N=\$((N+1)); echo \"删除 \$f .NO\"; fi; ")
-                sb.append("done; done; ")
-                // 先读原值（供恢复）
-                sb.append("OID=\$(settings get secure android_id 2>/dev/null); ")
-                sb.append("OHOST=\$(getprop net.hostname 2>/dev/null); ")
-                sb.append("OSN=\$(getprop ro.serialno 2>/dev/null); ")
-                sb.append("OIMEI=\$(settings get secure imei 2>/dev/null); ")
-                sb.append("OOAID=\$(settings get secure oaid 2>/dev/null); ")
-                sb.append("OVAID=\$(settings get secure vaid 2>/dev/null); ")
-                sb.append("OAAID=\$(settings get secure aaid 2>/dev/null); ")
-                sb.append("echo \"ORIG|\$OID|\$OHOST|\$OSN\" > ${xyFlagRoot}/xy_orig_ids.txt; ")
-                sb.append("chmod 644 ${xyFlagRoot}/xy_orig_ids.txt; ")
-                sb.append("echo \"原始 android_id=\$OID\"; echo \"原始 net.hostname=\$OHOST\"; echo \"原始 ro.serialno=\$OSN\"; ")
-                // 全随机
-                sb.append("settings put secure android_id ").append(androidId).append(" 2>/dev/null && echo \"修改 android_id：\$OID → ").append(androidId).append(" .OK\" || echo \"修改 android_id .NO\"; ")
-                sb.append("settings put secure advertising_id ").append(hex(16)).append(" 2>/dev/null; ")
-                sb.append("settings put secure device_name 'Xy-").append(hex(6)).append("' 2>/dev/null; ")
-                sb.append("settings put secure bluetooth_name 'Xy-").append(hex(6)).append("' 2>/dev/null; ")
-                sb.append("resetprop net.hostname '").append(hostname).append("' 2>/dev/null && echo \"修改 net.hostname：\$OHOST → ").append(hostname).append(" .OK\" || echo \"修改 net.hostname .NO\"; ")
-                sb.append("resetprop ro.serialno '").append(serial).append("' 2>/dev/null && echo \"修改 ro.serialno：\$OSN → ").append(serial).append(" .OK\" || echo \"修改 ro.serialno .NO\"; ")
-                // 用户层可改的其余标识（boot序列号 / build.id / OAID系列）
-                sb.append("resetprop ro.boot.serialno '").append(serial).append("' 2>/dev/null; ")
-                sb.append("resetprop ro.boot.bootserialno '").append(serial).append("' 2>/dev/null; ")
-                sb.append("resetprop ro.build.id '").append(hex(12).uppercase()).append("' 2>/dev/null; ")
-                sb.append("VAIDN=\$(printf '%s' '").append(uuid()).append("'); resetprop ro.vaid \"\$VAIDN\" 2>/dev/null && echo \"修改 ro.vaid：\$OVAID → \$VAIDN .OK\"; ")
-                sb.append("AAIDN=\$(printf '%s' '").append(uuid()).append("'); resetprop ro.aaid \"\$AAIDN\" 2>/dev/null && echo \"修改 ro.aaid：\$OAAID → \$AAIDN .OK\"; ")
-                sb.append("OAIDN=\$(printf '%s' '").append(uuid()).append("'); settings put secure oaid \"\$OAIDN\" 2>/dev/null && echo \"修改 oaid：\$OOAID → \$OAIDN .OK\"; ")
-                // DRM ID（Widevine device id）——按 DRMID-Swap 模块的正确做法：
-                //   ① 先备份（可逆）② 杀 DRM 进程（不杀不会重新 provision）③ 清空 5 个目录
-                sb.append("DRMBK=").append(xyFlagRoot).append("/drmid_backup; ")
-                sb.append("if [ ! -f \"\$DRMBK/ok\" ]; then ")
-                sb.append("rm -rf \"\$DRMBK\" 2>/dev/null; mkdir -p \"\$DRMBK\" 2>/dev/null; ")
-                sb.append("for d in /data/vendor/mediadrm /data/mediadrm /data/misc/mediadrm /data/vendor/drm /data/drm; do ")
-                sb.append("[ -d \"\$d\" ] || continue; n=\$(echo \"\$d\" | sed 's#^/data/##; s#/#_#g'); ")
-                sb.append("mkdir -p \"\$DRMBK/\$n\" 2>/dev/null; cp -a \"\$d/.\" \"\$DRMBK/\$n/\" 2>/dev/null; done; ")
-                sb.append("touch \"\$DRMBK/ok\" 2>/dev/null; ")
-                sb.append("fi; ")
-                sb.append("for n in android.hardware.drm-service.widevine mediadrmserver android.hardware.drm-service.clearkey mediadrm drm; do ")
-                sb.append("p=\$(pidof \"\$n\" 2>/dev/null) || continue; for x in \$p; do kill -9 \"\$x\" 2>/dev/null; done; done; ")
-                sb.append("DRMN=0; ")
-                sb.append("for d in /data/vendor/mediadrm /data/mediadrm /data/misc/mediadrm /data/vendor/drm /data/drm; do ")
-                sb.append("[ -d \"\$d\" ] || continue; ")
-                sb.append("c=\$(ls -A \"\$d\" 2>/dev/null | wc -l); DRMN=\$((DRMN+c)); rm -rf \"\$d\"/* 2>/dev/null; done; ")
-                sb.append("echo \"清理 DRM ID：\$DRMN 个文件（已备份到 \$DRMBK，杀进程后系统会重新 provision） .OK\"; ")
-                // CPU 序列号：/proc/cpuinfo 可 bind mount 伪造（实测有效），没有 Serial 行就跳过
-                val cpuSerial = hex(16)
-                sb.append("if grep -q '^Serial' /proc/cpuinfo 2>/dev/null; then ")
-                sb.append("OSER=\$(grep '^Serial' /proc/cpuinfo 2>/dev/null | awk -F': ' '{print \$2}' | tr -d ' \t'); ")
-                sb.append("cp /proc/cpuinfo ").append(xyFlagRoot).append("/fake_cpuinfo 2>/dev/null; ")
-                sb.append("sed -i 's/^Serial.*/Serial\t\t: ").append(cpuSerial).append("/' ").append(xyFlagRoot).append("/fake_cpuinfo 2>/dev/null; ")
-                sb.append("chmod 644 ").append(xyFlagRoot).append("/fake_cpuinfo 2>/dev/null; ")
-                sb.append("mount --bind ").append(xyFlagRoot).append("/fake_cpuinfo /proc/cpuinfo 2>/dev/null ")
-                sb.append("&& echo \"伪造 /proc/cpuinfo Serial：\$OSER → ").append(cpuSerial).append(" .OK\" ")
-                sb.append("|| echo \"伪造 /proc/cpuinfo Serial .NO\"; fi; ")
-                // 防设备标记：清 ano_tmp + 锁定 persist/nvdata（000）
-                sb.append("for u in 0 10 11 999; do rm -rf /data/user/\$u/").append(pkg).append("/files/ano_tmp 2>/dev/null; done; ")
-                sb.append("chmod -R 000 /mnt/vendor/persist/data 2>/dev/null; ")
-                // 更多厂商的标记分区（nvdata / persist 的其他挂载点）
-                sb.append("for p in /mnt/vendor/nvdata /mnt/vendor/persist /mnt/vendor/nvcfg /data/vendor/nvdata; do ")
-                sb.append("[ -d \"\$p\" ] && chmod -R 000 \"\$p\" 2>/dev/null; done; ")
-                // 从「官方未解锁」属性恢复（检测第一道：ro.debuggable / verifiedbootstate / flash.locked）
-                sb.append("RPN=''; for p in /system/bin/resetprop /system_ext/bin/resetprop /product/bin/resetprop /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop; do ")
-                sb.append("[ -x \"\$p\" ] && { RPN=\"\$p\"; break; }; done; ")
-                sb.append("if [ -n \"\$RPN\" ]; then ")
-                sb.append("\"\$RPN\" --delete persist.service.adb.enable 2>/dev/null; ")
-                sb.append("\"\$RPN\" --delete persist.service.debuggable 2>/dev/null; ")
-                sb.append("\"\$RPN\" --delete persist.zygote.app_data_isolation 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.debuggable 0 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.secure 1 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.adb.secure 1 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.boot.flash.locked 1 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.boot.verifiedbootstate green 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.secureboot.lockstate locked 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.boot.vbmeta.device_state locked 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.boot.avb_version 1.2 2>/dev/null; ")
-                sb.append("\"\$RPN\" ro.boot.vbmeta.avb_version 1.2 2>/dev/null; ")
-                sb.append("echo \"设备属性恢复：ro.debuggable=0 verifiedbootstate=green flash.locked=1 .OK\"; ")
-                sb.append("else echo \"设备属性恢复：未找到 resetprop .NO\"; fi; ")
-                // MAC / 蓝牙 / GSF 等更多标识（全随机）
-                val macNew = hex(12)
-                sb.append("settings put global wifi_mac ").append(macNew).append(" 2>/dev/null; ")
-                // 真实网卡 MAC（游戏读 /sys/class/net/wlan0/address）
-                sb.append("for i in wlan0 wlan1; do ")
-                sb.append("if [ -e \"/sys/class/net/\$i/address\" ]; then ")
-                sb.append("ip link set \$i down 2>/dev/null; ")
-                sb.append("OMAC=\$(cat \"/sys/class/net/\$i/address\" 2>/dev/null); ")
-                sb.append("ip link set \$i address ").append(macNew).append(" 2>/dev/null; ")
-                sb.append("ip link set \$i up 2>/dev/null; ")
-                sb.append("echo \"修改 \$i MAC：\$OMAC → ").append(macNew).append(" .OK\"; fi; done; ")
-                sb.append("settings put global ble_mac ").append(hex(12)).append(" 2>/dev/null; ")
-                sb.append("settings put secure android_id_g ").append(hex(16)).append(" 2>/dev/null; ")
-                sb.append("resetprop ro.com.google.clientidbase 'android-").append(hex(8)).append("' 2>/dev/null; ")
-                val imeiNew = imei()
-                sb.append("settings put secure imei '").append(imeiNew).append("' 2>/dev/null && echo \"修改 imei：\$OIMEI → ").append(imeiNew).append(" .OK\" || echo \"修改 imei .NO\"; ")
-                // IMEI 用 resetprop（更彻底，模块同款）
-                sb.append("for i in \$(getprop | grep imei | awk -F '[][]' '{print \$2}'); do imei=\$(getprop \$i); ")
-                sb.append("[ \${#imei} -lt 15 ] && continue; resetprop \$i ").append(imeiNew).append("; done; ")
-                sb.append("settings put secure vaid '").append(uuid()).append("' 2>/dev/null; ")
-                sb.append("settings put secure aaid '").append(uuid()).append("' 2>/dev/null; ")
-                // 应用 ID（SSAID）双方案：
-                //  旧系统文本 XML → sed 就地改该应用条目
-                //  新系统 ABX 二进制 → 删文件让系统重建
-                sb.append("SSAID=/data/system/users/0/settings_ssaid.xml; ")
-                sb.append("if [ -f \"\$SSAID\" ]; then ")
-                sb.append("if head -c 3 \"\$SSAID\" 2>/dev/null | grep -q 'ABX'; then ")
-                sb.append("rm -f \"\$SSAID\" 2>/dev/null; ")
-                sb.append("else ")
-                sb.append("sed -i -E 's#(<string name=\"[^\"]*(device_?id|deviceid|guid|uuid|oaid|imei|android_?id|fingerprint|openudid|install_?id|qimei)[^\"]*\">)[^<]*(</string>)#\\1").append(androidId).append("#Ig' \"\$SSAID\" 2>/dev/null; ")
-                sb.append("fi; fi; ")
-                // 持久化（开机保持）
-                sb.append("cat > /data/adb/service.d/xy_ids.sh <<'XYEOF2'\n#!/system/bin/sh\n")
-                sb.append("settings put secure android_id ").append(androidId).append("\n")
-                sb.append("settings put secure advertising_id ").append(hex(16)).append("\n")
-                sb.append("settings put secure device_name 'Xy-").append(hex(6)).append("'\n")
-                sb.append("settings put secure bluetooth_name 'Xy-").append(hex(6)).append("'\n")
-                sb.append("resetprop net.hostname '").append(hostname).append("'\n")
-                sb.append("resetprop ro.serialno '").append(serial).append("'\n")
-                sb.append("XYEOF2\nchmod 755 /data/adb/service.d/xy_ids.sh; ")
-                // 清理数据库里的设备标识（保留资源表）
-                sb.append("for db in /data/data/").append(pkg).append("/databases/*; do ")
-                sb.append("[ -f \"\$db\" ] || continue; ")
-                sb.append("case \"\$db\" in ")
-                sb.append("*.db|*.db-journal|*.db-wal|*.sqlite|*.sqlite3) ")
-                sb.append("sqlite3 \"\$db\" \"DELETE FROM device_info; DELETE FROM deviceid; DELETE FROM guid; DELETE FROM uuid;\" 2>/dev/null; ")
-                sb.append(";; esac; done; ")
-                // /sdcard/.<包名> 隐藏目录里的标识
-                sb.append("if [ -d '/sdcard/.").append(pkg).append("' ]; then ")
-                sb.append("find '/sdcard/.").append(pkg).append("' -type f \\( -iname '*device*' -o -iname '*guid*' -o -iname '*uuid*' -o -iname '*oaid*' -o -iname '*.did' \\) -size -512k -exec rm -f {} \\; 2>/dev/null; fi; ")
-                // 清理各种上报目录（崩溃/埋点/性能/位置）
-                for (d in listOf("app_crashSight", "app_crashrecord", "app_beacon", "app_apm",
-                        "app_geolocation", "app_appcache", "app_smobawebviewcache")) {
-                    sb.append("rm -rf '/data/data/").append(pkg).append("/").append(d).append("'/* 2>/dev/null; ")
-                }
-                // 清理日志文件
-                sb.append("rm -rf '/data/data/").append(pkg).append("/files/log'/* 2>/dev/null; ")
-                sb.append("rm -rf '/data/data/").append(pkg).append("/files/logs'/* 2>/dev/null; ")
-                sb.append("rm -f '/data/data/").append(pkg).append("/files/'*.log 2>/dev/null; ")
-                // 杀进程让标识重新初始化（同小轩工具箱）
-                sb.append("am force-stop ").append(pkg).append(" 2>/dev/null; ")
-                sb.append("echo \"清理完成：删除 \$F 个标识文件，失败 \$N 个 .OK\"; ")
-                sb.append("echo \"持久化：/data/adb/service.d/xy_ids.sh（开机保持） .OK\"; ")
-                val cmd = sb.toString()
-                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", cmd))
-                val sbOut = StringBuilder()
-                pr.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { ln ->
-                        sbOut.append(ln).append("\n")
-                        val sinkOut = sink ?: resetLineSink
-                        if (sinkOut != null) {
-                            android.os.Handler(android.os.Looper.getMainLooper()).post { sinkOut(ln) }
-                        }
-                    }
-                }
-                val out = sbOut.toString()
-                pr.waitFor()
-                writeOpLog(ctx, "游戏清理 → " + pkg + " | AndroidID=" + androidId + " | 主机名=" + hostname + " | 序列号=" + serial)
-                runCatching { java.io.File(ctx.cacheDir, "xy_reset_log.txt").writeText(out) }
-                android.widget.Toast.makeText(ctx, out.take(120), android.widget.Toast.LENGTH_LONG).show()
-            } catch (t: Throwable) {
-                android.widget.Toast.makeText(ctx, "清理失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-            }
-        
+    try {
+        val pkg = apps.firstOrNull { it.label == label }?.pkg
+            ?: runCatching {
+                val pm0 = ctx.packageManager
+                pm0.getInstalledApplications(0)
+                    .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
+            }.getOrNull() ?: label
+        sink?.invoke("包名：" + pkg)
+        sink?.invoke("doppid 模块：" + (if (dfEnsureDoppid(ctx)) "就绪 .OK" else "安装失败 .NO"))
+        val dirs = listOf(
+            "/storage/emulated/0/Android/obb/" + pkg,
+            "/storage/emulated/0/Android/data/" + pkg,
+            "/data/user/0/" + pkg
+        )
+        val cmd = "for D in " + dirs.joinToString(" ") { "'" + it + "'" } + "; do " +
+            "if [ -d \"\$D\" ]; then " +
+            "for IT in \"\$D\"/* \"\$D\"/.[!.]*; do " +
+            "[ -e \"\$IT\" ] || continue; " +
+            "rm -rf \"\$IT\" 2>/dev/null; " +
+            "if [ -e \"\$IT\" ]; then echo \"删除 \$IT .NO\"; else echo \"删除 \$IT .OK\"; fi; " +
+            "done; " +
+            "echo \"清空 \$D .OK\"; " +
+            "else echo \"跳过 \$D（不存在）\"; fi; done; " +
+            "for F in /data/local/tmp/ace_*.mark /data/local/tmp/*.ban /data/local/tmp/magisk* /data/local/tmp/ksud*; do " +
+            "[ -e \"\$F\" ] || continue; " +
+            "rm -f \"\$F\" 2>/dev/null; " +
+            "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
+            "done; " +
+            "for F in /storage/emulated/0/Download/*; do " +
+            "[ -e \"\$F\" ] || continue; " +
+            "rm -rf \"\$F\" 2>/dev/null; " +
+            "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
+            "done"
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+        pr.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
+        pr.waitFor()
+        // Android ID / 广告 ID：交给 doppid（ABX 二进制 SSAID + Binder hook，重启生效）
+        val doppidCli = "/data/adb/modules/doppid/cli"
+        val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+            "if [ -f " + shq(doppidCli) + " ]; then " +
+                "sh " + shq(doppidCli) + " enable " + shq(pkg) + " 2>&1; " +
+                "sh " + shq(doppidCli) + " renew " + shq(pkg) + " 2>&1; " +
+                "else echo 'doppid 未安装，跳过 ID 修改 .NO'; fi"))
+        pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
+        pr2.waitFor()
+        sink?.invoke("清理完成 .OK")
+    } catch (t: Throwable) {
+        sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
+    }
 }
-
 internal fun queryRealPath(ctx: android.content.Context, uri: android.net.Uri): String? {
     try {
         if (uri.scheme == "file") return uri.path
@@ -9931,6 +9852,10 @@ var uiPickerSelected by androidx.compose.runtime.mutableStateOf<String?>(null)
 var pickConfirm by androidx.compose.runtime.mutableStateOf<Pair<String, () -> Unit>?>(null)
 // 超级用户确认回调（ProMaxIsland 注册，Screen 层调用）
 var suConfirmHandler by androidx.compose.runtime.mutableStateOf<((String, Int, String, Boolean) -> Unit)?>(null)
+
+// 改机型：当前目标应用（供选中后打开终端抽屉用）
+var dfPickPkg by androidx.compose.runtime.mutableStateOf("")
+var dfPickLabel by androidx.compose.runtime.mutableStateOf("")
 // 超级用户列表点应用 → 打开「应用菜单」（提取/打开目录/签名）
 var suMenuHandler by androidx.compose.runtime.mutableStateOf<((String, String, Boolean) -> Unit)?>(null)
 // 签名两阶段：第一次进入只展示，点确认后才执行
