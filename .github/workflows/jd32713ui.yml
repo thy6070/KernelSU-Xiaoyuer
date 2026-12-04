@@ -121,6 +121,11 @@ jobs:
           cp overlay/CardLogin.kt $S/ui/screen/CardLogin.kt
           cp overlay/FileLocate.kt $S/ui/screen/FileLocate.kt
           cp overlay/IntentDispatcher.kt $S/ui/navigation3/IntentDispatcher.kt
+          # 内置 device_faker 资源（按应用改机型）
+          mkdir -p src/manager/app/src/main/assets
+          cp -f overlay/assets/df_module.zip src/manager/app/src/main/assets/ 2>/dev/null || true
+          cp -f overlay/assets/df_models.json src/manager/app/src/main/assets/ 2>/dev/null || true
+          echo "assets count: $(ls src/manager/app/src/main/assets/ 2>/dev/null | wc -l)"
           # WebUI 补丁：UA 伪造 Chrome/134（骗过模块前端的 WebView 版本检查）
           python3 scripts/patch_webui.py
           cp $U/ui/screen/XyTypography.kt $S/ui/screen/
