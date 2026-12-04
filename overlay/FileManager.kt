@@ -9260,6 +9260,28 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
+// 按机型名推断芯片（平板/手机 + 品牌）
+internal fun socMfrOf(name: String, fallback: String): String {
+    val n = name
+    return when {
+        n.contains("华为") || n.startsWith("Mate") -> "HiSilicon"
+        n.contains("vivo") || n.contains("X500") -> "MediaTek"
+        (n.contains("Pad") || n.contains("平板")) && (n.contains("Redmi") || n.contains("红米")) -> "MediaTek"
+        (n.contains("Pad") || n.contains("平板")) && (n.contains("Xiaomi") || n.contains("小米")) -> "MediaTek"
+        n.contains("Pad") || n.contains("平板") -> "Qualcomm"
+        else -> "Qualcomm"
+    }
+}
+
+internal fun socModelOf(name: String, fallback: String): String {
+    val mfr = socMfrOf(name, fallback)
+    return when (mfr) {
+        "HiSilicon" -> "Kirin 9030"
+        "MediaTek" -> if (name.contains("Pad") || name.contains("平板") || name.contains("K Pad")) "MT6991" else "MT6993"
+        else -> if (name.contains("Pad") || name.contains("平板")) "SM8750" else "SM8850"
+    }
+}
+
 internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
         "【红米】Redmi K Pad 2",
@@ -9399,8 +9421,8 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                     "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
                     "resetprop ro.product.model " + realModel + "\n" +
                     "resetprop ro.product.board " + fpDevice + "\n" +
-                    "resetprop ro.soc.model " + (if (spoofMfr.equals("HiSilicon", true)) "Kirin 9030" else if (spoofMfr.equals("MediaTek", true)) "MT6991" else "SM8850") + "\n" +
-                    "resetprop ro.soc.manufacturer " + spoofMfr + "\n" +
+                    "resetprop ro.soc.model " + socModelOf(m, spoofMfr) + "\n" +
+                    "resetprop ro.soc.manufacturer " + socMfrOf(m, spoofMfr) + "\n" +
                     "resetprop ro.hardware " + fpDevice + "\n" +
                     "resetprop ro.product.device " + fpDevice + "\n" +
                     "resetprop ro.product.name " + fpName + "\n" +
