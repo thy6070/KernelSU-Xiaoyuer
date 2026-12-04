@@ -5838,7 +5838,7 @@ private fun ProMaxIsland(
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable { dfOpenPickerGlobal(navCtx) }
+                                        .clickable { changeDeviceModel(navCtx) }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -9260,82 +9260,157 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
-// 11-30 的全局改机型：设置面板入口，选机型后 resetprop（无应用概念）
-internal fun dfOpenPickerGlobal(ctx: android.content.Context) {
-    val objs = try {
-        val arr = org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
-        (0 until arr.length()).map { arr.getJSONObject(it) }
-    } catch (t: Throwable) { emptyList() }
-    if (objs.isEmpty()) return
-    val names = objs.map { it.optString("name", it.optString("id")) }
+internal fun changeDeviceModel(ctx: android.content.Context) {
+    val models = listOf(
+        "【红米】Redmi K Pad 2",
+        // 来自「全局机型模拟」模块包（系统信息已核对）
+        "【OPPO】Find X10 Pro Max", "【OPPO】Pad 5 Pro", "【OPPO】Pad Mini",
+        "【iQOO】15 Ultra", "【iQOO】16", "【iQOO】Pad Ultra",
+        "【vivo】X500 Pro",
+        "【一加】16", "【一加】平板 3 Pro",
+        "【华为】Mate 90 Pro Max",
+        "【小米】18 Pro Max",
+        "【红米】K100 Pro Max",
+        "【红魔】电竞平板3 Pro",
+        "【荣耀】Magic 9 Pro Max", "【荣耀】Magic Pad 4"
+    )
     uiPickerTitle = "选择机型"
     uiPickerIcons = null
-    uiPicker = names
-    uiPickerAction = { sel ->
-        val o = objs.getOrNull(names.indexOf(sel))
-        if (o != null) {
-            uiPicker = null
-            uiPickerIcons = null
-            termDrawerTitle = "改机型"
-            termDrawer = "目标机型：" + sel + "\n"
-            Thread { dfApplyGlobal(ctx, o) { line ->
-                (ctx as? android.app.Activity)?.runOnUiThread(java.lang.Runnable {
-                    termDrawer = (termDrawer ?: "") + line + "\n"
-                })
-            } }.start()
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                pickConfirmOk = "重启"
-                pickConfirmAccentWord = "重启"
-                pickConfirmAccentColor = 0xFF007AFF
-                pickConfirm = "重启完全生效" to {
-                    try {
-                        ProcessBuilder(suBin(), "-c", "reboot").start()
-                    } catch (t: Throwable) {}
+    uiPicker = models
+    uiPickerAction = pick@{ sel ->
+        if (sel == "恢复原样") {
+            restoreDeviceModel(ctx)
+            return@pick
+        }
+        // 去掉【厂商】前缀
+        val m = sel.replace(Regex("^【[^】]*】"), "").trim()
+        try {
+            val sp = ctx.getSharedPreferences("settings", 0)
+            // 首次保存原值
+            if (!sp.contains("orig_model")) {
+                val pr0 = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                    "getprop ro.product.model; getprop ro.product.brand; getprop ro.build.fingerprint"))
+                val lines = pr0.inputStream.bufferedReader().readText().lines()
+                pr0.waitFor()
+                if (lines.size >= 3) {
+                    sp.edit()
+                        .putString("orig_model", lines[0].trim())
+                        .putString("orig_brand", lines[1].trim())
+                        .putString("orig_fingerprint", lines[2].trim())
+                        .apply()
                 }
-            }, 1500)
+            }
+            // 品牌优先取显示名里【】中的厂商（"【OPPO】Find X10 Pro Max" → OPPO），
+            // 没有再退回型号首词（"Redmi K Pad 2" → Redmi）
+            val brandTag = Regex("^【([^】]+)】").find(sel)?.groupValues?.getOrNull(1) ?: ""
+            val brand = if (brandTag.isNotEmpty()) brandTag else m.substringBefore(" ")
+            // 显示名 -> 真实型号（游戏按 ro.product.model 识别）
+            val realModel = when (m) {
+                // 已验证的真实型号
+                "Redmi K Pad 2" -> "26048RP6AC"
+                // 全局机型模拟包里的真实型号
+                "Find X10 Pro Max" -> "PMX110"
+                "Pad 5 Pro" -> "OPD2511"
+                "Pad Mini" -> "OPD2515"
+                "15 Ultra" -> "V2546A"
+                "iQOO 16" -> "V2606A"
+                "Pad Ultra" -> "iPA2691"
+                "X500 Pro" -> "V2608A"
+                "一加 16" -> "PYB110"
+                "16" -> "PYB110"
+                "平板 3 Pro" -> "OPD2513"
+                "Mate 90 Pro Max" -> "CMM-AL10"
+                "18 Pro Max" -> "M962FA"
+                "K100 Pro Max" -> "M098FE"
+                "电竞平板3 Pro" -> "NP05J"
+                "Magic 9 Pro Max" -> "WKL-AN20"
+                "Magic Pad 4" -> "MLA-W09"
+                "Redmi K Pad" -> "25079RPDCC"
+                "Xiaomi Pad 8 Pro" -> "25091RP04C"
+                "Xiaomi 15 Ultra" -> "25010PN30C"
+                "Xiaomi 15 Pro" -> "25010PN30G"
+                "Xiaomi 15" -> "25010PN30G"
+                "Redmi K80 Pro" -> "24117RK2CC"
+                "Redmi K80" -> "24122RK2CC"
+                "Redmi K70 Pro" -> "23117RK66C"
+                "Xiaomi 14 Ultra" -> "24030PN60C"
+                else -> m
+            }
+            // ── 模块形式：只写白名单 3 条属性 ──
+            // 由 KernelSU/Magisk 在 post-fs-data 阶段用 resetprop -n 内存态加载，
+            // 重启即还原；出问题删 /data/adb/modules/xy_spoof 即可，永不影响开机。
+            // 写法对齐「全局机型模拟-红米 K Pad 2」模块：brand 用厂商官方写法、manufacturer 填真厂商
+            val brandNorm = when (brand.lowercase()) {
+                "oppo" -> "OPPO"
+                "vivo" -> "vivo"
+                "iqoo" -> "iQOO"
+                "一加", "oneplus" -> "OnePlus"
+                "华为", "huawei" -> "HUAWEI"
+                "小米", "xiaomi" -> "Xiaomi"
+                "红米", "redmi" -> "REDMI"
+                "红魔", "nubia" -> "nubia"
+                "荣耀", "honor" -> "HONOR"
+                "真我", "realme" -> "realme"
+                "三星", "samsung" -> "samsung"
+                else -> brand
+            }
+            // 注意：key 必须和上面 brandNorm 的输出完全一致（之前用中文 key，永远匹配不上）
+            val (spoofBrand, spoofMfr) = when (brandNorm) {
+                "REDMI" -> "REDMI" to "Xiaomi"
+                "Xiaomi" -> "Xiaomi" to "Xiaomi"
+                "HUAWEI" -> "HUAWEI" to "HUAWEI"
+                "OPPO" -> "OPPO" to "OPPO"
+                "vivo" -> "vivo" to "vivo"
+                "iQOO" -> "iQOO" to "vivo"
+                "realme" -> "realme" to "realme"
+                "OnePlus" -> "OnePlus" to "OnePlus"
+                "nubia" -> "REDMAGIC" to "nubia"
+                "HONOR" -> "HONOR" to "HONOR"
+                "samsung" -> "samsung" to "samsung"
+                "ASUS" -> "ASUS" to "ASUS"
+                else -> brandNorm to brandNorm
+            }
+            // 设备指纹一致性：model/brand/manufacturer/device/name/fingerprint 必须同源，
+            // 否则「品牌小米 + 指纹一加」是最典型的黑设备特征
+            val fpDevice = realModel.lowercase().replace(" ", "_")
+            val fpName = fpDevice
+            val fpVer = runCatching {
+                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.version.release").exec().out.joinToString("").trim()
+            }.getOrDefault("").ifBlank { "14" }
+            val fpId = runCatching {
+                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.id").exec().out.joinToString("").trim()
+            }.getOrDefault("").ifBlank { "AP2A.240905.003" }
+            val fpInc = runCatching {
+                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.version.incremental").exec().out.joinToString("").trim()
+            }.getOrDefault("").ifBlank { "12345678" }
+            val fingerprint = spoofBrand + "/" + fpName + "/" + fpDevice + ":" + fpVer + "/" + fpId + "/" + fpInc + ":user/release-keys"
+            // 只写 post-fs-data.d 脚本（白名单属性 + 指纹一致性），重启后由 init 执行；不生成模块
+            val script = "#!/system/bin/sh\n" +
+                    "resetprop ro.product.brand " + spoofBrand + "\n" +
+                    "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
+                    "resetprop ro.product.model " + realModel + "\n" +
+                    "resetprop ro.product.device " + fpDevice + "\n" +
+                    "resetprop ro.product.name " + fpName + "\n" +
+                    "resetprop ro.build.fingerprint " + fingerprint + "\n" +
+                    "resetprop ro.bootimage.build.fingerprint " + fingerprint + "\n" +
+                    "resetprop ro.vendor.build.fingerprint " + fingerprint + "\n" +
+                    "resetprop ro.system.build.fingerprint " + fingerprint + "\n" +
+                    "resetprop ro.product.build.fingerprint " + fingerprint + "\n"
+            val cmd = "mkdir -p /data/adb/post-fs-data.d; " +
+                    "printf '%s\\n' " + shq(script) + " > /data/adb/post-fs-data.d/xy_spoof.sh; " +
+                    "chmod 755 /data/adb/post-fs-data.d/xy_spoof.sh; " +
+                    "rm -rf /data/adb/modules/xy_spoof; true"
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+            pr.waitFor()
+            writeOpLog(ctx, "改机型 → " + m + " | model=" + realModel)
+            android.widget.Toast.makeText(ctx, "已设置机型: " + m + "\n重启后生效", android.widget.Toast.LENGTH_LONG).show()
+        } catch (t: Throwable) {
+            android.widget.Toast.makeText(ctx, "失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 }
 
-internal fun dfApplyGlobal(ctx: android.content.Context, o: org.json.JSONObject, onLog: (String) -> Unit) {
-    try {
-        val pairs = listOf(
-            "ro.product.model" to o.optString("model"),
-            "ro.product.brand" to o.optString("brand"),
-            "ro.product.device" to o.optString("device"),
-            "ro.product.manufacturer" to o.optString("manufacturer"),
-            "ro.product.name" to o.optString("product"),
-            "ro.build.fingerprint" to o.optString("fingerprint"),
-            "ro.build.id" to o.optString("build_id"),
-            "ro.build.display.id" to o.optString("display_id"),
-            "ro.build.version.incremental" to o.optString("incremental"),
-            "ro.build.version.security_patch" to o.optString("security_patch"),
-            "ro.build.version.release" to o.optString("android_version")
-        )
-        for ((k, v) in pairs) {
-            if (v.isEmpty()) continue
-            val cmd = "OLD=\$(getprop " + k + "); " +
-                "resetprop " + k + " " + shq(v) + " 2>/dev/null; " +
-                "NEW=\$(getprop " + k + "); " +
-                "echo \"" + k + "：\$OLD → \$NEW\""
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-            val out = pr.inputStream.bufferedReader().readText().trim()
-            pr.waitFor()
-            onLog(out)
-        }
-        val sdk = o.optInt("sdk_int", -1)
-        if (sdk > 0) {
-            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                "resetprop ro.build.version.sdk " + sdk + " 2>/dev/null; echo \"ro.build.version.sdk：\$(getprop ro.build.version.sdk)\" 2>/dev/null"))
-            val o2 = pr2.inputStream.bufferedReader().readText().trim()
-            pr2.waitFor()
-            onLog(o2)
-        }
-        onLog("已完成 .OK")
-    } catch (t: Throwable) {
-        onLog("失败: " + (t.message ?: "") + " .NO")
-    }
-}
+// 安装 OhMyKeymint（内置 zip → ksud install，模块列表不显示）
 
 internal fun repoOpenPicker(ctx: android.content.Context) {
     val arr = try {
