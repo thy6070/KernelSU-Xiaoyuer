@@ -5785,7 +5785,7 @@ private fun ProMaxIsland(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "DRM 目录禁用\n隐藏 Widevine 设备证书（重启自动恢复）",
+                                        text = "防止设备标记\n隐藏 Widevine 设备证书，阻止游戏通过 DRM 设备 ID 识别本机（重启自动恢复）",
                                         fontSize = 11.sp,
                                         color = Color.White,
                                         modifier = Modifier.weight(1f)
@@ -5799,7 +5799,11 @@ private fun ProMaxIsland(
                                                 Thread {
                                                     runCatching {
                                                         ProcessBuilder(suBin(), "-c",
-                                                            "mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; " +
+                                                            "echo 1 > /data/adb/.xy_drm_hide; " +
+                                                                "mkdir -p /data/adb/service.d; " +
+                                                                "printf '#!/system/bin/sh\\n[ -f /data/adb/.xy_drm_hide ] || exit 0\\nmount | grep -q \" /data/vendor/mediadrm \" || { mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; setprop ctl.restart drm 2>/dev/null; }\\n' > /data/adb/service.d/xy_drm_hide.sh; " +
+                                                                "chmod 755 /data/adb/service.d/xy_drm_hide.sh; " +
+                                                                "mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; " +
                                                                 "setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; " +
                                                                 "setprop ctl.restart drm 2>/dev/null").redirectErrorStream(true).start().waitFor()
                                                     }
@@ -5815,7 +5819,8 @@ private fun ProMaxIsland(
                                                 Thread {
                                                     runCatching {
                                                         ProcessBuilder(suBin(), "-c",
-                                                            "umount /data/vendor/mediadrm 2>/dev/null; " +
+                                                            "rm -f /data/adb/.xy_drm_hide /data/adb/service.d/xy_drm_hide.sh; " +
+                                                                "umount /data/vendor/mediadrm 2>/dev/null; " +
                                                                 "setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; " +
                                                                 "setprop ctl.restart drm 2>/dev/null").redirectErrorStream(true).start().waitFor()
                                                     }
@@ -10769,17 +10774,24 @@ class FpsOverlayService : Service() {
         try {
             val tv = TextView(this).apply {
                 text = "--"
-                setTextColor(0xFFFFD700.toInt())  // 金色
+                setTextColor(android.graphics.Color.parseColor("#F6EDD9"))  // 白金色
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 setPadding(26, 8, 26, 8)
-                // 胶囊：圆角取大值即为半高
-                val bg = android.graphics.drawable.GradientDrawable()
+                // 胶囊：深色底 + 细金边
+                val bg = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(
+                        android.graphics.Color.parseColor("#F21C1A16"),
+                        android.graphics.Color.parseColor("#F20C0B09")
+                    )
+                )
                 bg.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 bg.cornerRadius = 999f
-                bg.setColor(android.graphics.Color.parseColor("#66000000"))  // 半透明黑（最初）
+                bg.setStroke(1, android.graphics.Color.parseColor("#8CD4AF37"))
                 background = bg
+                elevation = 6f
             }
             val type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -11872,13 +11884,13 @@ class FpsOverlayService : Service() {
         val alpha = if (delta > 0.03) 0.95 else 0.65
         emaFps = if (emaFps <= 0.0) fps else emaFps * (1 - alpha) + fps * alpha
         val v = Math.round(emaFps).toInt().coerceIn(0, 240)
-        val color = if (fpsPlusBoosted) 0xFFFF4444.toInt() else 0xFFFFD700.toInt()  // 金色
+        val color = if (fpsPlusBoosted) 0xFFFF6B6B.toInt() else 0xFFF6EDD9.toInt()  // 白金色
         if (v == lastShown && color == lastColor) return
         lastShown = v
         lastColor = color
         fpsView?.post {
             try {
-                fpsView?.text = v.toString() + ".0"
+                fpsView?.text = v.toString()
                 fpsView?.setTextColor(color)
             } catch (t: Throwable) {}
         }
