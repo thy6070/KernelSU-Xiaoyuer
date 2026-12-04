@@ -1260,11 +1260,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "rm -f /data/local/tmp/xy_install.apk"
                                 lower.endsWith(".sh") || lower.endsWith(".rc") ->
                                     // 和 MT 管理器一致：ELF 直接执行，文本脚本才用 sh
+                                    // 绑小核 + 最低 nice + background cgroup，避免抢游戏 CPU
                                     "cd " + shq(dir) + " 2>/dev/null ; " +
                                         "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; " +
+                                        "EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpu_capacity\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
+                                        "[ -z \"\$EL\" ] && EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpufreq/cpuinfo_max_freq\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
+                                        "[ -z \"\$EL\" ] && EL=0-3 ; " +
+                                        "echo \"[exec] 绑核=\$EL nice=19 cgroup=background\" >> " + shq(appCtx.filesDir.absolutePath + "/执行日志.txt") + " 2>/dev/null ; " +
+                                        "[ -d /dev/cpuctl/background ] && echo \$\$ > /dev/cpuctl/background/cgroup.procs 2>/dev/null ; " +
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
-                                        "chmod 755 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1 ; " +
-                                        "else sh " + shq(p) + " 2>&1 ; fi"
+                                        "chmod 755 " + shq(p) + " 2>/dev/null ; taskset -c \"\$EL\" nice -n 19 " + shq(p) + " 2>&1 ; " +
+                                        "else taskset -c \"\$EL\" nice -n 19 sh " + shq(p) + " 2>&1 ; fi"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
                                     // 用 shell 判断（root 能查 /data/adb）；app 的 canExecute 会误判
@@ -1324,6 +1330,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("开始执行: " + p)
                             xlog("PTY库加载=" + PtyExec.libLoaded() + " PTY可用=" + PtyExec.isAvailable() + " isZip=" + lower.endsWith(".zip") + " isApk=" + isApk(p))
                             xlog("cmd长度=" + cmd.length + " cmd=" + cmd.take(300))
+                            xlog("执行策略: 小核亲和(cpu_capacity) + nice 19 + background cgroup，ELF 优先")
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
                             if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
@@ -2672,6 +2679,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val p6 = "/data/user/0/" + amPkg
                         if (longPressFromRight) rightPath = p6 else leftPath = p6
                         refreshTick += 1
+                    },
+                    "改机型" to {
+                        val pkgTmp = amPkg
+                        val labelTmp = appMenuLabel
+                        appMenuPkg = null
+                        dfOpenPicker(appCtx, pkgTmp, labelTmp)
                     },
                     "重置" to {
                         val pkgTmp = amPkg
@@ -5900,21 +5913,6 @@ private fun ProMaxIsland(
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable { changeDeviceModel(navCtx) }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "改机型\n伪装机型给部分游戏/应用识别",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(text = "执行", fontSize = 12.sp, color = Color(0xFF0A84FF))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
                                         .clickable {
                                             selinuxHide = !selinuxHide
                                             setFeature("selinux_hide", selinuxHide)
@@ -9008,214 +9006,106 @@ private val RT_DRIVER_MIRRORS = listOf(
 // 把 content:// URI 解析成真实文件路径（MediaStore / Downloads）
 // 从 content:// URI 查显示文件名
 // 改机型（iOS 风格选择 → resetprop 伪装）
-internal fun changeDeviceModel(ctx: android.content.Context) {
-    val models = listOf(
-        "【红米】Redmi K Pad 2",
-        // 来自「全局机型模拟」模块包（系统信息已核对）
-        "【OPPO】Find X10 Pro Max", "【OPPO】Pad 5 Pro", "【OPPO】Pad Mini",
-        "【iQOO】15 Ultra", "【iQOO】16", "【iQOO】Pad Ultra",
-        "【vivo】X500 Pro",
-        "【一加】16", "【一加】平板 3 Pro",
-        "【华为】Mate 90 Pro Max",
-        "【小米】18 Pro Max",
-        "【红米】K100 Pro Max",
-        "【红魔】电竞平板3 Pro",
-        "【荣耀】Magic 9 Pro Max", "【荣耀】Magic Pad 4"
-    )
-    uiPickerTitle = "选择机型"
-    uiPickerIcons = null
-    uiPicker = models
-    uiPickerAction = pick@{ sel ->
-        if (sel == "恢复原样") {
-            restoreDeviceModel(ctx)
-            return@pick
-        }
-        // 去掉【厂商】前缀
-        val m = sel.replace(Regex("^【[^】]*】"), "").trim()
-        try {
-            val sp = ctx.getSharedPreferences("settings", 0)
-            // 首次保存原值
-            if (!sp.contains("orig_model")) {
-                val pr0 = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                    "getprop ro.product.model; getprop ro.product.brand; getprop ro.build.fingerprint"))
-                val lines = pr0.inputStream.bufferedReader().readText().lines()
-                pr0.waitFor()
-                if (lines.size >= 3) {
-                    sp.edit()
-                        .putString("orig_model", lines[0].trim())
-                        .putString("orig_brand", lines[1].trim())
-                        .putString("orig_fingerprint", lines[2].trim())
-                        .apply()
-                }
-            }
-            // 品牌优先取显示名里【】中的厂商（"【OPPO】Find X10 Pro Max" → OPPO），
-            // 没有再退回型号首词（"Redmi K Pad 2" → Redmi）
-            val brandTag = Regex("^【([^】]+)】").find(sel)?.groupValues?.getOrNull(1) ?: ""
-            val brand = if (brandTag.isNotEmpty()) brandTag else m.substringBefore(" ")
-            // 显示名 -> 真实型号（游戏按 ro.product.model 识别）
-            val realModel = when (m) {
-                // 已验证的真实型号
-                "Redmi K Pad 2" -> "26048RP6AC"
-                // 全局机型模拟包里的真实型号
-                "Find X10 Pro Max" -> "PMX110"
-                "Pad 5 Pro" -> "OPD2511"
-                "Pad Mini" -> "OPD2515"
-                "15 Ultra" -> "V2546A"
-                "iQOO 16" -> "V2606A"
-                "Pad Ultra" -> "iPA2691"
-                "X500 Pro" -> "V2608A"
-                "一加 16" -> "PYB110"
-                "16" -> "PYB110"
-                "平板 3 Pro" -> "OPD2513"
-                "Mate 90 Pro Max" -> "CMM-AL10"
-                "18 Pro Max" -> "M962FA"
-                "K100 Pro Max" -> "M098FE"
-                "电竞平板3 Pro" -> "NP05J"
-                "Magic 9 Pro Max" -> "WKL-AN20"
-                "Magic Pad 4" -> "MLA-W09"
-                "Redmi K Pad" -> "25079RPDCC"
-                "Xiaomi Pad 8 Pro" -> "25091RP04C"
-                "Xiaomi 15 Ultra" -> "25010PN30C"
-                "Xiaomi 15 Pro" -> "25010PN30G"
-                "Xiaomi 15" -> "25010PN30G"
-                "Redmi K80 Pro" -> "24117RK2CC"
-                "Redmi K80" -> "24122RK2CC"
-                "Redmi K70 Pro" -> "23117RK66C"
-                "Xiaomi 14 Ultra" -> "24030PN60C"
-                else -> m
-            }
-            // ── 模块形式：只写白名单 3 条属性 ──
-            // 由 KernelSU/Magisk 在 post-fs-data 阶段用 resetprop -n 内存态加载，
-            // 重启即还原；出问题删 /data/adb/modules/xy_spoof 即可，永不影响开机。
-            // 写法对齐「全局机型模拟-红米 K Pad 2」模块：brand 用厂商官方写法、manufacturer 填真厂商
-            val brandNorm = when (brand.lowercase()) {
-                "oppo" -> "OPPO"
-                "vivo" -> "vivo"
-                "iqoo" -> "iQOO"
-                "一加", "oneplus" -> "OnePlus"
-                "华为", "huawei" -> "HUAWEI"
-                "小米", "xiaomi" -> "Xiaomi"
-                "红米", "redmi" -> "REDMI"
-                "红魔", "nubia" -> "nubia"
-                "荣耀", "honor" -> "HONOR"
-                "真我", "realme" -> "realme"
-                "三星", "samsung" -> "samsung"
-                else -> brand
-            }
-            // 注意：key 必须和上面 brandNorm 的输出完全一致（之前用中文 key，永远匹配不上）
-            val (spoofBrand, spoofMfr) = when (brandNorm) {
-                "REDMI" -> "REDMI" to "Xiaomi"
-                "Xiaomi" -> "Xiaomi" to "Xiaomi"
-                "HUAWEI" -> "HUAWEI" to "HUAWEI"
-                "OPPO" -> "OPPO" to "OPPO"
-                "vivo" -> "vivo" to "vivo"
-                "iQOO" -> "iQOO" to "vivo"
-                "realme" -> "realme" to "realme"
-                "OnePlus" -> "OnePlus" to "OnePlus"
-                "nubia" -> "REDMAGIC" to "nubia"
-                "HONOR" -> "HONOR" to "HONOR"
-                "samsung" -> "samsung" to "samsung"
-                "ASUS" -> "ASUS" to "ASUS"
-                else -> brandNorm to brandNorm
-            }
-            // 设备指纹一致性：model/brand/manufacturer/device/name/fingerprint 必须同源，
-            // 否则「品牌小米 + 指纹一加」是最典型的黑设备特征
-            val fpDevice = realModel.lowercase().replace(" ", "_")
-            val fpName = fpDevice
-            val fpVer = runCatching {
-                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.version.release").exec().out.joinToString("").trim()
-            }.getOrDefault("").ifBlank { "14" }
-            val fpId = runCatching {
-                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.id").exec().out.joinToString("").trim()
-            }.getOrDefault("").ifBlank { "AP2A.240905.003" }
-            val fpInc = runCatching {
-                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.version.incremental").exec().out.joinToString("").trim()
-            }.getOrDefault("").ifBlank { "12345678" }
-            val fingerprint = spoofBrand + "/" + fpName + "/" + fpDevice + ":" + fpVer + "/" + fpId + "/" + fpInc + ":user/release-keys"
-            // 只写 post-fs-data.d 脚本（白名单属性 + 指纹一致性），重启后由 init 执行；不生成模块
-            val script = "#!/system/bin/sh\n" +
-                    "resetprop ro.product.brand " + spoofBrand + "\n" +
-                    "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
-                    "resetprop ro.product.model " + realModel + "\n" +
-                    "resetprop ro.product.device " + fpDevice + "\n" +
-                    "resetprop ro.product.name " + fpName + "\n" +
-                    "resetprop ro.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.bootimage.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.vendor.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.system.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.product.build.fingerprint " + fingerprint + "\n"
-            val cmd = "mkdir -p /data/adb/post-fs-data.d; " +
-                    "printf '%s\\n' " + shq(script) + " > /data/adb/post-fs-data.d/xy_spoof.sh; " +
-                    "chmod 755 /data/adb/post-fs-data.d/xy_spoof.sh; " +
-                    "rm -rf /data/adb/modules/xy_spoof; true"
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-            pr.waitFor()
-            writeOpLog(ctx, "改机型 → " + m + " | model=" + realModel)
-            android.widget.Toast.makeText(ctx, "已设置机型: " + m + "\n重启后生效", android.widget.Toast.LENGTH_LONG).show()
-        } catch (t: Throwable) {
-            android.widget.Toast.makeText(ctx, "失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-}
-
-// 安装 OhMyKeymint（内置 zip → ksud install，模块列表不显示）
-internal fun installOhMyKeymint(ctx: android.content.Context) {
+// ── 内置 device_faker：按应用改机型 ──────────────────────────
+private fun dfLog(ctx: android.content.Context, msg: String) {
     try {
-        val zip = java.io.File(ctx.cacheDir, "ohmykeymint.zip")
-        ctx.assets.open("ohmykeymint.zip").use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
-        // 手动解压安装（ksud install 不可靠）
-        val M = "/data/adb/modules/oh_my_keymint"
-        val cmd = "rm -rf /data/adb/modules/oh_my_keymint /data/adb/ksu/builtin/oh_my_keymint; " +
-            "mkdir -p " + M + "; " +
-            "unzip -o -q '" + zip.absolutePath + "' -d " + M + " 2>&1; " +
-            "chmod 755 " + M + "/*.sh 2>/dev/null; " +
-            "[ -f " + M + "/sepolicy.rule ] && /data/adb/ksud sepolicy apply " + M + "/sepolicy.rule >/dev/null 2>&1; " +
-            "test -s " + M + "/module.prop && echo INSTALL_OK || echo INSTALL_FAIL"
-        val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
-        val out = pr.inputStream.bufferedReader().readText()
-        pr.waitFor()
-        val ok = out.contains("INSTALL_OK")
-        try { zip.delete() } catch (t: Throwable) {}
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(ctx, if (ok) "已安装 OhMyKeymint（重启生效）" else "安装失败", android.widget.Toast.LENGTH_LONG).show()
-        }
-    } catch (t: Throwable) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(ctx, "安装失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-        }
+        android.util.Log.i("XY-DF", msg)
+        java.io.File(ctx.filesDir, "改机型日志.txt").appendText(
+            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " " + msg + "\n")
+    } catch (t: Throwable) {}
+}
+
+internal fun dfModuleInstalled(): Boolean = try {
+    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+        "[ -f /data/adb/modules/device_faker/module.prop ] && echo 1"))
+    val out = pr.inputStream.bufferedReader().readText().trim()
+    pr.waitFor(); out == "1"
+} catch (t: Throwable) { false }
+
+internal fun dfEnsureModule(ctx: android.content.Context): Boolean {
+    if (dfModuleInstalled()) { dfLog(ctx, "模块已存在"); return true }
+    dfLog(ctx, "开始安装内置模块")
+    return try {
+        val tmp = java.io.File(ctx.cacheDir, "df_module.zip")
+        ctx.assets.open("df_module.zip").use { i -> tmp.outputStream().use { i.copyTo(it) } }
+        val cmd = "mkdir -p /data/adb/modules/device_faker && cd /data/adb/modules/device_faker && " +
+                "unzip -o " + tmp.absolutePath + " >/dev/null 2>&1 ; chmod 755 customize.sh 2>/dev/null ; true"
+        Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor()
+        val ok = dfModuleInstalled()
+        dfLog(ctx, "模块安装结果=" + ok)
+        ok
+    } catch (t: Throwable) { dfLog(ctx, "模块安装异常: " + t.message); false }
+}
+
+private const val DF_CFG = "/data/adb/device_faker/config/config.toml"
+
+private fun dfReadConfig(): String = try {
+    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat " + DF_CFG + " 2>/dev/null"))
+    val s = pr.inputStream.bufferedReader().readText()
+    pr.waitFor(); s
+} catch (t: Throwable) { "" }
+
+private fun dfWriteConfig(ctx: android.content.Context, text: String): Boolean = try {
+    dfLog(ctx, "写配置 len=" + text.length)
+    val tmp = java.io.File(ctx.cacheDir, "df_config.toml")
+    tmp.writeText(text)
+    val cmd = "mkdir -p /data/adb/device_faker/config ; cp -f " + tmp.absolutePath + " " + DF_CFG +
+            " ; chmod 644 " + DF_CFG
+    Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor()
+    dfLog(ctx, "写配置完成")
+    true
+} catch (t: Throwable) { dfLog(ctx, "写配置异常: " + t.message); false }
+
+private fun dfRemoveApp(cfg: String, pkg: String): String {
+    val idx = cfg.indexOf("[[apps]]")
+    if (idx < 0) return cfg
+    val head = cfg.substring(0, idx)
+    val body = cfg.substring(idx)
+    val blocks = body.split(Regex("(?m)^\\[\\[apps\\]\\]\\s*$"))
+    val pat = Regex("(?m)^package\\s*=\\s*\"" + Regex.escape(pkg) + "\"")
+    val kept = blocks.drop(1).filterNot { pat.containsMatchIn(it) }
+    val sb = StringBuilder(head)
+    for (b in kept) sb.append("[[apps]]\n").append(b.trim('\n')).append("\n")
+    return sb.toString()
+}
+
+internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: String) {
+    val arr = try {
+        org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
+    } catch (t: Throwable) { org.json.JSONArray() }
+    val names = ArrayList<String>()
+    val objs = ArrayList<org.json.JSONObject>()
+    for (i in 0 until arr.length()) {
+        val o = arr.getJSONObject(i)
+        names.add(o.optString("name", o.optString("id")))
+        objs.add(o)
+    }
+    uiPickerTitle = "改机型 · " + label
+    uiPickerIcons = null
+    uiPicker = names
+    uiPickerAction = pick@{ sel ->
+        val idx = names.indexOf(sel)
+        if (idx < 0) return@pick
+        val o = objs[idx]
+        dfLog(ctx, "选择 " + pkg + " -> " + sel + " (" + o.optString("id") + ")")
+        Thread {
+            if (!dfEnsureModule(ctx)) return@Thread
+            var text = dfRemoveApp(dfReadConfig(), pkg)
+            if (text.isNotBlank() && !text.endsWith("\n")) text += "\n"
+            text += "\n[[apps]]\npackage = \"" + pkg + "\"\n"
+            for (k in listOf("manufacturer", "brand", "model", "device", "product", "fingerprint", "build_id", "marketname")) {
+                val v = o.optString(k, "")
+                if (v.isNotEmpty()) text += k + " = \"" + v.replace("\"", "\\\"") + "\"\n"
+            }
+            val okW = dfWriteConfig(ctx, text)
+            dfLog(ctx, "结果 写配置=" + okW)
+            (ctx as? android.app.Activity)?.runOnUiThread {
+                android.widget.Toast.makeText(ctx, "已设置 " + sel + "，重启目标应用生效", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 }
 
-// 模块安装已改为：点"伪装BL 开"时检测不到才安装（见开关逻辑）
-
-// 防设备标记（复刻 Fish 工具箱：备份权限 + 清 ano_tmp + 重置设备 ID + 权限 000）
-internal fun doAntiDetect(ctx: android.content.Context) {
-    Thread {
-        try {
-            val cmd = "D=/data/adb/防设备标记; mkdir -p \$D; " +
-                "if [ ! -f \$D/permissions_backup.txt ]; then echo '# Permissions backup' > \$D/permissions_backup.txt; " +
-                "find /mnt/vendor/persist/data -exec stat -c '%a %U:%G %n' {} \\; >> \$D/permissions_backup.txt 2>/dev/null; fi; " +
-                "for u in 0 10 11 999; do rm -rf /data/user/\$u/com.tencent.tmgp.*/files/ano_tmp 2>/dev/null; done; " +
-                "resetprop ro.serialno \$(tr -dc '1-9' < /dev/urandom | head -c 8); " +
-                "settings put secure android_id \$(tr -cd 'abcdef0123456789' < /dev/urandom | head -c 16); " +
-                "for i in \$(getprop | grep imei | awk -F '[][]' '{print \$2}'); do imei=\$(getprop \$i); " +
-                "[ \${#imei} -lt 15 ] && continue; resetprop \$i 86916\$(tr -dc '1-9' < /dev/urandom | head -c 10); done; " +
-                "chmod -R 000 /mnt/vendor/persist/data 2>/dev/null; echo ANTI_OK"
-            val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
-            val out = pr.inputStream.bufferedReader().readText()
-            pr.waitFor()
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                android.widget.Toast.makeText(ctx, if (out.contains("ANTI_OK")) "防设备标记已执行（重启生效）" else "执行失败", android.widget.Toast.LENGTH_LONG).show()
-            }
-        } catch (t: Throwable) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                android.widget.Toast.makeText(ctx, "执行失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
-    }.start()
-}
-
-// 恢复原机型/指纹
 internal fun restoreDeviceModel(ctx: android.content.Context) {
     try {
         val sp = ctx.getSharedPreferences("settings", 0)
@@ -10115,15 +10005,8 @@ private val perfGameScript = listOf(
     "MODEL=\$(getprop ro.product.model 2>/dev/null)",
     "SOC=\$(getprop ro.board.platform 2>/dev/null)",
     "",
-    "# ---------- 1. 机型识别 ----------",
-    "NAME=\"暂未适配此机型\"",
-    "case \"\$MODEL\" in",
-    "  PLF110|PKG110)                    NAME=\"一加 Ace5 竞速版\" ;;",
-    "  25097RP43C|25097RP4C|25097RP4D)  NAME=\"小米 Pad8\" ;;",
-    "  25091RP04C|25091RP04|25091RP0)   NAME=\"小米 Pad8 Pro\" ;;",
-    "  25079RPDCC|25079RPDC)            NAME=\"红米 K Pad\" ;;",
-    "  23046RP50C|25046RP50C|25046RP5)  NAME=\"小米 Pad6 Pro\" ;;",
-    "esac",
+    "# ---------- 1. 机型识别（不按具体型号硬编码）----------",
+    "NAME=\"\${MODEL:-通用}\"",
     "",
     "KEY=/data/user/0/com.tencent.THY/files/小鱼儿密钥",
     "mkdir -p \"\$(dirname \"\$KEY\")\" 2>/dev/null",
@@ -10144,40 +10027,19 @@ private val perfGameScript = listOf(
     "CPU_MIN_PCT=30",
     "HZ_TARGET=0",
     "GPU_TYPE=\"auto\"",
-    "case \"\$NAME\" in",
-    "  \"一加 Ace5 竞速版\")",
-    "    CPU_MIN_PCT=30          # MTK sugov_ext 焊不住太低，给 30%",
-    "    HZ_TARGET=120",
-    "    GPU_TYPE=\"mtk\" ;;",
-    "  \"小米 Pad8 Pro\"|\"小米 Pad8\")",
-    "    CPU_MIN_PCT=33          # 8 Elite/8Gen4，文档实测 1152000/3532800≈32.6%",
-    "    HZ_TARGET=144",
-    "    GPU_TYPE=\"kgsl\" ;;",
-    "  \"红米 K Pad\")",
-    "    CPU_MIN_PCT=30",
-    "    HZ_TARGET=165",
-    "    GPU_TYPE=\"mtk\" ;;",
-    "  \"小米 Pad6 Pro\")",
-    "    CPU_MIN_PCT=30",
-    "    HZ_TARGET=144",
-    "    GPU_TYPE=\"kgsl\" ;;",
-    "esac",
+    "# 参数全部走通用默认值（CPU 下限 30%，刷新率取面板最高，GPU 自动探测）",
     "# GPU 类型自动兜底",
     "if [ \"\$GPU_TYPE\" = \"auto\" ]; then",
-    "  if [ -d /sys/class/kgsl/kgsl-3d0 ]; then GPU_TYPE=\"kgsl\"",
-    "  elif [ -f /proc/gpufreqv2/fix_target_opp_index ]; then GPU_TYPE=\"mtk\"",
+    "  if ls /sys/class/devfreq/*mali* >/dev/null 2>&1; then GPU_TYPE=\"mali\"",
+    "  elif [ -d /sys/class/kgsl/kgsl-3d0 ]; then GPU_TYPE=\"kgsl\"",
+    "  elif [ -f /proc/gpufreqv2/fix_target_opp_index ] && ! grep -qi disabled /proc/gpufreqv2/fix_target_opp_index 2>/dev/null; then GPU_TYPE=\"mtk\"",
+    "  elif [ -f /proc/gpufreq/gpufreq_opp_freq ]; then GPU_TYPE=\"mtk\"",
     "  fi",
     "fi",
     "echo \"参数: CPU下限=\${CPU_MIN_PCT}%  刷新率=\${HZ_TARGET}Hz  GPU=\${GPU_TYPE}\"",
     "echo \"\$(date '+%H:%M:%S') 启动 机型=\$NAME 内核=\$(uname -r) 目标刷新率=\$HZ_TARGET 当前=\$(settings get system peak_refresh_rate 2>/dev/null)\" >> \"\$LOG\"",
     "",
-    "# 未适配机型：只写密钥，不做任何修改",
-    "case \"\$NAME\" in",
-    "  \"暂未适配此机型\")",
-    "    echo \"未适配机型，不执行任何修改\"",
-    "    exit 0 ;;",
-    "esac",
-    "",
+
     "# ---------- 2. 冻结系统游戏助手/管家/云控 ----------",
     "# 单个包：禁用 + 强制停止 + 杀进程（冻结期间不允许它做任何事）",
     "freeze_one() {",
@@ -10314,6 +10176,13 @@ private val perfGameScript = listOf(
     "        echo 0 > /proc/gpufreqv2/fix_target_opp_index 2>/dev/null",
     "        echo \"  GPU(MTK) 目标 OPP 0\"",
     "      fi ;;",
+    "    mali)",
+    "      [ -f /proc/mali/dvfs_governor ] && echo performance > /proc/mali/dvfs_governor 2>/dev/null",
+    "      for _g in /sys/class/devfreq/*mali*; do",
+    "        [ -d \"\$_g\" ] || continue",
+    "        _mx=\$(cat \"\$_g/max_freq\" 2>/dev/null)",
+    "        [ -n \"\$_mx\" ] && { echo \"\$_mx\" > \"\$_g/min_freq\" 2>/dev/null; echo \"  GPU(mali) 锁定 \$_mx\"; }",
+    "      done ;;",
     "  esac",
     "",
     "  # 4.4 CPU：max = 硬件最高，min 抬高到 35%（减少爬坡）",
@@ -10335,6 +10204,7 @@ private val perfGameScript = listOf(
     "  [ \"\$F\" -gt 0 ] 2>/dev/null || F=120",
     "  settings put system peak_refresh_rate \"\$F\" 2>/dev/null",
     "  settings put system min_refresh_rate \"\$F\" 2>/dev/null",
+    "  [ \"\$(settings get system peak_refresh_rate 2>/dev/null | cut -d. -f1)\" = \"\$F\" ] || echo \"\$(date '+%H:%M:%S') 刷新率写入未生效(HyperOS限制)\" >> \"\$LOG\"",
     "  echo \"  刷新率 \$F\"",
     "",
     "  echo \"性能参数已应用\"",
@@ -10758,11 +10628,17 @@ private val perfGameScript = listOf(
     "    if [ \"\$_mode\" = \"game\" ] && [ -n \"\$_fg\" ]; then",
     "      [ \$((_v % 3)) -eq 0 ] && verify_game",
     "      # 游戏内监控：温度 / CPU 频率 / GPU 频率（每轮）",
-    "      _t=\$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)",
+    "      _t=0",
+    "      for _z in /sys/class/thermal/thermal_zone*; do",
+    "        case \"\$(cat \"\$_z/type\" 2>/dev/null)\" in",
+    "          soc*|*cpu*|gpuss*) _t=\$(cat \"\$_z/temp\" 2>/dev/null); break ;;",
+    "        esac",
+    "      done",
     "      case \"\$_t\" in ''|*[!0-9]*) _t=0 ;; esac",
     "      _c=\$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq 2>/dev/null)",
-    "      _g=\$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq 2>/dev/null)",
-    "      _gb=\$(awk '{if(\$2>0) printf \"%.0f\", \$1*100/\$2; else print 0}' /sys/class/kgsl/kgsl-3d0/gpubusy 2>/dev/null)",
+    "      _g=\$(cat /sys/class/devfreq/*mali*/cur_freq 2>/dev/null | head -1)",
+    "      [ -z \"\$_g\" ] && _g=\$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq 2>/dev/null)",
+    "      _gb=0",
     "      echo \"\$(date '+%H:%M:%S') [监控] 温度=\$((_t/1000))℃ CPU=\$_c GPU=\$_g GPU负载=\${_gb:-0}%\" >> \"\$LOG\"",
     "    fi",
     "    # 桌面模式不做每轮校验（频繁写 settings 会导致 SurfaceFlinger 反复重配 → 卡死）",
@@ -11069,7 +10945,7 @@ class FpsOverlayService : Service() {
     private fun stopDaemon() {
         try {
             val d = filesDir.absolutePath
-            sh("D=${d}; [ -f \$D/fps_pid ] && kill -9 \$(cat \$D/fps_pid) 2>/dev/null; pkill -f fpsring.sh 2>/dev/null; rm -f \$D/fps_pid \$D/fps_raw", 3L)
+            sh("pkill -f 'fpsgo_raw' 2>/dev/null; D=${d}; [ -f \$D/fps_pid ] && kill -9 \$(cat \$D/fps_pid) 2>/dev/null; pkill -f fpsring.sh 2>/dev/null; rm -f \$D/fps_pid \$D/fps_raw \$D/fpsgo_raw", 3L)
         } catch (t: Throwable) {}
         daemonLayer = null
     }
@@ -11078,7 +10954,20 @@ class FpsOverlayService : Service() {
         if (layer == daemonLayer) return
         stopDaemon()
         val d = filesDir.absolutePath
-        // 优先 native fpsbinder2（libbinder 直连，零 fork）
+        // ① MTK fpsgo：内核侧实时帧率，延迟最低，全局可读（多路径兼容新旧 MTK）
+        val fpsgo = listOf(
+            "/sys/kernel/fpsgo/fstb/fpsgo_status",
+            "/sys/kernel/fpsgo/fpsgo/fpsgo_status",
+            "/proc/mtk_fpsgo/fpsgo_status"
+        ).firstOrNull { File(it).exists() }
+        if (fpsgo != null) {
+            sh("setsid sh -c 'while true; do cat " + fpsgo + " > " + d + "/fpsgo_raw 2>/dev/null; sleep 0.2; done' </dev/null >/dev/null 2>&1 &", 3L)
+            daemonLayer = layer
+            daemonStartedAt = System.currentTimeMillis()
+            logLine("fpsgo 采集启动: " + fpsgo)
+            return
+        }
+        // ② 回退 native fpsbinder2（libbinder 直连，零 fork）
         val bin = File(filesDir, "fpsbinder2")
         if (!bin.exists()) {
             try { assets.open("fpsbinder2").use { input -> bin.outputStream().use { input.copyTo(it) } } } catch (t: Throwable) {}
@@ -11136,7 +11025,7 @@ class FpsOverlayService : Service() {
         val cache = java.io.File(filesDir, "fpsgo_raw")
         var text = ""
         try {
-            if (cache.exists() && System.currentTimeMillis() - cache.lastModified() < 3000L) {
+            if (cache.exists() && System.currentTimeMillis() - cache.lastModified() < 1500L) {
                 text = cache.readText()
             }
         } catch (t: Throwable) {}
@@ -11153,7 +11042,9 @@ class FpsOverlayService : Service() {
             val cur = cols.getOrNull(3)?.toDoubleOrNull() ?: continue
             if (cur > bestAny) bestAny = cur
             if (pkg.isEmpty()) continue
-            val hit = name.contains(pkg) || pkg.contains(name) || name.endsWith(pkg.takeLast(12))
+            val hit = name.contains(pkg) || pkg.contains(name) ||
+                name.endsWith(pkg.takeLast(12)) || pkg.endsWith(name) ||
+                (name.length >= 6 && (pkg.startsWith(name) || name.startsWith(pkg.take(10))))
             if (hit && cur > bestByName) bestByName = cur
         }
         // 包名命中优先；否则取全局最大（MTK 的 name 常是 "main"，那就是前台渲染帧率）
