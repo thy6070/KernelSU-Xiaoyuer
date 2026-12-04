@@ -9176,10 +9176,12 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
             var text = dfRemoveApp(dfReadConfig(), pkg)
             if (text.isNotBlank() && !text.endsWith("\n")) text += "\n"
             text += "\n[[apps]]\npackage = \"" + pkg + "\"\n"
-            for (k in props.map { it.first }) {
+            for (k in props.map { it.first } + listOf("display_id", "incremental", "android_version", "security_patch")) {
                 val v = o.optString(k, "")
                 if (v.isNotEmpty()) text += k + " = \"" + v.replace("\"", "\\\"") + "\"\n"
             }
+            val sdk = o.optInt("sdk_int", -1)
+            if (sdk > 0) text += "sdk_int = " + sdk + "\n"
             val okW = dfWriteConfig(ctx, text)
             onLog("写入 config.toml " + (if (okW) ".OK" else ".NO"))
             val after = dfReadConfig()
@@ -9693,8 +9695,8 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val doppidCli = "/data/adb/modules/doppid/cli"
         val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
             "if [ -f " + shq(doppidCli) + " ]; then " +
-                "sh " + shq(doppidCli) + " enable " + shq(pkg) + " 2>&1; " +
-                "sh " + shq(doppidCli) + " renew " + shq(pkg) + " 2>&1; " +
+                "if sh " + shq(doppidCli) + " enable " + shq(pkg) + " >/dev/null 2>&1; then echo 'doppid enable .OK'; else echo 'doppid enable .NO'; fi; " +
+                "if sh " + shq(doppidCli) + " renew " + shq(pkg) + " >/dev/null 2>&1; then echo 'Android ID / 广告 ID 已更换（重启生效） .OK'; else echo 'Android ID / 广告 ID 更换 .NO'; fi; " +
                 "else echo 'doppid 未安装，跳过 ID 修改 .NO'; fi"))
         pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr2.waitFor()
