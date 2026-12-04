@@ -9389,6 +9389,10 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                     "resetprop ro.product.brand " + spoofBrand + "\n" +
                     "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
                     "resetprop ro.product.model " + realModel + "\n" +
+                    "resetprop ro.product.board " + fpDevice + "\n" +
+                    "resetprop ro.soc.model " + (if (spoofMfr.equals("HiSilicon", true)) "Kirin 9030" else if (spoofMfr.equals("MediaTek", true)) "MT6991" else "SM8850") + "\n" +
+                    "resetprop ro.soc.manufacturer " + spoofMfr + "\n" +
+                    "resetprop ro.hardware " + fpDevice + "\n" +
                     "resetprop ro.product.device " + fpDevice + "\n" +
                     "resetprop ro.product.name " + fpName + "\n" +
                     "resetprop ro.build.fingerprint " + fingerprint + "\n" +
