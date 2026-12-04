@@ -14,7 +14,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "madrid"
  },
  {
   "id": "xiaomi_18_pro",
@@ -31,7 +34,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "hongkong"
  },
  {
   "id": "xiaomi_pad_9_pro",
@@ -48,7 +54,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "shuntian"
  },
  {
   "id": "xiaomi_pad_9",
@@ -65,7 +74,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "yupei"
  },
  {
   "id": "redmi_k100_pro_max",
@@ -82,7 +94,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "songyuan"
  },
  {
   "id": "redmi_k100_pro",
@@ -99,7 +114,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "athens"
  },
  {
   "id": "redmi_k_pad_2",
@@ -116,7 +134,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "yili"
  },
  {
   "id": "redmi_pad_2_pro",
@@ -133,7 +154,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "flute"
  },
  {
   "id": "iqoo_16",
@@ -150,7 +174,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "PD2606"
  },
  {
   "id": "iqoo_15_ultra",
@@ -167,7 +194,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "MT6991",
+  "soc_manufacturer": "MediaTek",
+  "board": "V2546A"
  },
  {
   "id": "iqoo_pad_6_pro",
@@ -184,7 +214,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "DPD2540"
  },
  {
   "id": "iqoo_pad_ultra",
@@ -201,7 +234,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "DPD2605"
  },
  {
   "id": "oneplus_16",
@@ -218,7 +254,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "pokemon"
  },
  {
   "id": "OnePlus_15",
@@ -235,7 +274,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "OP60FFL1"
  },
  {
   "id": "oneplus_pad_3_pro",
@@ -252,7 +294,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "iceland-o"
  },
  {
   "id": "oneplus_pad_2_2025",
@@ -269,7 +314,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "himalayan-o"
  },
  {
   "id": "oppo_find_x10_pro_max",
@@ -286,7 +334,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "mars"
  },
  {
   "id": "oppo_find_x9_ultra",
@@ -303,7 +354,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "lighthouse"
  },
  {
   "id": "oppo_pad_6",
@@ -320,7 +374,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "jinggangshan"
  },
  {
   "id": "oppo_pad_5_pro",
@@ -337,7 +394,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "iceland"
  },
  {
   "id": "vivo_x500_pro_max",
@@ -354,7 +414,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "MT6991",
+  "soc_manufacturer": "MediaTek",
+  "board": "PD2602"
  },
  {
   "id": "vivo_x300_ultra",
@@ -371,7 +434,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "MT6991",
+  "soc_manufacturer": "MediaTek",
+  "board": "PD2547"
  },
  {
   "id": "vivo_pad_6_pro",
@@ -388,7 +454,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "MT6991",
+  "soc_manufacturer": "MediaTek",
+  "board": "DPD2540"
  },
  {
   "id": "vivo_pad_5_pro",
@@ -405,7 +474,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "MT6991",
+  "soc_manufacturer": "MediaTek",
+  "board": "DPD2429"
  },
  {
   "id": "honor_magic_9_pro_max",
@@ -422,7 +494,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "Twinkle"
  },
  {
   "id": "honor_magic_8_pro",
@@ -439,7 +514,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8850",
+  "soc_manufacturer": "Qualcomm",
+  "board": "Beryl"
  },
  {
   "id": "honor_magicpad_3_pro_13.3",
@@ -456,7 +534,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "YongleP"
  },
  {
   "id": "honor_pad_10",
@@ -473,7 +554,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "SM8750",
+  "soc_manufacturer": "Qualcomm",
+  "board": "Hendry3"
  },
  {
   "id": "huawei_mate_90_pro_max",
@@ -490,7 +574,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "Kirin 9030",
+  "soc_manufacturer": "HiSilicon",
+  "board": "CosmosM"
  },
  {
   "id": "huawei_pura_90_pro_max",
@@ -507,7 +594,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "Kirin 9030",
+  "soc_manufacturer": "HiSilicon",
+  "board": "Sicilia"
  },
  {
   "id": "huawei_matepad_pro_13.2英寸_2025",
@@ -524,7 +614,10 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "Kirin 9030",
+  "soc_manufacturer": "HiSilicon",
+  "board": "Weber"
  },
  {
   "id": "huawei_matepad_11.5s_2025",
@@ -541,6 +634,9 @@
   "incremental": "20251017.000000",
   "android_version": "16",
   "sdk_int": 36,
-  "security_patch": "2025-10-05"
+  "security_patch": "2025-10-05",
+  "soc_model": "Kirin 9030",
+  "soc_manufacturer": "HiSilicon",
+  "board": "Salinger"
  }
 ]
