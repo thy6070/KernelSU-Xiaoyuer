@@ -125,6 +125,7 @@ jobs:
           mkdir -p src/manager/app/src/main/assets
           cp -f overlay/assets/df_module.zip src/manager/app/src/main/assets/ 2>/dev/null || true
           cp -f overlay/assets/df_models.json src/manager/app/src/main/assets/ 2>/dev/null || true
+          cp -f overlay/assets/doppid_module.zip src/manager/app/src/main/assets/ 2>/dev/null || true
           echo "assets count: $(ls src/manager/app/src/main/assets/ 2>/dev/null | wc -l)"
           # WebUI 补丁：UA 伪造 Chrome/134（骗过模块前端的 WebView 版本检查）
           python3 scripts/patch_webui.py
