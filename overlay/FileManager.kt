@@ -2627,12 +2627,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         // 机型列表不关，日志 Dialog 叠在它上面
                                         dfLogTitle = label0
                                         dfLogIcon = runCatching {
-                                            val d = appCtx.packageManager.getApplicationIcon(pkg0)
+                                            val d: android.graphics.drawable.Drawable =
+                                                appCtx.packageManager.getApplicationIcon(pkg0)
                                             val w = d.intrinsicWidth.coerceAtLeast(1)
                                             val h = d.intrinsicHeight.coerceAtLeast(1)
                                             val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
                                             val c = android.graphics.Canvas(bmp)
-                                            d.setBounds(0, 0, w, h); d.draw(c)
+                                            d.setBounds(0, 0, w, h)
+                                            d.draw(c)
                                             bmp.asImageBitmap()
                                         }.getOrNull()
                                         dfLogText = ""
@@ -3846,12 +3848,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 uiPickerIcons = null
                                                 termDrawerTitle = label0
                                                 termDrawerIcon = runCatching {
-                                                    val d = appCtx.packageManager.getApplicationIcon(pkg0)
+                                                    val d: android.graphics.drawable.Drawable =
+                                                        appCtx.packageManager.getApplicationIcon(pkg0)
                                                     val w = d.intrinsicWidth.coerceAtLeast(1)
                                                     val h = d.intrinsicHeight.coerceAtLeast(1)
                                                     val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
                                                     val c = android.graphics.Canvas(bmp)
-                                                    d.setBounds(0, 0, w, h); d.draw(c)
+                                                    d.setBounds(0, 0, w, h)
+                                                    d.draw(c)
                                                     bmp.asImageBitmap()
                                                 }.getOrNull()
                                                 termDrawer = "应用：" + label0 + "  " + pkg0 + "\n目标机型：" + sel + "\n"
@@ -9297,8 +9301,6 @@ var repoRepos: List<String> = emptyList()
 
 // 改机型：独立 Dialog 状态（不占用 uiPicker，能把超级用户列表留在下面）
 var dfPickOpen by androidx.compose.runtime.mutableStateOf(false)
-var dfPickPkg: String = ""
-var dfPickLabel: String = ""
 var dfPickNames: List<String> = emptyList()
 var dfPickObjs: List<org.json.JSONObject> = emptyList()
 var dfLogOpen by androidx.compose.runtime.mutableStateOf(false)
@@ -9342,12 +9344,30 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
         pr.inputStream.bufferedReader().forEachLine { onLog(it) }
         pr.waitFor()
         onLog("已全局替换，重启后恢复")
-        (ctx as? android.app.Activity)?.runOnUiThread {
+        (ctx as? android.app.Activity)?.runOnUiThread(java.lang.Runnable {
             android.widget.Toast.makeText(ctx, "已设置为 " + o.optString("name"), android.widget.Toast.LENGTH_SHORT).show()
-        }
+        })
     } catch (t: Throwable) {
         onLog("失败: " + (t.message ?: "") + " .NO")
     }
+}
+
+internal fun repoOpenPicker(ctx: android.content.Context) {
+    val arr = try {
+        org.json.JSONArray(ctx.assets.open("repo.json").bufferedReader().readText())
+    } catch (t: Throwable) { org.json.JSONArray() }
+    val names = ArrayList<String>()
+    val repos = ArrayList<String>()
+    for (i in 0 until arr.length()) {
+        val o = arr.getJSONObject(i)
+        names.add(o.optString("name") + "  ·  " + o.optString("desc"))
+        repos.add(o.optString("repo"))
+    }
+    repoRepos = repos
+    uiPickerTitle = "模块仓库"
+    uiPickerIcons = null
+    uiPicker = names
+    uiPickerAction = null
 }
 
 internal fun repoInstall(ctx: android.content.Context, repo: String, onLog: (String) -> Unit) {
@@ -9383,9 +9403,9 @@ internal fun repoInstall(ctx: android.content.Context, repo: String, onLog: (Str
         val out = pr.inputStream.bufferedReader().readText()
         pr.waitFor()
         onLog(if (out.contains("success", true) || out.contains("installed", true)) "安装完成 .OK" else "安装返回: " + out.trim().take(120))
-        (ctx as? android.app.Activity)?.runOnUiThread {
+        (ctx as? android.app.Activity)?.runOnUiThread(java.lang.Runnable {
             android.widget.Toast.makeText(ctx, "模块已安装，重启生效", android.widget.Toast.LENGTH_LONG).show()
-        }
+        })
     } catch (t: Throwable) {
         onLog("失败: " + (t.message ?: "") + " .NO")
     }
