@@ -3723,7 +3723,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             .heightIn(
                                 min = 200.dp,
                                 // 整体 80%：扣掉标题栏+按钮行（约 44dp）
-                                max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
+                                max = if ((pickTitle ?: "").startsWith("改机型"))
+                                    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.50f - 44f).dp
+                                else (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
                             )
                             .animateContentSize(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                             .graphicsLayer { alpha = listAlpha.value }
