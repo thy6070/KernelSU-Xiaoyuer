@@ -824,6 +824,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
 
     // 目录滚动位置（根层共享，避免 key 重建丢状态）
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
+    val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
     // 纯白背景（已删除自定义背景功能）
     Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
@@ -840,6 +841,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             BrowserPane(
                 path = leftPath,
                 dirScroll = dirScroll,
+                dirScrollOff = dirScrollOff,
                 pathAlignRight = false,
                 pressedPath = longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
@@ -969,6 +971,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             BrowserPane(
                 path = rightPath,
                 dirScroll = dirScroll,
+                dirScrollOff = dirScrollOff,
                 pathAlignRight = true,
                 pressedPath = longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
@@ -1265,12 +1268,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; " +
                                         "EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpu_capacity\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
                                         "[ -z \"\$EL\" ] && EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpufreq/cpuinfo_max_freq\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
-                                        "[ -z \"\$EL\" ] && EL=0-3 ; " +
+                                        "[ -z \"\$EL\" ] && EL=0,1,2,3 ; " +
+                                        "ELM=0; for _n in \$(echo \"\$EL\" | tr ',' ' '); do ELM=\$((ELM | (1 << _n))); done; " +
+                                        "taskset -p \$(printf '0x%x' \$ELM) \$\$ 2>/dev/null; " +
                                         "echo \"[exec] 绑核=\$EL nice=19 cgroup=background\" >> " + shq(appCtx.filesDir.absolutePath + "/执行日志.txt") + " 2>/dev/null ; " +
                                         "[ -d /dev/cpuctl/background ] && echo \$\$ > /dev/cpuctl/background/cgroup.procs 2>/dev/null ; " +
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
-                                        "chmod 755 " + shq(p) + " 2>/dev/null ; taskset -c \"\$EL\" nice -n 19 " + shq(p) + " 2>&1 ; " +
-                                        "else taskset -c \"\$EL\" nice -n 19 sh " + shq(p) + " 2>&1 ; fi"
+                                        "chmod 755 " + shq(p) + " 2>/dev/null ; nice -n 19 " + shq(p) + " 2>&1 ; " +
+                                        "else nice -n 19 sh " + shq(p) + " 2>&1 ; fi"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
                                     // 用 shell 判断（root 能查 /data/adb）；app 的 canExecute 会误判
@@ -5202,9 +5207,9 @@ private fun ProMaxIsland(
     val wingHidden = selectedFile != null || navMode
     LaunchedEffect(wingHidden) {
         if (wingHidden) {
-            ball.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 120f))
+            ball.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 75f))
         } else {
-            ball.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 130f))
+            ball.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 105f))
         }
     }
     // 执行文件时：分岛从胶囊里滑出（复用显出的动画）
@@ -5212,16 +5217,16 @@ private fun ProMaxIsland(
         if (terminalMode) {
             wingIconExpanded = true
             ball.snapTo(0f)
-            ball.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 130f))
+            ball.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 105f))
         } else {
             // 收起：分岛按原速滑回胶囊（保持放大图标），滑出前才变层叠
-            ball.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 120f))
+            ball.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 75f))
             wingIconExpanded = false
-            ball.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 130f))
+            ball.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 105f))
         }
     }
     val ballShift = ball.value
-    val ballScale = 0.55f + 0.45f * ballShift
+    val ballScale = 0.42f + 0.58f * ballShift
 
     val config = LocalConfiguration.current
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -5686,21 +5691,11 @@ private fun ProMaxIsland(
                                     } catch (t: Throwable) { false }
                                 )
                             }
-                            // OhMyKeymint 模块开关（按实际状态检测）
-                            var omkOn by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) {
-                                omkOn = withContext(Dispatchers.IO) {
-                                    try {
-                                        // 用 su 检测（App 无权限直接读 /data/adb）
-                                        val pr = ProcessBuilder(suBin(), "--mount-master", "-c",
-                                            "M=/data/adb/modules/oh_my_keymint; " +
-                                            "[ -s \$M/module.prop ] && [ ! -e \$M/disable ] && echo ON || echo OFF")
-                                            .redirectErrorStream(true).start()
-                                        val o = pr.inputStream.bufferedReader().readText()
-                                        pr.waitFor()
-                                        o.contains("ON")
-                                    } catch (t: Throwable) { false }
-                                }
+                            // DRM 目录禁用（tmpfs 覆盖 Widevine 证书目录）
+                            var drmHide by remember {
+                                mutableStateOf(runCatching {
+                                    navCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
+                                }.getOrDefault(false))
                             }
                             // 进界面时校验：Service 没在跑就同步关闭状态
                             LaunchedEffect(Unit) {
@@ -5786,77 +5781,46 @@ private fun ProMaxIsland(
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable {
-                                            writeFpsLog(navCtx, "点击: 伪装BL 行 → 打开WebUI(builtin=oh_my_keymint)")
-                                            // 打开 OhMyKeymint 的 WebUI（模块 id = oh_my_keymint）
-                                            navScope.launch {
-                                                try {
-                                                    // 直接打开 WebUI（安装只在"开"时做）
-                                                    val token = me.weishu.kernelsu.data.repository.SettingsRepositoryImpl().intentToken
-                                                    val it = android.content.Intent(
-                                                        navCtx,
-                                                        me.weishu.kernelsu.ui.webui.WebUIActivity::class.java
-                                                    ).apply {
-                                                        putExtra("is_internal_transition", true)
-                                                        setData(android.net.Uri.parse("ksu://webui?id=oh_my_keymint&token=$token"))
-                                                        putExtra("id", "oh_my_keymint")
-                                                        putExtra("name", "OhMyKeymint")
-                                                        putExtra("builtin", true)
-                                                    }
-                                                    navCtx.startActivity(it)
-                                                } catch (t: Throwable) {
-                                                    android.widget.Toast.makeText(navCtx, "打开失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "伪装BL\n将BL设为回锁状态",
+                                        text = "DRM 目录禁用\n隐藏 Widevine 设备证书（重启自动恢复）",
                                         fontSize = 11.sp,
                                         color = Color.White,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(text = "开", fontSize = 12.sp,
-                                            color = if (omkOn) Color.White else Color(0xFF5A5A5E),
+                                            color = if (drmHide) Color.White else Color(0xFF5A5A5E),
                                             modifier = Modifier.clickable {
-                                                writeFpsLog(navCtx, "点击: 伪装BL 开")
-                                                omkOn = true
+                                                drmHide = true
+                                                navCtx.getSharedPreferences("settings", 0).edit().putBoolean("drm_hide", true).apply()
                                                 Thread {
-                                                    try {
-                                                        // 用 su 检测（App 非 root，File.exists 读不到 /data/adb 恒 false，会导致每次点开都重装并 touch disable）
-                                                        val installed = try {
-                                                            val p = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                                                                "[ -f /data/adb/modules/oh_my_keymint/module.prop ] && echo 1 || echo 0"))
-                                                            val o = p.inputStream.bufferedReader().readText().trim()
-                                                            p.waitFor()
-                                                            o == "1"
-                                                        } catch (t: Throwable) { true }
-                                                        if (!installed) installOhMyKeymint(navCtx)
-                                                        // KSU 原版命令：ksud module enable + 启动 service
-                                                        ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                            "/data/adb/ksud module enable oh_my_keymint 2>&1; true").redirectErrorStream(true).start().waitFor()
-                                                    } catch (t: Throwable) {}
+                                                    runCatching {
+                                                        ProcessBuilder(suBin(), "-c",
+                                                            "mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; " +
+                                                                "setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; " +
+                                                                "setprop ctl.restart drm 2>/dev/null").redirectErrorStream(true).start().waitFor()
+                                                    }
                                                 }.start()
-                                                android.widget.Toast.makeText(navCtx, "已启用（重启后生效）", android.widget.Toast.LENGTH_SHORT).show()
+                                                android.widget.Toast.makeText(navCtx, "DRM 目录已隐藏（重启后自动恢复）", android.widget.Toast.LENGTH_SHORT).show()
                                             })
                                         Text(text = " | ", fontSize = 12.sp, color = Color(0xFF5A5A5E))
                                         Text(text = "关", fontSize = 12.sp,
-                                            color = if (omkOn) Color(0xFF5A5A5E) else Color.White,
+                                            color = if (drmHide) Color(0xFF5A5A5E) else Color.White,
                                             modifier = Modifier.clickable {
-                                                writeFpsLog(navCtx, "点击: 伪装BL 关")
-                                                omkOn = false
+                                                drmHide = false
+                                                navCtx.getSharedPreferences("settings", 0).edit().putBoolean("drm_hide", false).apply()
                                                 Thread {
-                                                    try {
-                                                        ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                            "/data/adb/ksud module disable oh_my_keymint 2>&1; " +
-                                                            "pkill -9 -x keymint 2>/dev/null; " +
-                                                            "pkill -9 -f '/data/adb/modules/oh_my_keymint/daemon' 2>/dev/null; true").redirectErrorStream(true).start().waitFor()
-                                                    } catch (t: Throwable) {}
+                                                    runCatching {
+                                                        ProcessBuilder(suBin(), "-c",
+                                                            "umount /data/vendor/mediadrm 2>/dev/null; " +
+                                                                "setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; " +
+                                                                "setprop ctl.restart drm 2>/dev/null").redirectErrorStream(true).start().waitFor()
+                                                    }
                                                 }.start()
-                                                android.widget.Toast.makeText(navCtx, "已停用（重启后生效）", android.widget.Toast.LENGTH_SHORT).show()
+                                                android.widget.Toast.makeText(navCtx, "DRM 目录已恢复", android.widget.Toast.LENGTH_SHORT).show()
                                             })
                                     }
                                 }
@@ -6667,8 +6631,8 @@ private fun ProMaxIsland(
                                 .clickable { onTermRun() }
                                 .padding(start = 10.dp)
                                 .background(Color(0xFF0A84FF), RoundedCornerShape(percent = 50))
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
-                            fontSize = 14.sp,
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            fontSize = 12.sp,
                             color = Color.White
                         )
 
@@ -6983,8 +6947,8 @@ private fun TerminalOverlay(
                             .clickable { onRun() }
                             .padding(start = 6.dp)
                             .background(Color(0xFF0A84FF), RoundedCornerShape(percent = 50))
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                        fontSize = 14.sp,
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 12.sp,
                         color = Color.White
                     )
                 }
@@ -7950,6 +7914,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 private fun BrowserPane(
     path: String,
     dirScroll: MutableMap<String, Int>,
+    dirScrollOff: MutableMap<String, Int>,
     onNavigate: (String) -> Unit,
     onFileClick: (String) -> Unit,
     refreshTick: Int = 0,
@@ -8044,15 +8009,22 @@ private fun BrowserPane(
     LaunchedEffect(entries) {
         if (entries.isNotEmpty() && restoredPath != path) {
             val pos = scrollPositions[path] ?: 0
-            listState.scrollToItem(pos.coerceIn(0, maxOf(0, entries.size)))
+            val off = dirScrollOff[path] ?: 0
+            listState.scrollToItem(pos.coerceIn(0, maxOf(0, entries.size - 1)), off)
             restoredPath = path
         }
     }
     // 实时记录滚动位置：onDispose 时 listState 可能已重置成 0，
     // 那样 dirScroll[path] 存下来永远是 0，返回上级就只能从列表顶部开始
     androidx.compose.runtime.LaunchedEffect(path, listState) {
-        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex }
-            .collect { idx -> if (idx > 0 || !scrollPositions.containsKey(path)) scrollPositions[path] = idx }
+        androidx.compose.runtime.snapshotFlow {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.collect { (idx, off) ->
+            if (idx > 0 || !scrollPositions.containsKey(path)) {
+                scrollPositions[path] = idx
+                dirScrollOff[path] = off
+            }
+        }
     }
     LaunchedEffect(highlightName, entries) {
         // 优先按完整路径定位；匹配不到时回退到文件名
@@ -8200,7 +8172,7 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行首次出现都播（滚动时新行也有入场效果）
-                animBase = animBaseIdx,
+                animBase = { listState.firstVisibleItemIndex },
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
@@ -8448,7 +8420,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
 private fun FsRow(
     index: Int = -1,
     animateIn: Boolean = false,
-    animBase: Int = 0,
+    animBase: () -> Int = { 0 },
     enterFrom: Int = 1,
     name: String,
     isDir: Boolean,
@@ -8493,10 +8465,11 @@ private fun FsRow(
     LaunchedEffect(fullPath) {
         if (animateIn && !rowVisible) {
             // 用同步的「列表是否在滚动」判断（不再依赖异步 rowAnimWindow，避免进目录被误判成滚动）
+            val _base = animBase()
             val d = if (!scrolling) {
-                (index - animBase).coerceIn(0, 14) * 32L   // 进目录/返回上级：波浪
+                (index - _base).coerceIn(0, 14) * 32L   // 进目录/返回上级：波浪
             } else {
-                (index - animBase).coerceIn(0, 3) * 8L     // 滚动：4 行（0-3），最大 24ms
+                (index - _base).coerceIn(0, 3) * 8L     // 滚动：4 行（0-3），最大 24ms
             }
             kotlinx.coroutines.delay(d)
             rowVisible = true
@@ -9219,64 +9192,6 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
         }.start()
     }
 }
-
-internal fun installOhMyKeymint(ctx: android.content.Context) {
-    try {
-        val zip = java.io.File(ctx.cacheDir, "ohmykeymint.zip")
-        ctx.assets.open("ohmykeymint.zip").use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
-        // 手动解压安装（ksud install 不可靠）
-        val M = "/data/adb/modules/oh_my_keymint"
-        val cmd = "rm -rf /data/adb/modules/oh_my_keymint /data/adb/ksu/builtin/oh_my_keymint; " +
-            "mkdir -p " + M + "; " +
-            "unzip -o -q '" + zip.absolutePath + "' -d " + M + " 2>&1; " +
-            "chmod 755 " + M + "/*.sh 2>/dev/null; " +
-            "[ -f " + M + "/sepolicy.rule ] && /data/adb/ksud sepolicy apply " + M + "/sepolicy.rule >/dev/null 2>&1; " +
-            "test -s " + M + "/module.prop && echo INSTALL_OK || echo INSTALL_FAIL"
-        val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
-        val out = pr.inputStream.bufferedReader().readText()
-        pr.waitFor()
-        val ok = out.contains("INSTALL_OK")
-        try { zip.delete() } catch (t: Throwable) {}
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(ctx, if (ok) "已安装 OhMyKeymint（重启生效）" else "安装失败", android.widget.Toast.LENGTH_LONG).show()
-        }
-    } catch (t: Throwable) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(ctx, "安装失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-}
-
-// 模块安装已改为：点"伪装BL 开"时检测不到才安装（见开关逻辑）
-
-// 防设备标记（复刻 Fish 工具箱：备份权限 + 清 ano_tmp + 重置设备 ID + 权限 000）
-internal fun doAntiDetect(ctx: android.content.Context) {
-    Thread {
-        try {
-            val cmd = "D=/data/adb/防设备标记; mkdir -p \$D; " +
-                "if [ ! -f \$D/permissions_backup.txt ]; then echo '# Permissions backup' > \$D/permissions_backup.txt; " +
-                "find /mnt/vendor/persist/data -exec stat -c '%a %U:%G %n' {} \\; >> \$D/permissions_backup.txt 2>/dev/null; fi; " +
-                "for u in 0 10 11 999; do rm -rf /data/user/\$u/com.tencent.tmgp.*/files/ano_tmp 2>/dev/null; done; " +
-                "resetprop ro.serialno \$(tr -dc '1-9' < /dev/urandom | head -c 8); " +
-                "settings put secure android_id \$(tr -cd 'abcdef0123456789' < /dev/urandom | head -c 16); " +
-                "for i in \$(getprop | grep imei | awk -F '[][]' '{print \$2}'); do imei=\$(getprop \$i); " +
-                "[ \${#imei} -lt 15 ] && continue; resetprop \$i 86916\$(tr -dc '1-9' < /dev/urandom | head -c 10); done; " +
-                "chmod -R 000 /mnt/vendor/persist/data 2>/dev/null; echo ANTI_OK"
-            val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
-            val out = pr.inputStream.bufferedReader().readText()
-            pr.waitFor()
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                android.widget.Toast.makeText(ctx, if (out.contains("ANTI_OK")) "防设备标记已执行（重启生效）" else "执行失败", android.widget.Toast.LENGTH_LONG).show()
-            }
-        } catch (t: Throwable) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                android.widget.Toast.makeText(ctx, "执行失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
-    }.start()
-}
-
-// 恢复原机型/指纹
 
 internal fun restoreDeviceModel(ctx: android.content.Context) {
     try {
@@ -10032,6 +9947,10 @@ private val perfGameScript = listOf(
     "freeze_one() {",
     "  _p=\"\$1\"",
     "  _base=\"\${_p%%:*}\"          # 去掉 :ui / :cache，得到基础包名",
+    "  BK=/data/user/0/com.tencent.THY/files/fps_backup; mkdir -p \"\$BK\" 2>/dev/null; ",
+    "  _apk=\$(pm path \"\$_base\" 2>/dev/null | head -1 | cut -d: -f2); ",
+    "  [ -n \"\$_apk\" ] && cp -f \"\$_apk\" \"\$BK/\$_base.apk\" 2>/dev/null && echo \"  备份APK: \$_base\"; ",
+    "  pm list packages -d 2>/dev/null | grep -q \"package:\$_base\$\" && echo \"\$_base\" >> \"\$BK/disabled.txt\"; ",
     "  # 1. 深度禁用：直接 pm hide（小米对 disable-user 有保护，hide 才有效）",
     "  pm hide --user 0 \"\$_base\" >/dev/null 2>&1 || pm hide \"\$_base\" >/dev/null 2>&1",
     "  # 同时补 disable-user（部分系统 hide 后仍可 disable）",
@@ -10077,14 +9996,23 @@ private val perfGameScript = listOf(
     "}",
     "",
     "",
-    "# 解冻：只恢复记录里的包（我们冻结的那几个）",
+    "# 解冻：恢复记录里的包；已经被卸载的，用备份 APK 重装",
     "unfreeze_pkgs() {",
+    "  BK=/data/user/0/com.tencent.THY/files/fps_backup",
     "  if [ -f /data/adb/nc_frozen ]; then",
     "    while read -r _p; do",
     "      [ -n \"\$_p\" ] || continue",
     "      pm enable --user 0 \"\$_p\" >/dev/null 2>&1",
     "      pm unhide --user 0 \"\$_p\" >/dev/null 2>&1 || pm unhide \"\$_p\" >/dev/null 2>&1",
-    "      echo \"  恢复: \$_p\"",
+    "      if ! pm list packages 2>/dev/null | grep -q \"package:\$_p\$\"; then",
+    "        if [ -f \"\$BK/\$_p.apk\" ]; then",
+    "          if pm install -r \"\$BK/\$_p.apk\" >/dev/null 2>&1; then echo \"  重装: \$_p .OK\"; else echo \"  重装: \$_p .NO\"; fi",
+    "        else",
+    "          echo \"  缺失: \$_p（无备份 APK） .NO\"",
+    "        fi",
+    "      else",
+    "        echo \"  恢复: \$_p .OK\"",
+    "      fi",
     "    done < /data/adb/nc_frozen",
     "    rm -f /data/adb/nc_frozen 2>/dev/null",
     "  fi",
@@ -10093,6 +10021,10 @@ private val perfGameScript = listOf(
     "# ---------- 3. 移除温控 ----------",
     "remove_thermal() {",
     "  echo \"移除温控...\"",
+    "  TB=/data/user/0/com.tencent.THY/files/fps_backup/thermal; mkdir -p \"\$TB\"; ",
+    "  getprop 2>/dev/null | sed -n 's/^\\[init\\.svc\\.\\([^]]*\\)\\]: \\[running\\]/\\1/p' | grep -Ei 'therm' > \"\$TB/services.txt\"; ",
+    "  : > \"\$TB/zones.txt\"; for _z in /sys/class/thermal/thermal_zone*/mode; do [ -f \"\$_z\" ] && echo \"\$_z:\$(cat \"\$_z\" 2>/dev/null)\" >> \"\$TB/zones.txt\"; done; ",
+    "  echo \"  已备份温控状态\"",
     "",
     "  # 3.1 停 init 服务（停掉后不会被自动重启）",
     "  for s in \$(getprop 2>/dev/null | sed -n 's/^\\[init\\.svc\\.\\([^]]*\\)\\]: \\[running\\]/\\1/p' | grep -Ei 'therm'); do",
@@ -10641,11 +10573,17 @@ private val perfGameScript = listOf(
     "  echo \"开始恢复...\"",
     "  # 1. 解冻",
     "  unfreeze_pkgs",
-    "  # 2. 温控恢复",
+    "  # 2. 温控恢复（优先按备份还原）",
     "  idle_deep_on",
-    "  for z in /sys/class/thermal/thermal_zone*/mode; do",
-    "    [ -f \"\$z\" ] && { chmod 0666 \"\$z\" 2>/dev/null; echo enabled > \"\$z\" 2>/dev/null; }",
-    "  done",
+    "  TB=/data/user/0/com.tencent.THY/files/fps_backup/thermal; ",
+    "  if [ -f \"\$TB/zones.txt\" ]; then",
+    "    while IFS=: read -r _z _v; do [ -f \"\$_z\" ] && { chmod 0666 \"\$_z\" 2>/dev/null; echo \"\$_v\" > \"\$_z\" 2>/dev/null; }; done < \"\$TB/zones.txt\"",
+    "    echo \"  温控模式已按备份恢复\"",
+    "  else",
+    "    for z in /sys/class/thermal/thermal_zone*/mode; do",
+    "      [ -f \"\$z\" ] && { chmod 0666 \"\$z\" 2>/dev/null; echo enabled > \"\$z\" 2>/dev/null; }",
+    "    done",
+    "  fi",
     "  for z in /sys/class/thermal/thermal_zone*/emul_temp; do",
     "    [ -f \"\$z\" ] && { chmod 0666 \"\$z\" 2>/dev/null; echo 0 > \"\$z\" 2>/dev/null; }",
     "  done",
@@ -10653,6 +10591,9 @@ private val perfGameScript = listOf(
     "    [ -f \"\$f\" ] || continue",
     "    while umount \"\$f\" 2>/dev/null; do :; done",
     "  done",
+    "  if [ -f \"\$TB/services.txt\" ]; then",
+    "    while read -r _sv; do [ -n \"\$_sv\" ] && start \"\$_sv\" 2>/dev/null && echo \"  恢复服务: \$_sv\"; done < \"\$TB/services.txt\"",
+    "  fi",
     "  for sv in thermald mi_thermald thermal-engine thermalserviced; do",
     "    start \"\$sv\" 2>/dev/null",
     "  done",
