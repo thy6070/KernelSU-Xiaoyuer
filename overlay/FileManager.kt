@@ -3709,112 +3709,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 if (sel != null) {
                                     when (pickTitle) {
                                         "选择机型" -> {
-                                            // 先清掉上次的确认状态，保证这次一定会重新弹
-                                            pickConfirm = null
-                                            termDrawerConfirm = null
-                                            pickCancelClosesDrawer = false
-                                            val setAct = uiPickerAction
-                                            val selKeep = sel
-                                            termDrawerTitle = stripBrand(selKeep)
-                                            termDrawer = "目标机型：" + stripBrand(selKeep) + "\n"
-                                            val askConfirmModel: () -> Unit = {
-                                                pickConfirmOk = "确定"
-                                                pickConfirmAccentWord = null
-                                                pickConfirm = "设为 " + stripBrand(selKeep) + " ？" to {
-                                            uiScope.launch {
-                                                kotlinx.coroutines.delay(1000)   // 先让抽屉展开
-                                                // 先读当前机型（修改前）：逐项详细
-                                                val curProps = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        Shell.cmd(
-                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.build.flavor; do " +
-                                                                "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
-                                                        ).exec().out
-                                                    }.getOrDefault(emptyList())
-                                                }
-                                                if (curProps.isEmpty()) {
-                                                    termDrawer = (termDrawer ?: "") + "读取当前机型失败 .NO\n"
-                                                } else {
-                                                    curProps.filter { it.isNotBlank() }.forEach { pr ->
-                                                        val kv = pr.split("=", limit = 2)
-                                                        termDrawer = (termDrawer ?: "") + "当前 " + kv[0] + "：" + (kv.getOrNull(1) ?: "") + " .OK\n"
-                                                    }
-                                                }
-                                                // 计算实际会被改写的 3 条属性（与 setModel 内部逻辑一致）
-                                                val realModel = run {
-                                                    val m = stripBrand(sel)
-                                                    when (m) {
-                                                        "Xiaomi 15" -> "24129PN74C"
-                                                        "Xiaomi 15 Pro" -> "2401DPN78C"
-                                                        "Xiaomi 15 Ultra" -> "25019PNF3C"
-                                                        "Xiaomi 16" -> "25113PN0EC"
-                                                        "Redmi K80" -> "24122RK2CC"
-                                                        "Redmi K70 Pro" -> "23117RK66C"
-                                                        "Xiaomi 14 Ultra" -> "24030PN60C"
-                                                        else -> m
-                                                    }
-                                                }
-                                                val brand0 = stripBrand(sel).substringBefore(" ").ifBlank { "Xiaomi" }
-                                                val spoofBrand = when (brand0) {
-                                                    "Redmi" -> "REDMI"; "Xiaomi" -> "Xiaomi"; "HUAWEI" -> "HUAWEI"
-                                                    "OPPO" -> "OPPO"; "vivo" -> "vivo"; "iQOO" -> "iQOO"
-                                                    "真我" -> "realme"; "一加" -> "OnePlus"; "红魔" -> "REDMAGIC"
-                                                    "荣耀" -> "HONOR"; "三星" -> "samsung"; "ROG" -> "ASUS"
-                                                    else -> brand0
-                                                }
-                                                val spoofMfr = when (brand0) {
-                                                    "Redmi", "Xiaomi" -> "Xiaomi"; "iQOO" -> "vivo"; "真我" -> "realme"
-                                                    "红魔" -> "nubia"; "一加" -> "OnePlus"; "三星" -> "samsung"
-                                                    "ROG" -> "ASUS"; else -> spoofBrand
-                                                }
-                                                val cur = curProps.filter { it.isNotBlank() }.associate { pr ->
-                                                    val kv = pr.split("=", limit = 2)
-                                                    kv[0].trim() to (kv.getOrNull(1) ?: "").trim()
-                                                }
-                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.model：" + (cur["ro.product.model"] ?: "?") + " → " + realModel + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.brand：" + (cur["ro.product.brand"] ?: "?") + " → " + spoofBrand + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.manufacturer：" + (cur["ro.product.manufacturer"] ?: "?") + " → " + spoofMfr + " .OK\n"
-                                                withContext(Dispatchers.IO) {
-                                                    try { setAct?.invoke(sel) } catch (t: Throwable) {}
-                                                }
-                                                termDrawer = (termDrawer ?: "") + "写入 /data/adb/post-fs-data.d/xy_spoof.sh .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "设置机型 " + stripBrand(sel) + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
-                                                val askReboot: () -> Unit = {
-                                                    runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
-                                                    pickConfirmOk = "重启"
-                                                    pickConfirmAccentWord = "重启"
-                                                    pickConfirmAccentColor = 0xFF007AFF
-                                                    pickConfirm = "重启完全生效" to {
-                                                        uiScope.launch {
-                                                            withContext(Dispatchers.IO) {
-                                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                termDrawerConfirm = {
-                                                    termDrawerConfirm = null
-                                                    askReboot()
-                                                }
-                                                // 改机型完成 → 自动收起抽屉并弹「重启完全生效」
-                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                    runCatching { askReboot() }
-                                                }, 800)
-                                            }
-                                                }
-                                            }
-                                            // 进入等待界面后自动弹「设为 X？」
-                                            termDrawerConfirm = {
-                                                termDrawerConfirm = null
-                                                askConfirmModel()
-                                            }
-                                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    pickCancelClosesDrawer = true
-                    runCatching { askConfirmModel() }
-                }, 700)
+                                            uiPickerAction?.invoke(sel)
                                         }
-                                        // 提取：直接打开应用操作菜单（抽屉保留）
                                         "选择要提取的应用" -> {
                                             uiPickerAction?.invoke(sel)
                                         }
@@ -5342,15 +5238,12 @@ private fun ProMaxIsland(
     // iOS 风格收放：晃动时轻微放大再回弹（3 个振荡，幅度递减，带一点上浮）
     val bounce = remember { Animatable(0f) }
     LaunchedEffect(expanded, selectedFile, swayTick) {
-        bounce.snapTo(0f)
-        // 用弹簧（spring）驱动进度，收尾自然带一点回弹 —— 这是 iOS 手感的关键
+        // 只在动画已结束（或基本结束）时重置；中断时从当前进度平滑接上，避免跳变
+        if (bounce.value > 0.96f || bounce.value < 0.02f) bounce.snapTo(0f)
+        // 弹簧驱动：自然回弹、不断拍，iOS 手感的关键
         bounce.animateTo(
             1f,
-            // 用 tween 控制总时长（弹簧的 stiffness 再低也不好控，容易显得"跳"）
-            tween(
-                durationMillis = 1400,
-                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.2f, 0.36f, 1f)
-            )
+            spring(dampingRatio = 0.78f, stiffness = 52f)
         )
     }
     val bt = bounce.value
@@ -5360,8 +5253,8 @@ private fun ProMaxIsland(
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
     val bump = 1f + 0.09f * bumpEnv
     // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
-    val sway = 11f * sin(bt * 7.2f) * (1f - bt) +
-        3.5f * sin(bt * 14.4f) * (1f - bt) * (1f - bt)
+    val sway = 11f * sin(bt * 5.6f) * (1f - bt) +
+        3.5f * sin(bt * 11.2f) * (1f - bt) * (1f - bt)
     // 轻微上浮，增加"弹起"感
     val lift = -6f * sin(bt * PI.toFloat())
 
@@ -5941,6 +5834,21 @@ private fun ProMaxIsland(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(text = "打开", fontSize = 12.sp, color = Color(0xFF0A84FF))
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
+                                        .clickable { dfOpenPickerGlobal(navCtx) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "改机型\n伪装机型给部分游戏/应用识别",
+                                        fontSize = 11.sp,
+                                        color = Color.White,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(text = "设置", fontSize = 12.sp, color = Color(0xFF0A84FF))
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
@@ -9352,6 +9260,83 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
+// 11-30 的全局改机型：设置面板入口，选机型后 resetprop（无应用概念）
+internal fun dfOpenPickerGlobal(ctx: android.content.Context) {
+    val objs = try {
+        val arr = org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
+        (0 until arr.length()).map { arr.getJSONObject(it) }
+    } catch (t: Throwable) { emptyList() }
+    if (objs.isEmpty()) return
+    val names = objs.map { it.optString("name", it.optString("id")) }
+    uiPickerTitle = "选择机型"
+    uiPickerIcons = null
+    uiPicker = names
+    uiPickerAction = { sel ->
+        val o = objs.getOrNull(names.indexOf(sel))
+        if (o != null) {
+            uiPicker = null
+            uiPickerIcons = null
+            termDrawerTitle = "改机型"
+            termDrawer = "目标机型：" + sel + "\n"
+            Thread { dfApplyGlobal(ctx, o) { line ->
+                (ctx as? android.app.Activity)?.runOnUiThread(java.lang.Runnable {
+                    termDrawer = (termDrawer ?: "") + line + "\n"
+                })
+            } }.start()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                pickConfirmOk = "重启"
+                pickConfirmAccentWord = "重启"
+                pickConfirmAccentColor = 0xFF007AFF
+                pickConfirm = "重启完全生效" to {
+                    try {
+                        ProcessBuilder(suBin(), "-c", "reboot").start()
+                    } catch (t: Throwable) {}
+                }
+            }, 1500)
+        }
+    }
+}
+
+internal fun dfApplyGlobal(ctx: android.content.Context, o: org.json.JSONObject, onLog: (String) -> Unit) {
+    try {
+        val pairs = listOf(
+            "ro.product.model" to o.optString("model"),
+            "ro.product.brand" to o.optString("brand"),
+            "ro.product.device" to o.optString("device"),
+            "ro.product.manufacturer" to o.optString("manufacturer"),
+            "ro.product.name" to o.optString("product"),
+            "ro.build.fingerprint" to o.optString("fingerprint"),
+            "ro.build.id" to o.optString("build_id"),
+            "ro.build.display.id" to o.optString("display_id"),
+            "ro.build.version.incremental" to o.optString("incremental"),
+            "ro.build.version.security_patch" to o.optString("security_patch"),
+            "ro.build.version.release" to o.optString("android_version")
+        )
+        for ((k, v) in pairs) {
+            if (v.isEmpty()) continue
+            val cmd = "OLD=\$(getprop " + k + "); " +
+                "resetprop " + k + " " + shq(v) + " 2>/dev/null; " +
+                "NEW=\$(getprop " + k + "); " +
+                "echo \"" + k + "：\$OLD → \$NEW\""
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+            val out = pr.inputStream.bufferedReader().readText().trim()
+            pr.waitFor()
+            onLog(out)
+        }
+        val sdk = o.optInt("sdk_int", -1)
+        if (sdk > 0) {
+            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                "resetprop ro.build.version.sdk " + sdk + " 2>/dev/null; echo \"ro.build.version.sdk：\$(getprop ro.build.version.sdk)\" 2>/dev/null"))
+            val o2 = pr2.inputStream.bufferedReader().readText().trim()
+            pr2.waitFor()
+            onLog(o2)
+        }
+        onLog("已完成 .OK")
+    } catch (t: Throwable) {
+        onLog("失败: " + (t.message ?: "") + " .NO")
+    }
+}
+
 internal fun repoOpenPicker(ctx: android.content.Context) {
     val arr = try {
         org.json.JSONArray(ctx.assets.open("repo.json").bufferedReader().readText())
@@ -9422,11 +9407,54 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
         names.add(o.optString("name", o.optString("id")))
         objs.add(o)
     }
+    val prevTitle = uiPickerTitle
+    val prevList = uiPicker
+    val prevIcons = uiPickerIcons
+    val prevAction = uiPickerAction
     dfPickPkg = pkg
     dfPickLabel = label
-    dfPickNames = names
-    dfPickObjs = objs
-    dfPickOpen = true
+    uiPickerTitle = "改机型 · " + label
+    uiPickerIcons = null
+    uiPicker = names
+    uiPickerAction = { sel ->
+        val idx = names.indexOf(sel)
+        if (idx >= 0) {
+            val o = objs[idx]
+            uiPickerAction = prevAction
+            // 列表先关（ModalBottomSheet 不能和终端抽屉共存），确认后恢复
+            uiPicker = null
+            uiPickerTitle = prevTitle
+            uiPickerIcons = prevIcons
+            // 11-30 的流程：先开抽屉显示信息，700ms 后弹「设为 X？」确认
+            termDrawerTitle = label
+            termDrawerIcon = runCatching {
+                val d: android.graphics.drawable.Drawable = ctx.packageManager.getApplicationIcon(pkg)
+                val w = d.intrinsicWidth.coerceAtLeast(1)
+                val h = d.intrinsicHeight.coerceAtLeast(1)
+                val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(bmp)
+                d.setBounds(0, 0, w, h)
+                d.draw(c)
+                bmp.asImageBitmap()
+            }.getOrNull()
+            termDrawer = "应用：" + label + "  " + pkg + "\n目标机型：" + sel + "\n"
+            pickCancelClosesDrawer = true
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                pickConfirmOk = "确定"
+                pickConfirmAccentWord = null
+                pickConfirm = ("设为 " + sel + " ？") to {
+                    Thread { dfApplyModel(ctx, pkg, label, o, onLog) }.start()
+                    // 执行完把超级用户列表恢复回来
+                    if (prevList != null) {
+                        uiPicker = prevList
+                        uiPickerTitle = prevTitle
+                        uiPickerIcons = prevIcons
+                        uiPickerAction = prevAction
+                    }
+                }
+            }, 700)
+        }
+    }
 }
 
 internal fun restoreDeviceModel(ctx: android.content.Context) {
