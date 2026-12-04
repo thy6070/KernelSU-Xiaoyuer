@@ -9,7 +9,12 @@
   "product": "madrid",
   "fingerprint": "Xiaomi/madrid/madrid:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "Xiaomi 18 Pro Max"
+  "marketname": "Xiaomi 18 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "xiaomi_18_pro",
@@ -21,7 +26,12 @@
   "product": "hongkong",
   "fingerprint": "Xiaomi/hongkong/hongkong:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "Xiaomi 18 Pro"
+  "marketname": "Xiaomi 18 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "xiaomi_pad_9_pro",
@@ -33,7 +43,12 @@
   "product": "shuntian",
   "fingerprint": "Xiaomi/shuntian/shuntian:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "Xiaomi Pad 9 Pro"
+  "marketname": "Xiaomi Pad 9 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "xiaomi_pad_9",
@@ -45,7 +60,12 @@
   "product": "yupei",
   "fingerprint": "Xiaomi/yupei/yupei:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "Xiaomi Pad 9"
+  "marketname": "Xiaomi Pad 9",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "redmi_k100_pro_max",
@@ -57,7 +77,12 @@
   "product": "songyuan",
   "fingerprint": "Redmi/songyuan/songyuan:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "REDMI K100 Pro Max"
+  "marketname": "REDMI K100 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "redmi_k100_pro",
@@ -69,7 +94,12 @@
   "product": "athens",
   "fingerprint": "Redmi/athens/athens:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "REDMI K100 Pro"
+  "marketname": "REDMI K100 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "redmi_k_pad_2",
@@ -81,7 +111,12 @@
   "product": "yili",
   "fingerprint": "Redmi/yili/yili:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "REDMI K Pad 2"
+  "marketname": "REDMI K Pad 2",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "redmi_pad_2_pro",
@@ -93,7 +128,12 @@
   "product": "flute",
   "fingerprint": "Redmi/flute/flute:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "REDMI Pad 2 Pro"
+  "marketname": "REDMI Pad 2 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "iqoo_16",
@@ -105,7 +145,12 @@
   "product": "PD2606",
   "fingerprint": "iQOO/PD2606/PD2606:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "iQOO 16"
+  "marketname": "iQOO 16",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "iqoo_15_ultra",
@@ -117,7 +162,12 @@
   "product": "V2546A",
   "fingerprint": "vivo/V2546A/V2546A:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "VIVO iQOO 15 Ultra"
+  "marketname": "VIVO iQOO 15 Ultra",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "iqoo_pad_6_pro",
@@ -129,7 +179,12 @@
   "product": "DPD2540",
   "fingerprint": "iQOO/DPD2540/DPD2540:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "iQOO Pad 6 Pro"
+  "marketname": "iQOO Pad 6 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "iqoo_pad_ultra",
@@ -141,7 +196,12 @@
   "product": "DPD2605",
   "fingerprint": "iQOO/DPD2605/DPD2605:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "iQOO Pad Ultra"
+  "marketname": "iQOO Pad Ultra",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oneplus_16",
@@ -153,7 +213,12 @@
   "product": "pokemon",
   "fingerprint": "OnePlus/pokemon/pokemon:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OnePlus 16"
+  "marketname": "OnePlus 16",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "OnePlus_15",
@@ -165,7 +230,12 @@
   "product": "PLK110",
   "fingerprint": "OnePlus/PLK110/OP60FFL1:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": ""
+  "marketname": "",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oneplus_pad_3_pro",
@@ -177,7 +247,12 @@
   "product": "iceland-o",
   "fingerprint": "OnePlus/iceland-o/iceland-o:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OnePlus Pad 3 Pro"
+  "marketname": "OnePlus Pad 3 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oneplus_pad_2_2025",
@@ -189,7 +264,12 @@
   "product": "himalayan-o",
   "fingerprint": "OnePlus/himalayan-o/himalayan-o:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OnePlus Pad 2 2025"
+  "marketname": "OnePlus Pad 2 2025",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oppo_find_x10_pro_max",
@@ -201,7 +281,12 @@
   "product": "mars",
   "fingerprint": "OPPO/mars/mars:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OPPO Find X10 Pro Max"
+  "marketname": "OPPO Find X10 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oppo_find_x9_ultra",
@@ -213,7 +298,12 @@
   "product": "lighthouse",
   "fingerprint": "OPPO/lighthouse/lighthouse:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OPPO Find X9 Ultra"
+  "marketname": "OPPO Find X9 Ultra",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oppo_pad_6",
@@ -225,7 +315,12 @@
   "product": "jinggangshan",
   "fingerprint": "OPPO/jinggangshan/jinggangshan:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OPPO Pad 6"
+  "marketname": "OPPO Pad 6",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "oppo_pad_5_pro",
@@ -237,7 +332,12 @@
   "product": "iceland",
   "fingerprint": "OPPO/iceland/iceland:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "OPPO Pad 5 Pro"
+  "marketname": "OPPO Pad 5 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "vivo_x500_pro_max",
@@ -249,7 +349,12 @@
   "product": "PD2602",
   "fingerprint": "vivo/PD2602/PD2602:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "vivo X500 Pro Max"
+  "marketname": "vivo X500 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "vivo_x300_ultra",
@@ -261,7 +366,12 @@
   "product": "PD2547",
   "fingerprint": "vivo/PD2547/PD2547:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "vivo X300 Ultra"
+  "marketname": "vivo X300 Ultra",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "vivo_pad_6_pro",
@@ -273,7 +383,12 @@
   "product": "DPD2540",
   "fingerprint": "vivo/DPD2540/DPD2540:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "vivo Pad 6 Pro"
+  "marketname": "vivo Pad 6 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "vivo_pad_5_pro",
@@ -285,7 +400,12 @@
   "product": "DPD2429",
   "fingerprint": "vivo/DPD2429/DPD2429:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "vivo Pad 5 Pro"
+  "marketname": "vivo Pad 5 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "honor_magic_9_pro_max",
@@ -297,7 +417,12 @@
   "product": "Twinkle",
   "fingerprint": "HONOR/Twinkle/Twinkle:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HONOR Magic 9 Pro Max"
+  "marketname": "HONOR Magic 9 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "honor_magic_8_pro",
@@ -309,7 +434,12 @@
   "product": "Beryl",
   "fingerprint": "HONOR/Beryl/Beryl:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HONOR Magic 8 Pro"
+  "marketname": "HONOR Magic 8 Pro",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "honor_magicpad_3_pro_13.3",
@@ -321,7 +451,12 @@
   "product": "YongleP",
   "fingerprint": "HONOR/YongleP/YongleP:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HONOR MagicPad 3 Pro 13.3"
+  "marketname": "HONOR MagicPad 3 Pro 13.3",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "honor_pad_10",
@@ -333,7 +468,12 @@
   "product": "Hendry3",
   "fingerprint": "HONOR/Hendry3/Hendry3:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HONOR Pad 10"
+  "marketname": "HONOR Pad 10",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "huawei_mate_90_pro_max",
@@ -345,7 +485,12 @@
   "product": "CosmosM",
   "fingerprint": "HUAWEI/CosmosM/CosmosM:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HUAWEI Mate 90 Pro Max"
+  "marketname": "HUAWEI Mate 90 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "huawei_pura_90_pro_max",
@@ -357,7 +502,12 @@
   "product": "Sicilia",
   "fingerprint": "HUAWEI/Sicilia/Sicilia:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HUAWEI Pura 90 Pro Max"
+  "marketname": "HUAWEI Pura 90 Pro Max",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "huawei_matepad_pro_13.2英寸_2025",
@@ -369,7 +519,12 @@
   "product": "Weber",
   "fingerprint": "HUAWEI/Weber/Weber:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HUAWEI MatePad Pro 13.2 英寸 2025"
+  "marketname": "HUAWEI MatePad Pro 13.2 英寸 2025",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  },
  {
   "id": "huawei_matepad_11.5s_2025",
@@ -381,6 +536,11 @@
   "product": "Salinger",
   "fingerprint": "HUAWEI/Salinger/Salinger:16/BP2A.250605.031/20251017.000000:user/release-keys",
   "build_id": "BP2A.250605.031",
-  "marketname": "HUAWEI MatePad 11.5 S 2025"
+  "marketname": "HUAWEI MatePad 11.5 S 2025",
+  "display_id": "BP2A.250605.031",
+  "incremental": "20251017.000000",
+  "android_version": "16",
+  "sdk_int": 36,
+  "security_patch": "2025-10-05"
  }
 ]
