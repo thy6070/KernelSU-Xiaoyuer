@@ -9287,18 +9287,27 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
         try {
             val sp = ctx.getSharedPreferences("settings", 0)
             // 首次保存原值
-            if (!sp.contains("orig_model")) {
-                val pr0 = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                    "getprop ro.product.model; getprop ro.product.brand; getprop ro.build.fingerprint"))
-                val lines = pr0.inputStream.bufferedReader().readText().lines()
+            // 首次备份全部原属性（只备份一次，之后恢复都用这份）
+            if (!sp.contains("orig_props")) {
+                val ks = listOf(
+                    "ro.product.model", "ro.product.brand", "ro.product.device",
+                    "ro.product.manufacturer", "ro.product.name", "ro.build.fingerprint",
+                    "ro.build.id", "ro.build.display.id", "ro.build.version.incremental",
+                    "ro.build.version.security_patch", "ro.build.version.release",
+                    "ro.product.board", "ro.soc.model", "ro.soc.manufacturer", "ro.hardware"
+                )
+                val dump = ks.joinToString("; ") { "printf '%s=%s\\n' " + it + " \"\$(getprop " + it + ")\"" }
+                val pr0 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", dump))
+                val out = pr0.inputStream.bufferedReader().readText()
                 pr0.waitFor()
-                if (lines.size >= 3) {
-                    sp.edit()
-                        .putString("orig_model", lines[0].trim())
-                        .putString("orig_brand", lines[1].trim())
-                        .putString("orig_fingerprint", lines[2].trim())
-                        .apply()
-                }
+                sp.edit().putString("orig_props", out).apply()
+                val mp = out.lines().filter { it.contains("=") }
+                    .associate { it.substringBefore("=") to it.substringAfter("=") }
+                sp.edit()
+                    .putString("orig_model", mp["ro.product.model"] ?: "")
+                    .putString("orig_brand", mp["ro.product.brand"] ?: "")
+                    .putString("orig_fingerprint", mp["ro.build.fingerprint"] ?: "")
+                    .apply()
             }
             // 品牌优先取显示名里【】中的厂商（"【OPPO】Find X10 Pro Max" → OPPO），
             // 没有再退回型号首词（"Redmi K Pad 2" → Redmi）
@@ -9541,14 +9550,23 @@ internal fun restoreDeviceModel(ctx: android.content.Context) {
         val sp = ctx.getSharedPreferences("settings", 0)
         val om = sp.getString("orig_model", "") ?: ""
         val ob = sp.getString("orig_brand", "") ?: ""
-        val of = sp.getString("orig_fingerprint", "") ?: ""
+        // 用首次备份的全部属性恢复（只备份过一次，以后都按这份）
+        val all = sp.getString("orig_props", "") ?: ""
+        val pairs = all.lines().filter { it.contains("=") && it.substringAfter("=").isNotBlank() }
+        val restoreCmd = if (pairs.isNotEmpty()) {
+            pairs.joinToString("; ") {
+                val k = it.substringBefore("=")
+                val v = it.substringAfter("=")
+                "resetprop " + k + " " + shq(v) + " 2>/dev/null"
+            }
+        } else {
+            (if (om.isNotEmpty()) "resetprop ro.product.model " + shq(om) + "; " else "") +
+                (if (ob.isNotEmpty()) "resetprop ro.product.brand " + shq(ob) + "; resetprop ro.product.manufacturer " + shq(ob) + "; " else "")
+        }
         // 删模块 + 清掉旧版本遗留的持久脚本（老实现写在 post-fs-data.d，必须一起删）
         val cmd = "rm -rf /data/adb/modules/xy_spoof; " +
                 "rm -f /data/adb/post-fs-data.d/xy_spoof.sh /data/adb/service.d/xy_spoof.sh; " +
-                (if (om.isNotEmpty()) "resetprop ro.product.model " + shq(om) + "; " else "") +
-                (if (ob.isNotEmpty()) "resetprop ro.product.brand " + shq(ob) + "; resetprop ro.product.manufacturer " + shq(ob) + "; " else "") +
-                (if (of.isNotEmpty()) "resetprop ro.build.fingerprint " + shq(of) + "; " else "") +
-                "true"
+                restoreCmd + "; true"
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
         pr.waitFor()
         writeOpLog(ctx, "恢复机型 → " + om + " | " + ob)
