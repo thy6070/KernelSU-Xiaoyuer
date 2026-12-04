@@ -9260,29 +9260,28 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
-// 按机型名推断芯片（平板/手机 + 品牌）
-internal fun socMfrOf(name: String, fallback: String): String {
-    val n = name
-    return when {
-        n.contains("华为") || n.startsWith("Mate") -> "HiSilicon"
-        n.contains("vivo") || n.contains("X500") -> "MediaTek"
-        (n.contains("Pad") || n.contains("平板")) && (n.contains("Redmi") || n.contains("红米")) -> "MediaTek"
-        (n.contains("Pad") || n.contains("平板")) && (n.contains("Xiaomi") || n.contains("小米")) -> "MediaTek"
-        n.contains("Pad") || n.contains("平板") -> "Qualcomm"
-        else -> "Qualcomm"
-    }
+// 每个机型的真实芯片（按型号代码精确映射）
+internal fun socFor(model: String): Pair<String, String> = when (model) {
+    // 骁龙 8 Elite Gen 5
+    "M154FF", "M610BB", "M098FE", "M511CD", "V2606A", "V2546A",
+    "PYB110", "PLK110", "PMX110", "PMA120", "WKL-AN80", "BKQ-AN90" -> "SM8850" to "Qualcomm"
+    // 骁龙 8 Gen 4
+    "2612CRPFFC", "iPA2673", "iPA2691", "OPD2513", "OPD2601", "OPD2511", "YLP-W00" -> "SM8750" to "Qualcomm"
+    // 骁龙 8 Gen 3
+    "M656BA", "OPD2508" -> "SM8650" to "Qualcomm"
+    // 天玑 9500
+    "26048RP6AC", "25099RP13C", "V2602DA", "V2547DA", "PA2671" -> "MT6993" to "MediaTek"
+    // 天玑 9400
+    "PA2573" -> "MT6991" to "MediaTek"
+    // 骁龙 7 系
+    "HEY3-W10" -> "SM7675" to "Qualcomm"
+    // 麒麟 9030 / 9020
+    "CMM-AL10", "SCA-AL00" -> "Kirin 9030" to "HiSilicon"
+    "WEB-AL00", "SLG-W50" -> "Kirin 9020" to "HiSilicon"
+    else -> "SM8850" to "Qualcomm"
 }
 
-internal fun socModelOf(name: String, fallback: String): String {
-    val mfr = socMfrOf(name, fallback)
-    return when (mfr) {
-        "HiSilicon" -> "Kirin 9030"
-        "MediaTek" -> if (name.contains("Pad") || name.contains("平板") || name.contains("K Pad")) "MT6991" else "MT6993"
-        else -> if (name.contains("Pad") || name.contains("平板")) "SM8750" else "SM8850"
-    }
-}
-
-internal fun changeDeviceModel(ctx: android.content.Context) {
+internal fun changeDeviceModel(internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
         "【红米】Redmi K Pad 2",
         // 来自「全局机型模拟」模块包（系统信息已核对）
@@ -9421,8 +9420,8 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                     "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
                     "resetprop ro.product.model " + realModel + "\n" +
                     "resetprop ro.product.board " + fpDevice + "\n" +
-                    "resetprop ro.soc.model " + socModelOf(m, spoofMfr) + "\n" +
-                    "resetprop ro.soc.manufacturer " + socMfrOf(m, spoofMfr) + "\n" +
+                    "resetprop ro.soc.model " + socFor(realModel).first + "\n" +
+                    "resetprop ro.soc.manufacturer " + socFor(realModel).second + "\n" +
                     "resetprop ro.hardware " + fpDevice + "\n" +
                     "resetprop ro.product.device " + fpDevice + "\n" +
                     "resetprop ro.product.name " + fpName + "\n" +
