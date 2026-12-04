@@ -1270,7 +1270,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "[ -z \"\$EL\" ] && EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpufreq/cpuinfo_max_freq\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
                                         "[ -z \"\$EL\" ] && EL=0,1,2,3 ; " +
                                         "ELM=0; for _n in \$(echo \"\$EL\" | tr ',' ' '); do ELM=\$((ELM | (1 << _n))); done; " +
-                                        "taskset -p \$(printf '0x%x' \$ELM) \$\$ 2>/dev/null; " +
+                                        "taskset -p \$(printf '0x%x' \$ELM) \$\$ >/dev/null 2>&1; " +
                                         "echo \"[exec] 绑核=\$EL nice=19 cgroup=background\" >> " + shq(appCtx.filesDir.absolutePath + "/执行日志.txt") + " 2>/dev/null ; " +
                                         "[ -d /dev/cpuctl/background ] && echo \$\$ > /dev/cpuctl/background/cgroup.procs 2>/dev/null ; " +
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
@@ -3671,6 +3671,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "超级用户" -> {
                                             uiPickerAction?.invoke(sel)
                                         }
+                                        // 模块仓库：下载最新版并安装
+                                        "模块仓库" -> {
+                                            val idx0 = uiPicker?.indexOf(sel) ?: -1
+                                            val repo0 = repoRepos.getOrNull(idx0)
+                                            if (repo0 != null) {
+                                                uiPicker = null
+                                                uiPickerIcons = null
+                                                Thread {
+                                                    repoInstall(appCtx, repo0) { line ->
+                                                        android.util.Log.i("XY-REPO", line)
+                                                        (appCtx as? android.app.Activity)?.runOnUiThread {
+                                                            android.widget.Toast.makeText(appCtx, line, android.widget.Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                }.start()
+                                            }
+                                        }
                                         else -> {
                                             // 改机型：先开终端抽屉，展开后自动弹「设为 X？」（同签名）
                                             if ((pickTitle ?: "").startsWith("改机型")) {
@@ -5753,6 +5770,23 @@ private fun ProMaxIsland(
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
+                                        .clickable {
+                                            repoOpenPicker(navCtx)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "模块仓库\n浏览 KSU 模块仓库，下载后在「模块」里安装",
+                                        fontSize = 11.sp,
+                                        color = Color.White,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(text = "打开", fontSize = 12.sp, color = Color(0xFF0A84FF))
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
@@ -8205,6 +8239,11 @@ private fun BrowserPane(
                 // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
                 realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
                 onClick = {
+                    // 进子目录前先记住当前滚动位置（返回上级时按它恢复）
+                    if (entry.isDir) {
+                        dirScroll[path] = listState.firstVisibleItemIndex
+                        dirScrollOff[path] = listState.firstVisibleItemScrollOffset
+                    }
                     if (ZipView.isZipPath(path)) {
                         // 压缩包内：点文件夹进入；点文件只选中（不解压）
                         val vp = joinPath(path, entry.name)
@@ -9100,6 +9139,68 @@ private fun dfRemoveApp(cfg: String, pkg: String): String {
     val sb = StringBuilder(head)
     for (b in kept) sb.append("[[apps]]\n").append(b.trim('\n')).append("\n")
     return sb.toString()
+}
+
+// ── 模块仓库：从 GitHub API 取最新 release 的 zip 并安装 ──
+var repoRepos: List<String> = emptyList()
+
+internal fun repoOpenPicker(ctx: android.content.Context) {
+    val arr = try {
+        org.json.JSONArray(ctx.assets.open("repo.json").bufferedReader().readText())
+    } catch (t: Throwable) { org.json.JSONArray() }
+    val names = ArrayList<String>()
+    val repos = ArrayList<String>()
+    for (i in 0 until arr.length()) {
+        val o = arr.getJSONObject(i)
+        names.add(o.optString("name") + "  ·  " + o.optString("desc"))
+        repos.add(o.optString("repo"))
+    }
+    repoRepos = repos
+    uiPickerTitle = "模块仓库"
+    uiPickerIcons = null
+    uiPicker = names
+    uiPickerAction = null
+}
+
+internal fun repoInstall(ctx: android.content.Context, repo: String, onLog: (String) -> Unit) {
+    try {
+        onLog("检查 " + repo + " 最新版…")
+        val c = java.net.URL("https://api.github.com/repos/" + repo + "/releases/latest")
+            .openConnection() as java.net.HttpURLConnection
+        c.setRequestProperty("User-Agent", "xy-manager")
+        c.connectTimeout = 15000
+        c.readTimeout = 20000
+        val body = c.inputStream.bufferedReader().readText()
+        val o = org.json.JSONObject(body)
+        val tag = o.optString("tag_name", "")
+        val assets = o.optJSONArray("assets")
+            ?: run { onLog("没有 release .NO"); return }
+        var url = ""
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            val n = a.optString("name", "")
+            if (n.endsWith(".zip", true)) { url = a.optString("browser_download_url", ""); break }
+        }
+        if (url.isEmpty()) { onLog("release 里没有 zip .NO"); return }
+        onLog("最新版 " + tag + " .OK")
+        val tmp = java.io.File(ctx.cacheDir, "repo_download.zip")
+        val dc = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        dc.setRequestProperty("User-Agent", "xy-manager")
+        dc.connectTimeout = 15000
+        dc.readTimeout = 60000
+        dc.inputStream.use { i -> tmp.outputStream().use { o2 -> i.copyTo(o2) } }
+        onLog("下载完成 " + (tmp.length() / 1024 / 1024) + " MB .OK")
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+            "/data/adb/ksud module install " + tmp.absolutePath + " 2>&1"))
+        val out = pr.inputStream.bufferedReader().readText()
+        pr.waitFor()
+        onLog(if (out.contains("success", true) || out.contains("installed", true)) "安装完成 .OK" else "安装返回: " + out.trim().take(120))
+        (ctx as? android.app.Activity)?.runOnUiThread {
+            android.widget.Toast.makeText(ctx, "模块已安装，重启生效", android.widget.Toast.LENGTH_LONG).show()
+        }
+    } catch (t: Throwable) {
+        onLog("失败: " + (t.message ?: "") + " .NO")
+    }
 }
 
 internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: String, onLog: (String) -> Unit) {
@@ -10774,7 +10875,7 @@ class FpsOverlayService : Service() {
         try {
             val tv = TextView(this).apply {
                 text = "--"
-                setTextColor(android.graphics.Color.parseColor("#F6EDD9"))  // 白金色
+                setTextColor(android.graphics.Color.parseColor("#9A7420"))  // 深金棕
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -10783,13 +10884,13 @@ class FpsOverlayService : Service() {
                 val bg = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     intArrayOf(
-                        android.graphics.Color.parseColor("#F21C1A16"),
-                        android.graphics.Color.parseColor("#F20C0B09")
+                        android.graphics.Color.parseColor("#F8F4EA"),
+                        android.graphics.Color.parseColor("#EDE2C8")
                     )
                 )
                 bg.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 bg.cornerRadius = 999f
-                bg.setStroke(1, android.graphics.Color.parseColor("#8CD4AF37"))
+                bg.setStroke(1, android.graphics.Color.parseColor("#C9A227"))
                 background = bg
                 elevation = 6f
             }
@@ -11884,7 +11985,7 @@ class FpsOverlayService : Service() {
         val alpha = if (delta > 0.03) 0.95 else 0.65
         emaFps = if (emaFps <= 0.0) fps else emaFps * (1 - alpha) + fps * alpha
         val v = Math.round(emaFps).toInt().coerceIn(0, 240)
-        val color = if (fpsPlusBoosted) 0xFFFF6B6B.toInt() else 0xFFF6EDD9.toInt()  // 白金色
+        val color = if (fpsPlusBoosted) 0xFFC0392B.toInt() else 0xFF9A7420.toInt()  // 深金棕 / 警示红
         if (v == lastShown && color == lastColor) return
         lastShown = v
         lastColor = color
