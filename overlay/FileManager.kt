@@ -9106,6 +9106,64 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
+internal fun installOhMyKeymint(ctx: android.content.Context) {
+    try {
+        val zip = java.io.File(ctx.cacheDir, "ohmykeymint.zip")
+        ctx.assets.open("ohmykeymint.zip").use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
+        // 手动解压安装（ksud install 不可靠）
+        val M = "/data/adb/modules/oh_my_keymint"
+        val cmd = "rm -rf /data/adb/modules/oh_my_keymint /data/adb/ksu/builtin/oh_my_keymint; " +
+            "mkdir -p " + M + "; " +
+            "unzip -o -q '" + zip.absolutePath + "' -d " + M + " 2>&1; " +
+            "chmod 755 " + M + "/*.sh 2>/dev/null; " +
+            "[ -f " + M + "/sepolicy.rule ] && /data/adb/ksud sepolicy apply " + M + "/sepolicy.rule >/dev/null 2>&1; " +
+            "test -s " + M + "/module.prop && echo INSTALL_OK || echo INSTALL_FAIL"
+        val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
+        val out = pr.inputStream.bufferedReader().readText()
+        pr.waitFor()
+        val ok = out.contains("INSTALL_OK")
+        try { zip.delete() } catch (t: Throwable) {}
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(ctx, if (ok) "已安装 OhMyKeymint（重启生效）" else "安装失败", android.widget.Toast.LENGTH_LONG).show()
+        }
+    } catch (t: Throwable) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(ctx, "安装失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+// 模块安装已改为：点"伪装BL 开"时检测不到才安装（见开关逻辑）
+
+// 防设备标记（复刻 Fish 工具箱：备份权限 + 清 ano_tmp + 重置设备 ID + 权限 000）
+internal fun doAntiDetect(ctx: android.content.Context) {
+    Thread {
+        try {
+            val cmd = "D=/data/adb/防设备标记; mkdir -p \$D; " +
+                "if [ ! -f \$D/permissions_backup.txt ]; then echo '# Permissions backup' > \$D/permissions_backup.txt; " +
+                "find /mnt/vendor/persist/data -exec stat -c '%a %U:%G %n' {} \\; >> \$D/permissions_backup.txt 2>/dev/null; fi; " +
+                "for u in 0 10 11 999; do rm -rf /data/user/\$u/com.tencent.tmgp.*/files/ano_tmp 2>/dev/null; done; " +
+                "resetprop ro.serialno \$(tr -dc '1-9' < /dev/urandom | head -c 8); " +
+                "settings put secure android_id \$(tr -cd 'abcdef0123456789' < /dev/urandom | head -c 16); " +
+                "for i in \$(getprop | grep imei | awk -F '[][]' '{print \$2}'); do imei=\$(getprop \$i); " +
+                "[ \${#imei} -lt 15 ] && continue; resetprop \$i 86916\$(tr -dc '1-9' < /dev/urandom | head -c 10); done; " +
+                "chmod -R 000 /mnt/vendor/persist/data 2>/dev/null; echo ANTI_OK"
+            val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
+            val out = pr.inputStream.bufferedReader().readText()
+            pr.waitFor()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(ctx, if (out.contains("ANTI_OK")) "防设备标记已执行（重启生效）" else "执行失败", android.widget.Toast.LENGTH_LONG).show()
+            }
+        } catch (t: Throwable) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(ctx, "执行失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }.start()
+}
+
+// 恢复原机型/指纹
+
 internal fun restoreDeviceModel(ctx: android.content.Context) {
     try {
         val sp = ctx.getSharedPreferences("settings", 0)
