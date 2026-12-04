@@ -11243,11 +11243,35 @@ class FpsOverlayService : Service() {
         return null
     }
 
+    // ① SurfaceFlinger --latency：真实呈现帧时间戳算帧率（最准，低延迟）
+    private fun readSfLatencyFps(): Double? {
+        if (activePkg.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        if (now - lastSfFallbackAt < 650L) return null
+        lastSfFallbackAt = now
+        return try {
+            val lst = sh("dumpsys SurfaceFlinger --list 2>/dev/null | grep -i " + activePkg + " | head -5", 3L)
+            for (ln in lst.lines()) {
+                val i0 = ln.indexOf('{')
+                val i1 = ln.indexOf(" parentId=")
+                if (i0 < 0 || i1 <= i0) continue
+                val name = ln.substring(i0 + 1, i1).trim()
+                if (name.isEmpty()) continue
+                val lat = sh("dumpsys SurfaceFlinger --latency '" + name.replace("'", "'\\''") + "' 2>/dev/null", 3L)
+                val v = parseLatencyText(lat)
+                if (v != null && v > 0.5) { lastSfLayer = name; return v }
+            }
+            null
+        } catch (t: Throwable) { null }
+    }
+
     private fun readDaemonFps(): Double? {
-        // 数据源优先级（按可靠性排）：
-        //   ① MTK fpsgo：直接给「前台渲染帧率」，不依赖 layer 名匹配（最可靠）
-        //   ② fpsbinder2：binder 直连 SF，但 layer 匹配在部分机型失效
-        //   ③ dumpsys --latency：全品牌通用兜底
+        // 数据源优先级（按准度排）：
+        //   ① SurfaceFlinger --latency：真实呈现帧，60/120 不会错
+        //   ② MTK fpsgo：滑动平均，有滞后（兜底）
+        //   ③ fpsbinder2 / dumpsys：全品牌兜底
+        val sf = readSfLatencyFps()
+        if (sf != null && sf > 0.5) return sf
         val go = readFpsgoFps()
         if (go != null && go > 0.5) return go
         val raw = readRawFps()
@@ -12101,7 +12125,7 @@ class FpsOverlayService : Service() {
         }
         // 自适应 EMA：突变快跟（低延迟），平稳慢平滑（稳）
         val delta = if (emaFps <= 0.0) 1.0 else Math.abs(fps - emaFps) / Math.max(emaFps, 1.0)
-        val alpha = if (delta > 0.03) 0.95 else 0.65
+        val alpha = if (delta > 0.03) 0.97 else 0.85
         emaFps = if (emaFps <= 0.0) fps else emaFps * (1 - alpha) + fps * alpha
         val v = Math.round(emaFps).toInt().coerceIn(0, 240)
         val color = if (fpsPlusBoosted) 0xFFC0392B.toInt() else 0xFF9A7420.toInt()  // 深金棕 / 警示红
