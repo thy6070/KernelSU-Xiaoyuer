@@ -3817,17 +3817,119 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "模块仓库" -> {
                                             val idx0 = uiPicker?.indexOf(sel) ?: -1
                                             val repo0 = repoRepos.getOrNull(idx0)
+                                            val name0 = sel.substringBefore("  ·  ").ifBlank { repo0 ?: "模块" }
+                                            val desc0 = sel.substringAfter("  ·  ", "").trim()
                                             if (repo0 != null) {
-                                                uiPicker = null
-                                                uiPickerIcons = null
-                                                Thread {
-                                                    repoInstall(appCtx, repo0) { line ->
-                                                        android.util.Log.i("XY-REPO", line)
-                                                        (appCtx as? android.app.Activity)?.runOnUiThread {
-                                                            android.widget.Toast.makeText(appCtx, line, android.widget.Toast.LENGTH_SHORT).show()
+                                                // 和改机型同一套：抽屉终端 + 逐级确认弹窗，成功 .OK / 失败 .NO（带原因）
+                                                pickCancelClosesDrawer = false
+                                                termDrawerTitle = name0
+                                                var baseLog = "模块：" + name0 + "\n" +
+                                                    "仓库：" + repo0 + "\n" +
+                                                    (if (desc0.isNotBlank()) "说明：" + desc0 + "\n" else "")
+                                                var zipFile: java.io.File? = null
+                                                var displayName = name0
+                                                fun log2(s: String) { baseLog += s + "\n"; termDrawer = baseLog }
+
+                                                fun askRestart() {
+                                                    pickConfirmOk = "重启"
+                                                    pickConfirmAccentWord = "重启"
+                                                    pickConfirmAccentColor = 0xFF007AFF
+                                                    pickConfirm = displayName + " 完成" to {
+                                                        uiScope.launch {
+                                                            withContext(Dispatchers.IO) {
+                                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                                                            }
                                                         }
                                                     }
-                                                }.start()
+                                                }
+
+                                                fun doInstall() {
+                                                    val z = zipFile
+                                                    if (z == null) { log2("没有下载文件 .NO"); return }
+                                                    uiScope.launch {
+                                                        log2("开始安装…")
+                                                        val isApk = z.name.endsWith(".apk", true)
+                                                        val emit: (String) -> Unit = { line ->
+                                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                                val mark = when {
+                                                                    line.startsWith("[FAIL]") -> " .NO"
+                                                                    line.startsWith("[OK]") || line.contains("Success") -> " .OK"
+                                                                    else -> ""
+                                                                }
+                                                                log2(line + mark)
+                                                            }
+                                                        }
+                                                        val ok = withContext(Dispatchers.IO) {
+                                                            if (isApk) repoInstallApk(appCtx, z, emit)
+                                                            else repoInstallZip(appCtx, z, emit)
+                                                        }
+                                                        if (ok) {
+                                                            log2(if (isApk) "安装完成 .OK（去 LSPosed 启用模块后重启）" else "安装完成 .OK（重启生效）")
+                                                            askRestart()
+                                                        } else {
+                                                            log2("安装失败 .NO（看上方 [FAIL] 行）")
+                                                            pickConfirmOk = "重试"
+                                                            pickConfirmAccentWord = null
+                                                            pickConfirm = "安装失败" to { doInstall() }
+                                                        }
+                                                    }
+                                                }
+
+                                                fun startDownload() {
+                                                    uiScope.launch {
+                                                        zipFile = null
+                                                        log2("检查最新版…")
+                                                        val info = withContext(Dispatchers.IO) { repoLatestZip(repo0) }
+                                                        if (!info.ok) {
+                                                            log2("检查失败 .NO（" + info.err + "）")
+                                                            pickConfirmOk = "重试"
+                                                            pickConfirmAccentWord = null
+                                                            pickConfirm = "下载失败" to { startDownload() }
+                                                            return@launch
+                                                        }
+                                                        log2("最新版 " + info.tag + " .OK")
+                                                        val dest = java.io.File(appCtx.cacheDir, info.asset.ifBlank { "repo_download" })
+                                                        val dl = withContext(Dispatchers.IO) {
+                                                            repoDownload(info.url, dest) { done, total ->
+                                                                val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                                                                val fill = (pct / 5).coerceIn(0, 20)
+                                                                val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " +
+                                                                    pct + "%  " + (done / 1024) + " KB"
+                                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                                    termDrawer = baseLog + bar + "\n"
+                                                                }
+                                                            }
+                                                        }
+                                                        termDrawer = baseLog
+                                                        if (!dl.ok) {
+                                                            log2("下载失败 .NO（" + dl.err + "）")
+                                                            pickConfirmOk = "重试"
+                                                            pickConfirmAccentWord = null
+                                                            pickConfirm = "下载失败" to { startDownload() }
+                                                            return@launch
+                                                        }
+                                                        zipFile = dest
+                                                        log2("下载完成 " + info.asset + " " + (dl.bytes / 1024) + " KB .OK")
+                                                        val prop = withContext(Dispatchers.IO) { repoReadModuleProp(dest) }
+                                                        if (prop != null) {
+                                                            displayName = prop.first
+                                                            log2("模块：" + prop.first + (if (prop.second.isNotBlank()) " " + prop.second else "") + " .OK")
+                                                        }
+                                                        pickConfirmOk = "安装"
+                                                        pickConfirmAccentWord = null
+                                                        pickConfirm = "下载完成" to { doInstall() }
+                                                    }
+                                                }
+
+                                                // 先让抽屉展开，再弹「下载 XXX？」（和改机型一致）
+                                                pickConfirm = null
+                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                                    runCatching {
+                                                        pickConfirmOk = "确定"
+                                                        pickConfirmAccentWord = null
+                                                        pickConfirm = "下载 " + name0 + " ？" to { startDownload() }
+                                                    }
+                                                }, 700)
                                             }
                                         }
                                         else -> {
@@ -5335,31 +5437,30 @@ private fun ProMaxIsland(
     LaunchedEffect(expanded, selectedFile, swayTick) {
         // 只在动画已结束（或基本结束）时重置；中断时从当前进度平滑接上，避免跳变
         if (bounce.value > 0.96f || bounce.value < 0.02f) bounce.snapTo(0f)
-        // 弹簧驱动：自然回弹、不断拍，iOS 手感的关键
+        // iOS 手感：阻尼更高（不过冲）、刚度略降（更从容）
         bounce.animateTo(
             1f,
-            spring(dampingRatio = 0.78f, stiffness = 52f)
+            spring(dampingRatio = 0.86f, stiffness = 46f)
         )
     }
     val bt = bounce.value
-    // 放大包络：三角波（匀速升起、匀速回落），避免正弦在峰值两侧"变快"
-    // 前 12% 静止 → 升到 1.072 → 缓慢回落到 1.0
-    val bumpPhase = ((bt - 0.12f) / 0.88f).coerceIn(0f, 1f)
+    // 放大包络：前 20% 静止 → 峰值 1.06 → 缓慢回落（比之前更克制）
+    val bumpPhase = ((bt - 0.20f) / 0.80f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
-    val bump = 1f + 0.09f * bumpEnv
-    // 左右晃：幅度 8dp，3 次摆动的衰减曲线；末尾强制归零
-    val sway = 11f * sin(bt * 5.6f) * (1f - bt) +
-        3.5f * sin(bt * 11.2f) * (1f - bt) * (1f - bt)
-    // 轻微上浮，增加"弹起"感
-    val lift = -6f * sin(bt * PI.toFloat())
+    val bump = 1f + 0.06f * bumpEnv
+    // 左右晃：幅度收紧到 7dp，周期拉长、二次衰减，尾部更软（iOS 是"弹一下就收"，不反复甩）
+    val sway = 7f * sin(bt * 4.2f) * (1f - bt) * (1f - bt) +
+        2f * sin(bt * 8.4f) * (1f - bt) * (1f - bt) * (1f - bt)
+    // 轻微上浮
+    val lift = -4f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
     val wingPress = remember { Animatable(0f) }
     LaunchedEffect(panelOpen) {
         if (panelOpen) {
-            wingPress.animateTo(1f, tween(220, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)))
+            wingPress.animateTo(1f, tween(300, easing = CubicBezierEasing(0.22f, 0.1f, 0.2f, 1f)))
         } else {
-            wingPress.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 420f))
+            wingPress.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 320f))
         }
     }
     val ball = remember { Animatable(1f) }
@@ -5367,9 +5468,9 @@ private fun ProMaxIsland(
     val wingHidden = selectedFile != null || navMode
     LaunchedEffect(wingHidden) {
         if (wingHidden) {
-            ball.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 75f))
+            ball.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 95f))
         } else {
-            ball.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 105f))
+            ball.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 130f))
         }
     }
     // 执行文件时：分岛从胶囊里滑出（复用显出的动画）
@@ -5377,12 +5478,12 @@ private fun ProMaxIsland(
         if (terminalMode) {
             wingIconExpanded = true
             ball.snapTo(0f)
-            ball.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 105f))
+            ball.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 130f))
         } else {
             // 收起：分岛按原速滑回胶囊（保持放大图标），滑出前才变层叠
-            ball.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 75f))
+            ball.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 95f))
             wingIconExpanded = false
-            ball.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 105f))
+            ball.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 130f))
         }
     }
     val ballShift = ball.value
@@ -5647,13 +5748,13 @@ private fun ProMaxIsland(
                 visible = undoPanelOnly && pendingUndo != null,
                 // 与其他按钮/面板同一套：高度伸缩 + 淡入淡出
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = tween(260, easing = zyEase),
+                    animationSpec = tween(320, easing = zyEase),
                     expandFrom = Alignment.Bottom
-                ) + fadeIn(tween(160)),
+                ) + fadeIn(tween(200)),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = tween(260, easing = zyEase),
+                    animationSpec = tween(320, easing = zyEase),
                     shrinkTowards = Alignment.Bottom
-                ) + fadeOut(tween(160))
+                ) + fadeOut(tween(200))
             ) {
             // 有可撤销操作：展开面板顶部显示蓝色大按钮
             if (navTarget == null && pendingUndo != null) {
@@ -5806,7 +5907,7 @@ private fun ProMaxIsland(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateContentSize(animationSpec = tween(260, easing = zyEase))
+                        .animateContentSize(animationSpec = tween(320, easing = zyEase))
                 ) {
 
                 if (navTarget == null && pendingUndo == null) Row(
@@ -6783,7 +6884,7 @@ private fun ProMaxIsland(
 
             AnimatedVisibility(
                 visible = terminalMode,
-                enter = expandVertically(animationSpec = tween(360, easing = zyEase), expandFrom = Alignment.CenterVertically) + fadeIn(tween(200)),
+                enter = expandVertically(animationSpec = tween(360, easing = zyEase), expandFrom = Alignment.CenterVertically) + fadeIn(tween(160)),
                 exit = shrinkVertically(animationSpec = tween(260, easing = zyEase), shrinkTowards = Alignment.CenterVertically) + fadeOut(tween(160))
             ) {
                 val termScroll = rememberScrollState()
@@ -6842,7 +6943,7 @@ private fun ProMaxIsland(
                 enter = expandVertically(
                     animationSpec = tween(360, easing = zyEase),
                     expandFrom = Alignment.CenterVertically
-                ) + fadeIn(tween(200)),
+                ) + fadeIn(tween(160)),
                 exit = shrinkVertically(
                     animationSpec = tween(260, easing = zyEase),
                     shrinkTowards = Alignment.CenterVertically
@@ -6877,7 +6978,7 @@ private fun ProMaxIsland(
             AnimatedVisibility(
                 visible = soPanel && sel != null && !terminalMode && !navMode,
                 enter = expandVertically(
-                    animationSpec = tween(320, easing = zyEase),
+                    animationSpec = tween(260, easing = zyEase),
                     expandFrom = Alignment.CenterVertically
                 ) + fadeIn(tween(180)),
                 exit = shrinkVertically(
@@ -7074,7 +7175,7 @@ private fun TerminalOverlay(
         enter = androidx.compose.animation.expandVertically(
             animationSpec = tween(360, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
             expandFrom = Alignment.CenterVertically
-        ) + androidx.compose.animation.fadeIn(tween(200)),
+        ) + androidx.compose.animation.fadeIn(tween(160)),
         exit = androidx.compose.animation.shrinkVertically(
             animationSpec = tween(260, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
             shrinkTowards = Alignment.CenterVertically
@@ -8133,9 +8234,6 @@ private fun BrowserPane(
     var multiMode by remember { mutableStateOf(false) }
     var pullDy by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
-    // 进目录/返回上级时「屏幕最上面那行」= 这个目录记录过的滚动位置（scrollToItem 会恢复到这里）
-    // 直接同步取，不等布局，避免行动画已经播完才更新
-    val animBaseIdx = (dirScroll[path] ?: 0).coerceAtLeast(0)
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -8355,8 +8453,8 @@ private fun BrowserPane(
             val rowPath = joinPath(path, entry.name)
             FsRow(
                 index = idx,
-                animateIn = true,   // 每行首次出现都播（滚动时新行也有入场效果）
-                animBase = { animBaseIdx },
+                animateIn = true,   // 每行出现都播；进目录/返回用长波，滚动用短波
+                animBase = listState.firstVisibleItemIndex,
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
@@ -8609,7 +8707,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
 private fun FsRow(
     index: Int = -1,
     animateIn: Boolean = false,
-    animBase: () -> Int = { 0 },
+    animBase: Int = 0,
     enterFrom: Int = 1,
     name: String,
     isDir: Boolean,
@@ -8653,12 +8751,13 @@ private fun FsRow(
     )
     LaunchedEffect(fullPath) {
         if (animateIn && !rowVisible) {
-            // 用同步的「列表是否在滚动」判断（不再依赖异步 rowAnimWindow，避免进目录被误判成滚动）
-            val _base = animBase()
+            // 基准 = 屏幕可见第一行（对齐 1.0.1325）；
+            // 进目录/返回上级：全部行依次铺开；滚动：只给 4 行短延迟
+            val rel = (index - animBase).coerceAtLeast(0)
             val d = if (!scrolling) {
-                (index - _base).coerceIn(0, 14) * 32L   // 进目录/返回上级：波浪
+                rel * 32L
             } else {
-                (index - _base).coerceIn(0, 3) * 8L     // 滚动：4 行（0-3），最大 24ms
+                rel.coerceIn(0, 3) * 8L
             }
             kotlinx.coroutines.delay(d)
             rowVisible = true
@@ -9725,44 +9824,146 @@ internal fun repoOpenPicker(ctx: android.content.Context) {
     uiPickerAction = null
 }
 
-internal fun repoInstall(ctx: android.content.Context, repo: String, onLog: (String) -> Unit) {
-    try {
-        onLog("检查 " + repo + " 最新版…")
-        val c = java.net.URL("https://api.github.com/repos/" + repo + "/releases/latest")
+// 模块仓库：取最新 release 的 zip 地址（带失败原因，供终端显示 .OK/.NO）
+internal data class RepoInfo(val ok: Boolean, val tag: String, val url: String, val asset: String, val err: String)
+
+internal fun repoLatestZip(repo: String): RepoInfo {
+    var conn: java.net.HttpURLConnection? = null
+    return try {
+        conn = java.net.URL("https://api.github.com/repos/" + repo + "/releases/latest")
             .openConnection() as java.net.HttpURLConnection
-        c.setRequestProperty("User-Agent", "xy-manager")
-        c.connectTimeout = 15000
-        c.readTimeout = 20000
-        val body = c.inputStream.bufferedReader().readText()
-        val o = org.json.JSONObject(body)
+        conn.setRequestProperty("User-Agent", "xy-manager")
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.connectTimeout = 15000
+        conn.readTimeout = 20000
+        val code = conn.responseCode
+        if (code != 200) {
+            val body = runCatching { conn.errorStream?.bufferedReader()?.readText()?.take(120) }.getOrNull() ?: ""
+            return RepoInfo(false, "", "", "", "HTTP " + code + (if (body.isNotBlank()) "（" + body + "）" else ""))
+        }
+        val o = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
         val tag = o.optString("tag_name", "")
-        val assets = o.optJSONArray("assets")
-            ?: run { onLog("没有 release .NO"); return }
-        var url = ""
+        val assets = o.optJSONArray("assets") ?: return RepoInfo(false, tag, "", "", "release " + tag + " 没有 assets")
+        var zipBest = ""; var zipZygisk = ""; var apkBest = ""
+        var urlBest = ""; var urlZygisk = ""; var urlApk = ""
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             val n = a.optString("name", "")
-            if (n.endsWith(".zip", true)) { url = a.optString("browser_download_url", ""); break }
+            val u = a.optString("browser_download_url", "")
+            if (n.endsWith(".zip", true)) {
+                if (n.contains("zygisk", true)) {
+                    if (zipZygisk.isEmpty()) { zipZygisk = n; urlZygisk = u }
+                } else if (zipBest.isEmpty()) { zipBest = n; urlBest = u }
+            } else if (n.endsWith(".apk", true)) {
+                if (apkBest.isEmpty()) { apkBest = n; urlApk = u }
+            }
         }
-        if (url.isEmpty()) { onLog("release 里没有 zip .NO"); return }
-        onLog("最新版 " + tag + " .OK")
-        val tmp = java.io.File(ctx.cacheDir, "repo_download.zip")
-        val dc = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-        dc.setRequestProperty("User-Agent", "xy-manager")
-        dc.connectTimeout = 15000
-        dc.readTimeout = 60000
-        dc.inputStream.use { i -> tmp.outputStream().use { o2 -> i.copyTo(o2) } }
-        onLog("下载完成 " + (tmp.length() / 1024 / 1024) + " MB .OK")
-        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-            "/data/adb/ksud module install " + tmp.absolutePath + " 2>&1"))
+        when {
+            zipZygisk.isNotEmpty() -> RepoInfo(true, tag, urlZygisk, zipZygisk, "")
+            zipBest.isNotEmpty() -> RepoInfo(true, tag, urlBest, zipBest, "")
+            apkBest.isNotEmpty() -> RepoInfo(true, tag, urlApk, apkBest, "")
+            else -> RepoInfo(false, tag, "", "", "release " + tag + " 里没有 zip/apk 资产")
+        }
+    } catch (t: Throwable) {
+        RepoInfo(false, "", "", "", "请求异常: " + (t.message ?: t.javaClass.simpleName))
+    } finally {
+        runCatching { conn?.disconnect() }
+    }
+}
+
+// 模块仓库：带进度的下载（返回失败原因）
+internal data class RepoDl(val ok: Boolean, val bytes: Long, val err: String)
+
+internal fun repoDownload(url: String, dest: java.io.File, onProgress: (Long, Long) -> Unit): RepoDl {
+    var conn: java.net.HttpURLConnection? = null
+    return try {
+        conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.setRequestProperty("User-Agent", "xy-manager")
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        val code = conn.responseCode
+        if (code !in 200..299) return RepoDl(false, 0, "HTTP " + code)
+        val total = conn.contentLengthLong
+        conn.inputStream.use { input ->
+            dest.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                var done = 0L
+                var last = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    done += n
+                    val now = System.currentTimeMillis()
+                    if (now - last > 200L) { last = now; onProgress(done, total) }
+                }
+                onProgress(done, total)
+            }
+        }
+        val len = dest.length()
+        if (len <= 1024) RepoDl(false, len, "文件只有 " + len + " 字节，不是有效 zip")
+        else RepoDl(true, len, "")
+    } catch (t: Throwable) {
+        RepoDl(false, 0, "下载异常: " + (t.message ?: t.javaClass.simpleName))
+    } finally {
+        runCatching { conn?.disconnect() }
+    }
+}
+
+// 模块仓库：安装 apk（Xposed 模块走这里，pm install）
+internal fun repoInstallApk(ctx: android.content.Context, apk: java.io.File, onLine: (String) -> Unit): Boolean {
+    return try {
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "pm install -r " + shq(apk.absolutePath) + " 2>&1"))
         val out = pr.inputStream.bufferedReader().readText()
         pr.waitFor()
-        onLog(if (out.contains("success", true) || out.contains("installed", true)) "安装完成 .OK" else "安装返回: " + out.trim().take(120))
-        (ctx as? android.app.Activity)?.runOnUiThread(java.lang.Runnable {
-            android.widget.Toast.makeText(ctx, "模块已安装，重启生效", android.widget.Toast.LENGTH_LONG).show()
-        })
+        out.lines().filter { it.isNotBlank() }.forEach { onLine(it) }
+        out.contains("Success", true)
     } catch (t: Throwable) {
-        onLog("失败: " + (t.message ?: "") + " .NO")
+        onLine("[FAIL] apk 安装异常: " + (t.message ?: t.javaClass.simpleName))
+        false
+    }
+}
+
+// 模块仓库：从 zip 里读 module.prop 的真实 name/version（列表名以它为准）
+internal fun repoReadModuleProp(zip: java.io.File): Pair<String, String>? {
+    return try {
+        java.util.zip.ZipFile(zip).use { zf ->
+            val e = zf.getEntry("module.prop") ?: return null
+            val text = zf.getInputStream(e).bufferedReader().readText()
+            var name = ""
+            var ver = ""
+            text.lines().forEach { l ->
+                if (l.startsWith("name=")) name = l.substringAfter("=").trim()
+                if (l.startsWith("version=")) ver = l.substringAfter("=").trim()
+            }
+            if (name.isBlank()) null else name to ver
+        }
+    } catch (t: Throwable) { null }
+}
+
+// 模块仓库：安装 zip（libksud.so 优先，装完验证），回调每行输出
+internal fun repoInstallZip(ctx: android.content.Context, zip: java.io.File, onLine: (String) -> Unit): Boolean {
+    return try {
+        val libKsud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
+        val zp = shq(zip.absolutePath)
+        val cmd = "ZID=\$(unzip -p " + zp + " module.prop 2>/dev/null | grep '^id=' | cut -d= -f2 | tr -d '\\r') ; " +
+                "if [ -z \"\$ZID\" ]; then echo '[FAIL] 不是模块 zip（缺 module.prop）'; exit 0; fi ; " +
+                "rm -rf \"/data/adb/modules/\$ZID\" \"/data/adb/modules_update/\$ZID\" ; " +
+                "KSUD=" + shq(libKsud) + " ; [ -x \"\$KSUD\" ] || KSUD=/data/adb/ksud ; " +
+                "echo \"[INFO] ksud=\$KSUD id=\$ZID\" ; " +
+                "\"\$KSUD\" module install " + zp + " 2>&1 ; " +
+                "echo '--- verify:' ; " +
+                "if [ -f \"/data/adb/modules/\$ZID/module.prop\" ] || [ -f \"/data/adb/modules_update/\$ZID/module.prop\" ]; then echo \"[OK] \$ZID installed\" ; else echo \"[FAIL] \$ZID incomplete\" ; fi"
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+        val out = pr.inputStream.bufferedReader().readText()
+        pr.waitFor()
+        val code = pr.exitValue()
+        out.lines().filter { it.isNotBlank() }.forEach { onLine(it) }
+        if (code != 0) onLine("[FAIL] 命令退出码 " + code)
+        out.contains("[OK]")
+    } catch (t: Throwable) {
+        onLine("[FAIL] 安装异常: " + (t.message ?: t.javaClass.simpleName))
+        false
     }
 }
 
