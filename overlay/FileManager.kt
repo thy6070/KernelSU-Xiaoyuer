@@ -4332,12 +4332,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     factory = { vctx ->
                         android.widget.VideoView(vctx).apply {
                             val tmp = java.io.File(vctx.cacheDir, "preview_${Math.abs(pv.hashCode())}.mp4")
-                            if (!tmp.exists()) {
-                                try {
-                                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                        "cp '" + pv.replace("'", "'\\''") + "' '" + tmp.absolutePath + "'"))
-                                    pr.waitFor()
-                                } catch (t: Throwable) {}
+                            if (!tmp.exists() || !tmp.canRead()) {
+                                copyForPreview(pv, tmp)
                             }
                             setVideoURI(android.net.Uri.fromFile(tmp))
                             setOnPreparedListener { mp -> mp.isLooping = true; start() }
@@ -4350,12 +4346,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     factory = { vctx ->
                         android.widget.ImageView(vctx).apply {
                             val tmp = java.io.File(vctx.cacheDir, "preview_${Math.abs(pv.hashCode())}.img")
-                            if (!tmp.exists()) {
-                                try {
-                                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                        "cp '" + pv.replace("'", "'\\''") + "' '" + tmp.absolutePath + "'"))
-                                    pr.waitFor()
-                                } catch (t: Throwable) {}
+                            if (!tmp.exists() || !tmp.canRead()) {
+                                copyForPreview(pv, tmp)
                             }
                             setImageBitmap(android.graphics.BitmapFactory.decodeFile(tmp.absolutePath))
                             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -7177,7 +7169,7 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
             }
             ModeButton(Icons.Rounded.DarkMode, "FPS+", subtitle = "根据帧率调节频率")
             ModeButton(Icons.Rounded.AcUnit, "禁用温控", subtitle = "小米/OPPO禁用温控")
-            ModeButton(Icons.Rounded.Refresh, "锁刷新率", subtitle = "固定当前刷新率，防掉 60")
+            ModeButton(Icons.Filled.Refresh, "锁刷新率", subtitle = "固定当前刷新率，防掉 60")
             ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path3", onRun = {
                 onDismiss()
                 onRunExec(it)
@@ -7336,11 +7328,13 @@ private fun ModeButton(
                             su("settings put system peak_refresh_rate " + hz + "; settings put system min_refresh_rate " + hz)
                             val back = su("settings get system peak_refresh_rate").trim()
                             writeFpsLog(ctx3, "锁刷新率 开 -> " + hz + "Hz 回读=" + back)
-                            if (back == hz.toString()) "已锁定 " + hz + "Hz（切一次应用生效）" else "写入后回读为 " + back + "，可能被系统覆盖"
+                            return@withContext if (back == hz.toString())
+                                "已锁定 " + hz + "Hz（切一次应用生效）"
+                            else "写入后回读为 " + back + "，可能被系统覆盖"
                         } else {
                             su("settings delete system peak_refresh_rate; settings delete system min_refresh_rate")
                             writeFpsLog(ctx3, "锁刷新率 关 -> 恢复自动")
-                            "已恢复自动刷新率"
+                            return@withContext "已恢复自动刷新率"
                         }
                     } catch (t: Throwable) { "失败: " + (t.message ?: "") }
                 }
@@ -8786,9 +8780,18 @@ private fun RowIcon(isDir: Boolean, name: String, fullPath: String) {
                 }
                 val tmp = java.io.File(ctx.cacheDir, "thumb_$key")
                 if (!tmp.exists() || tmp.length() == 0L) {
+                    // App 自己能读的路径（公共目录 / 自己的 data）直接读，不走 root，避免权限问题
+                    val src = java.io.File(fullPath)
+                    var directOk = false
+                    if (src.canRead() && src.length() > 0) {
+                        directOk = runCatching { src.copyTo(tmp, overwrite = true) }.isSuccess
+                    }
+                    if (!directOk) {
                     val qq = "'" + fullPath.replace("'", "'\\''") + "'"
                     // 先 cp，失败再用 cat 兜底（大文件/特殊路径更稳）
-                    suNow("cp -f " + qq + " '" + tmp.absolutePath + "' 2>/dev/null || cat " + qq + " > '" + tmp.absolutePath + "'")
+                    // cp 出来的文件属 root，App 可能读不了 → 补 chmod 644
+                    suNow("(cp -f " + qq + " '" + tmp.absolutePath + "' 2>/dev/null || cat " + qq + " > '" + tmp.absolutePath + "') ; chmod 644 '" + tmp.absolutePath + "' 2>/dev/null")
+                    }
                     runCatching {
                         java.io.File(ctx.cacheDir, "xy_thumb_log.txt").appendText(
                             "thumb " + fullPath + " -> " + tmp.length() + "\n"
@@ -8993,6 +8996,21 @@ private fun loadPkgIcon(ctx: Context, pkg: String): ImageBitmap? {
     } catch (t: Throwable) {
         null
     }
+}
+
+// 预览用临时文件：App 能直接读就复制，不能读（别的 App 私有目录）才走 root，最后统一 chmod 644
+private fun copyForPreview(src: String, dst: java.io.File) {
+    try {
+        val f = java.io.File(src)
+        if (f.canRead() && f.length() > 0) {
+            f.copyTo(dst, overwrite = true)
+            return
+        }
+        val q = "'" + src.replace("'", "'\\''") + "'"
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+            "(cp -f " + q + " '" + dst.absolutePath + "' 2>/dev/null || cat " + q + " > '" + dst.absolutePath + "') ; chmod 644 '" + dst.absolutePath + "'"))
+        pr.waitFor()
+    } catch (t: Throwable) {}
 }
 
 private fun loadApkIcon(ctx: Context, path: String): ImageBitmap? {
