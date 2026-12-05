@@ -2592,157 +2592,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     }
 
     // 应用操作菜单（提取抽屉确认后）：提取此应用 / 普通目录 / 根目录 / 取消（超级用户也复用）
-    // 改机型：独立 Dialog（叠在超级用户列表之上，不顶掉它）
-    if (dfPickOpen) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { dfPickOpen = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFF2F2F7), SmoothCornerShape(16.dp))
-                    .padding(vertical = 8.dp)
-            ) {
-                Text(
-                    text = "改机型 · " + dfPickLabel,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1C1C1E),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.heightIn(max = 480.dp)
-                ) {
-                    items(dfPickNames.size) { i ->
-                        val o = dfPickObjs[i]
-                        Column {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val pkg0 = dfPickPkg
-                                        val label0 = dfPickLabel
-                                        // 机型列表不关，日志 Dialog 叠在它上面
-                                        dfLogTitle = label0
-                                        dfLogIcon = runCatching {
-                                            val d: android.graphics.drawable.Drawable =
-                                                appCtx.packageManager.getApplicationIcon(pkg0)
-                                            val w = d.intrinsicWidth.coerceAtLeast(1)
-                                            val h = d.intrinsicHeight.coerceAtLeast(1)
-                                            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-                                            val c = android.graphics.Canvas(bmp)
-                                            d.setBounds(0, 0, w, h)
-                                            d.draw(c)
-                                            bmp.asImageBitmap()
-                                        }.getOrNull()
-                                        dfLogText = ""
-                                        dfLogOpen = true
-                                        Thread {
-                                            dfApplyModel(appCtx, pkg0, label0, o) { line ->
-                                                (appCtx as? android.app.Activity)?.runOnUiThread {
-                                                    dfLogText = dfLogText + line + "\n"
-                                                }
-                                            }
-                                        }.start()
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = o.optString("name", o.optString("id")),
-                                    fontSize = 15.sp,
-                                    color = Color(0xFF1C1C1E),
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Box(modifier = Modifier.fillMaxWidth().padding(start = 16.dp).height(0.33.dp).background(Color(0x14000000)))
-                        }
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                Text(
-                    text = "取消",
-                    modifier = Modifier.fillMaxWidth().clickable { dfPickOpen = false }.padding(vertical = 14.dp),
-                    fontSize = 15.sp,
-                    color = Color(0xFFFF3B30),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-
-    // 改机型日志：独立 Dialog，叠在机型列表之上
-    if (dfLogOpen) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { dfLogOpen = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFF2F2F7), SmoothCornerShape(16.dp))
-                    .padding(vertical = 10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val ic = dfLogIcon
-                    if (ic != null) {
-                        androidx.compose.foundation.Image(
-                            bitmap = ic,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp).clip(SmoothCornerShape(8.dp))
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-                    Text(
-                        text = dfLogTitle,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF1C1C1E),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                androidx.compose.foundation.rememberScrollState().let { sc ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(sc)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        dfLogText.split("\n").filter { it.isNotEmpty() }.forEach { line ->
-                            Text(
-                                text = line,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = when {
-                                    line.endsWith(".OK") -> Color(0xFF0A84FF)
-                                    line.endsWith(".NO") -> Color(0xFFFF3B30)
-                                    else -> Color(0xFF1C1C1E)
-                                },
-                                modifier = Modifier.padding(vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                Text(
-                    text = "完成",
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        dfLogOpen = false
-                        dfPickOpen = false
-                    }.padding(vertical = 14.dp),
-                    fontSize = 15.sp,
-                    color = Color(0xFF0A84FF),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-
     val amPkg = appMenuPkg
     if (amPkg != null) {
         androidx.compose.ui.window.Dialog(
@@ -2835,16 +2684,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val p6 = "/data/user/0/" + amPkg
                         if (longPressFromRight) rightPath = p6 else leftPath = p6
                         refreshTick += 1
-                    },
-                    "改机型" to {
-                        val pkgTmp = amPkg
-                        val labelTmp = appMenuLabel
-                        appMenuPkg = null
-                        dfOpenPicker(appCtx, pkgTmp, labelTmp) { line ->
-                            (appCtx as? android.app.Activity)?.runOnUiThread {
-                                termDrawer = (termDrawer ?: "") + line + "\n"
-                            }
-                        }
                     },
                     "重置" to {
                         val pkgTmp = amPkg
@@ -3890,7 +3729,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                         log2("最新版 " + info.tag + " .OK")
                                                         val dest = java.io.File(appCtx.cacheDir, info.asset.ifBlank { "repo_download" })
                                                         val dl = withContext(Dispatchers.IO) {
-                                                            repoDownload(info.url, dest) { done, total ->
+                                                            repoDownload(info.url, dest, { done, total ->
                                                                 val pct = if (total > 0) (done * 100 / total).toInt() else 0
                                                                 val fill = (pct / 5).coerceIn(0, 20)
                                                                 val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " +
@@ -3898,7 +3737,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                                                                     termDrawer = baseLog + bar + "\n"
                                                                 }
-                                                            }
+                                                            }, { _n, msg ->
+                                                                android.os.Handler(android.os.Looper.getMainLooper()).post { log2(msg) }
+                                                            })
                                                         }
                                                         termDrawer = baseLog
                                                         if (!dl.ok) {
@@ -3934,34 +3775,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         }
                                         else -> {
                                             // 改机型：先开终端抽屉，展开后自动弹「设为 X？」（同签名）
-                                            if ((pickTitle ?: "").startsWith("改机型")) {
-                                                val pkg0 = dfPickPkg
-                                                val label0 = dfPickLabel.ifBlank { pkg0 }
-                                                uiPicker = null
-                                                uiPickerIcons = null
-                                                termDrawerTitle = label0
-                                                termDrawerIcon = runCatching {
-                                                    val d: android.graphics.drawable.Drawable =
-                                                        appCtx.packageManager.getApplicationIcon(pkg0)
-                                                    val w = d.intrinsicWidth.coerceAtLeast(1)
-                                                    val h = d.intrinsicHeight.coerceAtLeast(1)
-                                                    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-                                                    val c = android.graphics.Canvas(bmp)
-                                                    d.setBounds(0, 0, w, h)
-                                                    d.draw(c)
-                                                    bmp.asImageBitmap()
-                                                }.getOrNull()
-                                                termDrawer = "应用：" + label0 + "  " + pkg0 + "\n目标机型：" + sel + "\n"
-                                                pickCancelClosesDrawer = true
-                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                    pickConfirmOk = "确定"
-                                                    pickConfirmAccentWord = null
-                                                    pickConfirm = "设为 " + sel + " ？" to {
-                                                        uiPickerAction?.invoke(sel)
-                                                    }
-                                                }, 700)
-                                                return@clickable
-                                            }
+
                                             // 先弹确认，确定后再走日志抽屉
                                             pickConfirmOk = "确定"
                                             pickConfirmAccentWord = null
@@ -4022,9 +3836,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             .heightIn(
                                 min = 200.dp,
                                 // 整体 80%：扣掉标题栏+按钮行（约 44dp）
-                                max = if ((pickTitle ?: "").startsWith("改机型"))
-                                    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.75f - 44f).dp
-                                else (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
+                                max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
                             )
                             .animateContentSize(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                             .graphicsLayer { alpha = listAlpha.value }
@@ -5440,17 +5252,17 @@ private fun ProMaxIsland(
         // iOS 手感：阻尼更高（不过冲）、刚度略降（更从容）
         bounce.animateTo(
             1f,
-            spring(dampingRatio = 0.86f, stiffness = 46f)
+            spring(dampingRatio = 0.82f, stiffness = 54f)
         )
     }
     val bt = bounce.value
     // 放大包络：前 20% 静止 → 峰值 1.06 → 缓慢回落（比之前更克制）
     val bumpPhase = ((bt - 0.20f) / 0.80f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
-    val bump = 1f + 0.06f * bumpEnv
+    val bump = 1f + 0.10f * bumpEnv
     // 左右晃：幅度收紧到 7dp，周期拉长、二次衰减，尾部更软（iOS 是"弹一下就收"，不反复甩）
-    val sway = 7f * sin(bt * 4.2f) * (1f - bt) * (1f - bt) +
-        2f * sin(bt * 8.4f) * (1f - bt) * (1f - bt) * (1f - bt)
+    val sway = 10f * sin(bt * 4.6f) * (1f - bt) * (1f - bt) +
+        2.8f * sin(bt * 9.2f) * (1f - bt) * (1f - bt) * (1f - bt)
     // 轻微上浮
     val lift = -4f * sin(bt * PI.toFloat())
 
@@ -5748,12 +5560,12 @@ private fun ProMaxIsland(
                 visible = undoPanelOnly && pendingUndo != null,
                 // 与其他按钮/面板同一套：高度伸缩 + 淡入淡出
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = tween(320, easing = zyEase),
-                    expandFrom = Alignment.Bottom
-                ) + fadeIn(tween(200)),
+                    animationSpec = tween(380, easing = zyEase),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(tween(220)),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = tween(320, easing = zyEase),
-                    shrinkTowards = Alignment.Bottom
+                    animationSpec = tween(300, easing = zyEase),
+                    shrinkTowards = Alignment.Top
                 ) + fadeOut(tween(200))
             ) {
             // 有可撤销操作：展开面板顶部显示蓝色大按钮
@@ -5893,15 +5705,15 @@ private fun ProMaxIsland(
             AnimatedVisibility(
                 visible = (navMode || navTarget != null) && !navClosing,
                 enter = expandVertically(
-                    // 出现：ease-out 250ms
-                    animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                    expandFrom = Alignment.Bottom
-                ) + fadeIn(tween(180)),
-                // 关闭：ease-in 150ms
+                    // 从胶囊底部向下长出来
+                    animationSpec = tween(380, easing = zyEase),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(tween(220)),
+                // 收回胶囊里
                 exit = shrinkVertically(
-                    animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutLinearInEasing),
-                    shrinkTowards = Alignment.Bottom
-                ) + fadeOut(tween(150))
+                    animationSpec = tween(300, easing = zyEase),
+                    shrinkTowards = Alignment.Top
+                ) + fadeOut(tween(200))
             ) {
                 // 内容入场动画已回退（只用 AnimatedVisibility 的 expandVertically + fadeIn）
                 Column(
@@ -7365,6 +7177,7 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
             }
             ModeButton(Icons.Rounded.DarkMode, "FPS+", subtitle = "根据帧率调节频率")
             ModeButton(Icons.Rounded.AcUnit, "禁用温控", subtitle = "小米/OPPO禁用温控")
+            ModeButton(Icons.Rounded.Refresh, "锁刷新率", subtitle = "固定当前刷新率，防掉 60")
             ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path3", onRun = {
                 onDismiss()
                 onRunExec(it)
@@ -7504,6 +7317,37 @@ private fun ModeButton(
     var modeFirstRun by remember { mutableStateOf(true) }
     LaunchedEffect(title, clickTick) {
         if (clickTick == 0) return@LaunchedEffect
+        if (title == "锁刷新率") {
+            val enabling = on
+            latencyMsg = "处理中…"
+            scope2.launch {
+                val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val hz = try {
+                            val dm = ctx3.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+                            val disp = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                            disp.supportedModes.maxOfOrNull { it.refreshRate }?.toInt() ?: 120
+                        } catch (t: Throwable) { 120 }
+                        fun su(c: String): String {
+                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", c))
+                            val o = pr.inputStream.bufferedReader().readText(); pr.waitFor(); o
+                        }
+                        if (enabling) {
+                            su("settings put system peak_refresh_rate " + hz + "; settings put system min_refresh_rate " + hz)
+                            val back = su("settings get system peak_refresh_rate").trim()
+                            writeFpsLog(ctx3, "锁刷新率 开 -> " + hz + "Hz 回读=" + back)
+                            if (back == hz.toString()) "已锁定 " + hz + "Hz（切一次应用生效）" else "写入后回读为 " + back + "，可能被系统覆盖"
+                        } else {
+                            su("settings delete system peak_refresh_rate; settings delete system min_refresh_rate")
+                            writeFpsLog(ctx3, "锁刷新率 关 -> 恢复自动")
+                            "已恢复自动刷新率"
+                        }
+                    } catch (t: Throwable) { "失败: " + (t.message ?: "") }
+                }
+                latencyMsg = msg
+            }
+            return@LaunchedEffect
+        }
         if (title == "FPS+") {
             val enabling = on
             writeFpsLog(ctx3, "点击: FPS+ " + if (enabling) "开" else "关")
@@ -8234,6 +8078,8 @@ private fun BrowserPane(
     var multiMode by remember { mutableStateOf(false) }
     var pullDy by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
+    // 动画基准：滚动恢复落地后的「屏幕可见第一行」，行动画延迟 32ms 再读它
+    var animBaseState by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -8292,8 +8138,11 @@ private fun BrowserPane(
         if (entries.isNotEmpty() && restoredPath != path) {
             val pos = scrollPositions[path] ?: 0
             val off = dirScrollOff[path] ?: 0
-            listState.scrollToItem(pos.coerceIn(0, maxOf(0, entries.size - 1)), off)
+            val target = pos.coerceIn(0, maxOf(0, entries.size - 1))
+            listState.scrollToItem(target, off)
             restoredPath = path
+            // 基准直接用恢复目标：恢复完成后它就是屏幕可见第一行，不依赖布局时序
+            animBaseState = target
         }
     }
     // 实时记录滚动位置：onDispose 时 listState 可能已重置成 0，
@@ -8454,7 +8303,7 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行出现都播；进目录/返回用长波，滚动用短波
-                animBase = listState.firstVisibleItemIndex,
+                animBase = { animBaseState },
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
@@ -8707,7 +8556,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
 private fun FsRow(
     index: Int = -1,
     animateIn: Boolean = false,
-    animBase: Int = 0,
+    animBase: () -> Int = { 0 },
     enterFrom: Int = 1,
     name: String,
     isDir: Boolean,
@@ -8751,9 +8600,9 @@ private fun FsRow(
     )
     LaunchedEffect(fullPath) {
         if (animateIn && !rowVisible) {
-            // 基准 = 屏幕可见第一行（对齐 1.0.1325）；
-            // 进目录/返回上级：全部行依次铺开；滚动：只给 4 行短延迟
-            val rel = (index - animBase).coerceAtLeast(0)
+            // 先等滚动恢复落地，再取「屏幕可见第一行」作为基准，否则基准会停在 0 → 从列表顶部铺
+            kotlinx.coroutines.delay(64)
+            val rel = (index - animBase()).coerceAtLeast(0)
             val d = if (!scrolling) {
                 rel * 32L
             } else {
@@ -9300,153 +9149,10 @@ private val RT_DRIVER_MIRRORS = listOf(
 // 把 content:// URI 解析成真实文件路径（MediaStore / Downloads）
 // 从 content:// URI 查显示文件名
 // 改机型（iOS 风格选择 → resetprop 伪装）
-// ── 内置 device_faker：按应用改机型 ──────────────────────────
-private fun dfLog(ctx: android.content.Context, msg: String) {
-    try {
-        android.util.Log.i("XY-DF", msg)
-        java.io.File(ctx.filesDir, "改机型日志.txt").appendText(
-            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " " + msg + "\n")
-    } catch (t: Throwable) {}
-}
-
-internal fun dfModuleInstalled(): Boolean = try {
-    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-        "[ -f /data/adb/modules/device_faker/module.prop ] && echo 1"))
-    val out = pr.inputStream.bufferedReader().readText().trim()
-    pr.waitFor(); out == "1"
-} catch (t: Throwable) { false }
-
-internal fun dfEnsureModule(ctx: android.content.Context): Boolean {
-    if (dfModuleInstalled()) { dfLog(ctx, "模块已存在"); return true }
-    dfLog(ctx, "开始安装内置模块")
-    return try {
-        val tmp = java.io.File(ctx.cacheDir, "df_module.zip")
-        ctx.assets.open("df_module.zip").use { i -> tmp.outputStream().use { i.copyTo(it) } }
-        val cmd = "mkdir -p /data/adb/modules/device_faker && cd /data/adb/modules/device_faker && " +
-                "unzip -o " + tmp.absolutePath + " >/dev/null 2>&1 ; chmod 755 customize.sh 2>/dev/null ; true"
-        Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor()
-        val ok = dfModuleInstalled()
-        dfLog(ctx, "模块安装结果=" + ok)
-        ok
-    } catch (t: Throwable) { dfLog(ctx, "模块安装异常: " + t.message); false }
-}
-
-internal fun dfEnsureDoppid(ctx: android.content.Context): Boolean {
-    fun installed(): Boolean = try {
-        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-            "[ -f /data/adb/modules/doppid/cli ] && echo 1"))
-        val o = pr.inputStream.bufferedReader().readText().trim()
-        pr.waitFor(); o == "1"
-    } catch (t: Throwable) { false }
-    if (installed()) { dfLog(ctx, "doppid 已存在"); return true }
-    dfLog(ctx, "开始安装 doppid")
-    return try {
-        val tmp = java.io.File(ctx.cacheDir, "doppid_module.zip")
-        ctx.assets.open("doppid_module.zip").use { i -> tmp.outputStream().use { i.copyTo(it) } }
-        val cmd = "mkdir -p /data/adb/modules/doppid && cd /data/adb/modules/doppid && " +
-                "unzip -o " + tmp.absolutePath + " >/dev/null 2>&1 ; " +
-                "chmod 755 cli action.sh *.sh 2>/dev/null ; true"
-        Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor()
-        val ok = installed()
-        dfLog(ctx, "doppid 安装结果=" + ok)
-        ok
-    } catch (t: Throwable) { dfLog(ctx, "doppid 安装异常: " + t.message); false }
-}
-
-private const val DF_CFG = "/data/adb/device_faker/config/config.toml"
-
-private fun dfReadConfig(): String = try {
-    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat " + DF_CFG + " 2>/dev/null"))
-    val s = pr.inputStream.bufferedReader().readText()
-    pr.waitFor(); s
-} catch (t: Throwable) { "" }
-
-private fun dfWriteConfig(ctx: android.content.Context, text: String): Boolean = try {
-    dfLog(ctx, "写配置 len=" + text.length)
-    val tmp = java.io.File(ctx.cacheDir, "df_config.toml")
-    tmp.writeText(text)
-    val cmd = "mkdir -p /data/adb/device_faker/config ; cp -f " + tmp.absolutePath + " " + DF_CFG +
-            " ; chmod 644 " + DF_CFG
-    Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor()
-    dfLog(ctx, "写配置完成")
-    true
-} catch (t: Throwable) { dfLog(ctx, "写配置异常: " + t.message); false }
-
-private fun dfRemoveApp(cfg: String, pkg: String): String {
-    val idx = cfg.indexOf("[[apps]]")
-    if (idx < 0) return cfg
-    val head = cfg.substring(0, idx)
-    val body = cfg.substring(idx)
-    val blocks = body.split(Regex("(?m)^\\[\\[apps\\]\\]\\s*$"))
-    val pat = Regex("(?m)^package\\s*=\\s*\"" + Regex.escape(pkg) + "\"")
-    val kept = blocks.drop(1).filterNot { pat.containsMatchIn(it) }
-    val sb = StringBuilder(head)
-    for (b in kept) sb.append("[[apps]]\n").append(b.trim('\n')).append("\n")
-    return sb.toString()
-}
-
 // ── 模块仓库：从 GitHub API 取最新 release 的 zip 并安装 ──
 var repoRepos: List<String> = emptyList()
 
-// 改机型：独立 Dialog 状态（不占用 uiPicker，能把超级用户列表留在下面）
-var dfPickOpen by androidx.compose.runtime.mutableStateOf(false)
-var dfPickNames: List<String> = emptyList()
-var dfPickObjs: List<org.json.JSONObject> = emptyList()
-var dfLogOpen by androidx.compose.runtime.mutableStateOf(false)
-var dfLogText = ""
-var dfLogTitle = ""
-var dfLogIcon: androidx.compose.ui.graphics.ImageBitmap? = null
 
-internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: String, o: org.json.JSONObject, onLog: (String) -> Unit) {
-    try {
-        onLog("应用：" + label + "  " + pkg)
-        onLog("目标机型：" + o.optString("name", o.optString("id")))
-        val pairs = listOf(
-            "ro.product.model" to o.optString("model"),
-            "ro.product.brand" to o.optString("brand"),
-            "ro.product.device" to o.optString("device"),
-            "ro.product.manufacturer" to o.optString("manufacturer"),
-            "ro.product.name" to o.optString("product"),
-            "ro.build.fingerprint" to o.optString("fingerprint"),
-            "ro.build.id" to o.optString("build_id"),
-            "ro.build.display.id" to o.optString("display_id"),
-            "ro.build.version.incremental" to o.optString("incremental"),
-            "ro.build.version.security_patch" to o.optString("security_patch"),
-            "ro.build.version.release" to o.optString("android_version")
-        )
-        val sb = StringBuilder()
-        for ((k, v) in pairs) {
-            if (v.isEmpty()) continue
-            sb.append("OLD_").append(k.replace(".", "_")).append("=\$(getprop ").append(k).append("); ")
-            sb.append("resetprop ").append(k).append(" ").append(shq(v)).append(" 2>/dev/null; ")
-            sb.append("NEW_").append(k.replace(".", "_")).append("=\$(getprop ").append(k).append("); ")
-            sb.append("echo \"").append(k).append("：\$OLD_").append(k.replace(".", "_"))
-                .append(" → \$NEW_").append(k.replace(".", "_")).append(" .OK\"; ")
-        }
-        val sdk = o.optInt("sdk_int", -1)
-        if (sdk > 0) {
-            sb.append("resetprop ro.build.version.sdk ").append(sdk).append(" 2>/dev/null; ")
-            sb.append("echo \"ro.build.version.sdk：\$(getprop ro.build.version.sdk) .OK\"; ")
-        }
-        sb.append("am force-stop ").append(shq(pkg)).append(" 2>/dev/null")
-        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", sb.toString()))
-        pr.inputStream.bufferedReader().forEachLine { onLog(it) }
-        pr.waitFor()
-        onLog("已全局替换，重启后恢复")
-        (ctx as? android.app.Activity)?.runOnUiThread(java.lang.Runnable {
-            android.widget.Toast.makeText(ctx, "已设置为 " + o.optString("name"), android.widget.Toast.LENGTH_SHORT).show()
-        })
-    } catch (t: Throwable) {
-        onLog("失败: " + (t.message ?: "") + " .NO")
-    }
-}
-
-// 温控开关脚本（参考 XTherm 的实现）：
-//  - 分项：服务 / thermal_zone / cooling_device / 绿厂 shell-temp
-//  - 断根：mi_thermald 用假二进制 bind mount，防止 init 拉回
-//  - 锁节点：cooling_device/cur_state 写 0 后 chmod 000
-//  - 原值回滚：首次开启前把服务状态、zone mode、cooling cur_state、emul_temp 全部备份到 /data/adb/xy_thermal_orig
-//  用 § 占位 shell 的 $，避免 Kotlin 字符串模板转义
 private fun thermalScript(): String = """
 #!/system/bin/sh
 # XY 温控 v2：分项禁用 + 断根 + 原值回滚
@@ -9834,8 +9540,8 @@ internal fun repoLatestZip(repo: String): RepoInfo {
             .openConnection() as java.net.HttpURLConnection
         conn.setRequestProperty("User-Agent", "xy-manager")
         conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.connectTimeout = 15000
-        conn.readTimeout = 20000
+        conn.connectTimeout = 30000
+        conn.readTimeout = 30000
         val code = conn.responseCode
         if (code != 200) {
             val body = runCatching { conn.errorStream?.bufferedReader()?.readText()?.take(120) }.getOrNull() ?: ""
@@ -9874,40 +9580,59 @@ internal fun repoLatestZip(repo: String): RepoInfo {
 // 模块仓库：带进度的下载（返回失败原因）
 internal data class RepoDl(val ok: Boolean, val bytes: Long, val err: String)
 
-internal fun repoDownload(url: String, dest: java.io.File, onProgress: (Long, Long) -> Unit): RepoDl {
-    var conn: java.net.HttpURLConnection? = null
-    return try {
-        conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-        conn.setRequestProperty("User-Agent", "xy-manager")
-        conn.connectTimeout = 15000
-        conn.readTimeout = 60000
-        val code = conn.responseCode
-        if (code !in 200..299) return RepoDl(false, 0, "HTTP " + code)
-        val total = conn.contentLengthLong
-        conn.inputStream.use { input ->
-            dest.outputStream().use { out ->
-                val buf = ByteArray(64 * 1024)
-                var done = 0L
-                var last = 0L
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    done += n
-                    val now = System.currentTimeMillis()
-                    if (now - last > 200L) { last = now; onProgress(done, total) }
-                }
-                onProgress(done, total)
+internal fun repoDownload(url: String, dest: java.io.File, onProgress: (Long, Long) -> Unit, onRetry: (Int, String) -> Unit = { _, _ -> }): RepoDl {
+    var lastErr = ""
+    for (attempt in 1..3) {
+        onRetry(attempt, "下载开始（第 " + attempt + "/3 次）")
+        var conn: java.net.HttpURLConnection? = null
+        try {
+            conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            conn.setRequestProperty("User-Agent", "xy-manager")
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 30000
+            conn.readTimeout = 120000
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                lastErr = "HTTP " + code
+                onRetry(attempt, "第 " + attempt + "/3 次失败：" + lastErr + "，稍后重试")
+                runCatching { conn.disconnect() }
+                try { Thread.sleep(800) } catch (_: Throwable) {}
+                continue
             }
+            val total = conn.contentLengthLong
+            conn.inputStream.use { input ->
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    var last = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (now - last > 200L) { last = now; onProgress(done, total) }
+                    }
+                    onProgress(done, total)
+                }
+            }
+            val len = dest.length()
+            if (len <= 1024) {
+                lastErr = "文件只有 " + len + " 字节，不是有效 zip"
+                onRetry(attempt, "第 " + attempt + "/3 次失败：" + lastErr)
+            } else {
+                onRetry(attempt, "第 " + attempt + "/3 次成功，共 " + (len / 1024) + " KB")
+                return RepoDl(true, len, "")
+            }
+        } catch (t: Throwable) {
+            lastErr = "下载异常: " + (t.message ?: t.javaClass.simpleName)
+            onRetry(attempt, "第 " + attempt + "/3 次失败：" + lastErr)
+        } finally {
+            runCatching { conn?.disconnect() }
         }
-        val len = dest.length()
-        if (len <= 1024) RepoDl(false, len, "文件只有 " + len + " 字节，不是有效 zip")
-        else RepoDl(true, len, "")
-    } catch (t: Throwable) {
-        RepoDl(false, 0, "下载异常: " + (t.message ?: t.javaClass.simpleName))
-    } finally {
-        runCatching { conn?.disconnect() }
+        try { Thread.sleep(800) } catch (_: Throwable) {}
     }
+    return RepoDl(false, 0, lastErr + "（已重试 3 次）")
 }
 
 // 模块仓库：安装 apk（Xposed 模块走这里，pm install）
@@ -9964,37 +9689,6 @@ internal fun repoInstallZip(ctx: android.content.Context, zip: java.io.File, onL
     } catch (t: Throwable) {
         onLine("[FAIL] 安装异常: " + (t.message ?: t.javaClass.simpleName))
         false
-    }
-}
-
-internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: String, onLog: (String) -> Unit) {
-    val arr = try {
-        org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
-    } catch (t: Throwable) { org.json.JSONArray() }
-    val names = ArrayList<String>()
-    val objs = ArrayList<org.json.JSONObject>()
-    for (i in 0 until arr.length()) {
-        val o = arr.getJSONObject(i)
-        names.add(o.optString("name", o.optString("id")))
-        objs.add(o)
-    }
-    val prevTitle = uiPickerTitle
-    val prevList = uiPicker
-    val prevIcons = uiPickerIcons
-    val prevAction = uiPickerAction
-    dfPickPkg = pkg
-    dfPickLabel = label
-    uiPickerTitle = "改机型 · " + label
-    uiPickerIcons = null
-    uiPicker = names
-    uiPickerAction = { sel ->
-        val idx = names.indexOf(sel)
-        if (idx >= 0) {
-            val o = objs[idx]
-            uiPicker = null
-            uiPickerIcons = null
-            Thread { dfApplyModel(ctx, pkg, label, o, onLog) }.start()
-        }
     }
 }
 
@@ -10629,8 +10323,6 @@ var pickConfirm by androidx.compose.runtime.mutableStateOf<Pair<String, () -> Un
 var suConfirmHandler by androidx.compose.runtime.mutableStateOf<((String, Int, String, Boolean) -> Unit)?>(null)
 
 // 改机型：当前目标应用（供选中后打开终端抽屉用）
-var dfPickPkg by androidx.compose.runtime.mutableStateOf("")
-var dfPickLabel by androidx.compose.runtime.mutableStateOf("")
 // 超级用户列表点应用 → 打开「应用菜单」（提取/打开目录/签名）
 var suMenuHandler by androidx.compose.runtime.mutableStateOf<((String, String, Boolean) -> Unit)?>(null)
 // 签名两阶段：第一次进入只展示，点确认后才执行
@@ -11249,6 +10941,15 @@ private val perfGameScript = listOf(
     "  [ -f \"\$RULES_FILE\" ] || return 1",
     "  _r=\$(grep -m1 \"^\$1{\$2}=\" \"\$RULES_FILE\" 2>/dev/null | cut -d= -f2)",
     "  [ -n \"\$_r\" ] && { echo \"\$_r\"; return 0; }",
+    "  # 通配规则：包名{Thread-*}=核",
+    "  while IFS= read -r _line; do",
+    "    case \"\$_line\" in",
+    "      \"\$1\"'{'*'}'*=*)",
+    "        _pat=\${_line%%=*}; _pat=\${_pat#\"\$1\"}; _pat=\${_pat#\\{}; _pat=\${_pat%\\}}",
+    "        case \"\$2\" in \$_pat) echo \"\${_line##*=}\"; return 0 ;; esac",
+    "        ;;",
+    "    esac",
+    "  done < \"\$RULES_FILE\"",
     "  return 1",
     "}",
     "",
@@ -11922,6 +11623,33 @@ class FpsOverlayService : Service() {
         return null
     }
 
+    // gfxinfo：照 SceneBox FpsSampler，按前台应用统计累计渲染帧数，两次差值/时间差 = 真实 FPS
+    private var gfxPkg = ""
+    private var gfxFrames = -1L
+    private var gfxAt = 0L
+    private var gfxLastCallAt = 0L
+    private var gfxCachedFps = -1.0
+    private fun readGfxinfoFps(): Double? {
+        val now0 = System.currentTimeMillis()
+        // 2 秒采样一次（dumpsys 较贵），窗口内复用缓存
+        if (now0 - gfxLastCallAt < 2000L) return gfxCachedFps.takeIf { it > 0 }
+        gfxLastCallAt = now0
+        val pkg = currentForegroundPkg()
+        if (pkg.isEmpty()) return null
+        val out = sh("dumpsys gfxinfo " + pkg + " framestats 2>/dev/null | grep -m1 'Total frames rendered'", 5L)
+        val frames = Regex("Total frames rendered:\\s*(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull()
+        if (frames == null) { gfxCachedFps = -1.0; return null }
+        val now = System.currentTimeMillis()
+        val fps = if (pkg == gfxPkg && gfxFrames >= 0 && now > gfxAt) {
+            (frames - gfxFrames).toDouble() * 1000.0 / (now - gfxAt)
+        } else null
+        gfxPkg = pkg
+        gfxFrames = frames
+        gfxAt = now
+        gfxCachedFps = fps?.takeIf { it in 0.5..300.0 } ?: -1.0
+        return gfxCachedFps.takeIf { it > 0 }
+    }
+
     // timestats：SurfaceFlinger 的 averageFPS，5 秒一次（dumpsys 较贵），读完重置统计窗口
     private var lastTimestatsAt = 0L
     private var lastTimestatsFps = -1.0
@@ -12186,6 +11914,25 @@ class FpsOverlayService : Service() {
         }
     }
 
+    // 卡顿率与帧耗时分位（照 SceneBox FpsSampler.frameStats），10 秒记一次
+    private var lastJankAt = 0L
+    private fun logFrameStats() {
+        val now = System.currentTimeMillis()
+        if (now - lastJankAt < 10000L) return
+        lastJankAt = now
+        val pkg = currentForegroundPkg()
+        if (pkg.isEmpty()) return
+        val out = sh("dumpsys gfxinfo " + pkg + " 2>/dev/null", 6L)
+        if (out.isBlank()) return
+        val jank = Regex("Janky frames:\\s*(\\d+)\\s*\\(([\\d.]+)%\\)").find(out)
+        fun pct(n: Int): String =
+            Regex(n.toString() + "(th|st|nd|rd) percentile:\\s*(\\d+)ms").find(out)?.groupValues?.get(2) ?: "-"
+        if (jank != null) {
+
+            logLine("帧统计 " + pkg + " 卡顿=" + jank.groupValues[2] + "% p50=" + pct(50) + "ms p90=" + pct(90) + "ms p99=" + pct(99) + "ms")
+        }
+    }
+
     private fun tick() {
         try {
             applyFpsFreeze()
@@ -12194,7 +11941,7 @@ class FpsOverlayService : Service() {
                 refreshLayer()
                 val ln = layerName
                 // 只在层名变化时启停 daemon；同名层重建后 --latency 仍按名字查得到
-                // measured_fps 可用时不起 native daemon（省电），否则才回退 fpsbinder2
+                // measured_fps 不可用就起 native daemon：它给的是逐帧时间戳，比 timestats 的全局平均准
                 if (ln != null && ln != daemonLayer && readMeasuredFps() == null) startDaemon(ln)
             }
             // 轻量前台检测（切游戏/进游戏才重扫层）：dumpsys window 比 activity 轻
@@ -12224,19 +11971,29 @@ class FpsOverlayService : Service() {
             refreshFpsgoFile() // root 拉一次 fpsgo 缓存（fpsbinder2 不稳定时兜底）
             // 四级降级：measured_fps → timestats → native daemon(fpsbinder2) → 无
             val mFps = readMeasuredFps()
-            val tFps = if (mFps == null) readTimestatsFps() else null
-            val dFps = if (mFps == null && tFps == null) readDaemonFps() else null
-            val fpsRaw0 = mFps ?: tFps ?: dFps
+            val fFps = if (mFps == null) readFpsgoFps() else null       // 莫言花：MTK fpsgo，内核侧实时
+            val gFps = if (mFps == null && fFps == null) readGfxinfoFps() else null  // SceneBox：按应用累计差
+            val dFps = if (mFps == null && fFps == null && gFps == null) readDaemonFps() else null
+            val tFps = if (mFps == null && fFps == null && gFps == null && dFps == null) readTimestatsFps() else null
+            val fpsRaw0 = mFps ?: fFps ?: gFps ?: dFps ?: tFps
             val srcNow = when {
                 mFps != null -> "measured_fps"
-                tFps != null -> "timestats"
-                dFps != null -> "daemon"
+                fFps != null -> "fpsgo(内核)"
+                gFps != null -> "gfxinfo(按应用)"
+                dFps != null -> "daemon(逐帧)"
+                tFps != null -> "timestats(全局平均)"
                 else -> "none"
+            }
+            // gfxinfo 稳定可用时，停掉 native daemon 省电
+            if (gFps != null && daemonLayer != null) {
+                stopDaemon()
+                logLine("gfxinfo 可用，已停止 native daemon")
             }
             if (srcNow != lastFpsSrc) {
                 lastFpsSrc = srcNow
                 logLine("fps 数据源 -> " + srcNow)
             }
+            logFrameStats()
             // 异常值过滤：超过面板刷新率 10% 视为选错层/合成层，直接丢弃
             val fpsRaw = if (fpsRaw0 != null && panelHz > 0.0 && fpsRaw0 > panelHz * 1.10) {
                 logLine("丢弃异常帧率 " + String.format("%.1f", fpsRaw0) + "（面板 " + String.format("%.0f", panelHz) + "Hz）")
