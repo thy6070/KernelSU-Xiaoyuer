@@ -11349,6 +11349,8 @@ class FpsOverlayService : Service() {
     private var lastProbe = 0L
     private var idleCount = 0
     private var lastShown: Int = -1
+    // 当前命中的帧率数据源（变化时打日志）
+    private var lastFpsSrc = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -11697,6 +11699,46 @@ class FpsOverlayService : Service() {
         } catch (t: Throwable) { null }
     }
 
+    // measured_fps：内核直接给出的帧率（高通在 drm，老设备在 fb0），读文件即可，成本最低
+    private var lastMeasuredAt = 0L
+    private var lastMeasuredFps = -1.0
+    private fun readMeasuredFps(): Double? {
+        val now = System.currentTimeMillis()
+        if (now - lastMeasuredAt < 500L) return lastMeasuredFps.takeIf { it > 0 }
+        lastMeasuredAt = now
+        for (p in arrayOf(
+            "/sys/class/drm/sde-crtc-0/measured_fps",
+            "/sys/class/graphics/fb0/measured_fps"
+        )) {
+            val raw = sh("cat $p 2>/dev/null", 2L).trim()
+            if (raw.isEmpty()) continue
+            val v = raw.toDoubleOrNull() ?: continue
+            if (v <= 0) continue
+            lastMeasuredFps = if (v > 500) v / 1000.0 else v
+            return lastMeasuredFps
+        }
+        lastMeasuredFps = -1.0
+        return null
+    }
+
+    // timestats：SurfaceFlinger 的 averageFPS，5 秒一次（dumpsys 较贵），读完重置统计窗口
+    private var lastTimestatsAt = 0L
+    private var lastTimestatsFps = -1.0
+    private fun readTimestatsFps(): Double? {
+        val now = System.currentTimeMillis()
+        if (now - lastTimestatsAt < 5000L) return lastTimestatsFps.takeIf { it > 0 }
+        lastTimestatsAt = now
+        val out = sh("dumpsys SurfaceFlinger --timestats -dump 2>/dev/null | grep -m1 averageFPS", 4L)
+        val v = Regex("averageFPS\\s*=\\s*([\\d.]+)").find(out)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (v != null && v > 0) {
+            lastTimestatsFps = v
+            sh("dumpsys SurfaceFlinger --timestats -clear -enable 2>/dev/null", 2L)
+            return v
+        }
+        lastTimestatsFps = -1.0
+        return null
+    }
+
     private fun readDaemonFps(): Double? {
         // 数据源优先级（按准度排）：
         //   ① SurfaceFlinger --latency：真实呈现帧，60/120 不会错
@@ -11951,7 +11993,8 @@ class FpsOverlayService : Service() {
                 refreshLayer()
                 val ln = layerName
                 // 只在层名变化时启停 daemon；同名层重建后 --latency 仍按名字查得到
-                if (ln != null && ln != daemonLayer) startDaemon(ln)
+                // measured_fps 可用时不起 native daemon（省电），否则才回退 fpsbinder2
+                if (ln != null && ln != daemonLayer && readMeasuredFps() == null) startDaemon(ln)
             }
             // 轻量前台检测（切游戏/进游戏才重扫层）：dumpsys window 比 activity 轻
             try {
@@ -11978,7 +12021,21 @@ class FpsOverlayService : Service() {
             } catch (t: Throwable) {}
             refreshPanelHz()   // 保证 panelHz 是真实刷新率（不用帧间隔推算）
             refreshFpsgoFile() // root 拉一次 fpsgo 缓存（fpsbinder2 不稳定时兜底）
-            val fpsRaw0 = readDaemonFps()
+            // 四级降级：measured_fps → timestats → native daemon(fpsbinder2) → 无
+            val mFps = readMeasuredFps()
+            val tFps = if (mFps == null) readTimestatsFps() else null
+            val dFps = if (mFps == null && tFps == null) readDaemonFps() else null
+            val fpsRaw0 = mFps ?: tFps ?: dFps
+            val srcNow = when {
+                mFps != null -> "measured_fps"
+                tFps != null -> "timestats"
+                dFps != null -> "daemon"
+                else -> "none"
+            }
+            if (srcNow != lastFpsSrc) {
+                lastFpsSrc = srcNow
+                logLine("fps 数据源 -> " + srcNow)
+            }
             // 异常值过滤：超过面板刷新率 10% 视为选错层/合成层，直接丢弃
             val fpsRaw = if (fpsRaw0 != null && panelHz > 0.0 && fpsRaw0 > panelHz * 1.10) {
                 logLine("丢弃异常帧率 " + String.format("%.1f", fpsRaw0) + "（面板 " + String.format("%.0f", panelHz) + "Hz）")
