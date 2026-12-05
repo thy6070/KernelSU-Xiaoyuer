@@ -9438,11 +9438,6 @@ internal fun changeDeviceModel(internal fun changeDeviceModel(internal fun chang
                     "resetprop ro.hardware " + fpDevice + "\n" +
                     "resetprop ro.product.device " + fpDevice + "\n" +
                     "resetprop ro.product.name " + fpName + "\n" +
-                    "resetprop ro.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.bootimage.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.vendor.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.system.build.fingerprint " + fingerprint + "\n" +
-                    "resetprop ro.product.build.fingerprint " + fingerprint + "\n"
             val cmd = "mkdir -p /data/adb/post-fs-data.d; " +
                     "printf '%s\\n' " + shq(script) + " > /data/adb/post-fs-data.d/xy_spoof.sh; " +
                     "chmod 755 /data/adb/post-fs-data.d/xy_spoof.sh; " +
@@ -10028,6 +10023,16 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             pr3.waitFor()
             sink?.invoke(if (adOut.contains("AD-ok")) "广告 ID 重置 .OK" else "广告 ID 重置 .NO")
         } catch (t: Throwable) { sink?.invoke("广告 ID 重置 .NO") }
+        // 指纹：改成模拟器样式（北海 bh_clean 的做法）
+        try {
+            val fpCmd = "NEW_FP=\"google/sdk_gphone_x86/generic_x86:9/PSR1.180720.012/\$(date +%s):user/release-keys\"; " +
+                "resetprop -f -n ro.build.fingerprint \"\$NEW_FP\" 2>/dev/null; " +
+                "echo \"指纹：\$(getprop ro.build.fingerprint)\""
+            val pr4 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", fpCmd))
+            val fpOut = pr4.inputStream.bufferedReader().readText().trim()
+            pr4.waitFor()
+            sink?.invoke(if (fpOut.contains("sdk_gphone")) fpOut + " .OK" else "指纹替换 .NO")
+        } catch (t: Throwable) { sink?.invoke("指纹替换 .NO") }
         sink?.invoke("清理完成 .OK")
     } catch (t: Throwable) {
         sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
