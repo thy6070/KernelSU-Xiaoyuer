@@ -9437,7 +9437,7 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                     } ?: "") +
                     "resetprop ro.hardware " + fpDevice + "\n" +
                     "resetprop ro.product.device " + fpDevice + "\n" +
-                    "resetprop ro.product.name " + fpName + "\n" +
+                    "resetprop ro.product.name " + fpName + "\n"
             val cmd = "mkdir -p /data/adb/post-fs-data.d; " +
                     "printf '%s\\n' " + shq(script) + " > /data/adb/post-fs-data.d/xy_spoof.sh; " +
                     "chmod 755 /data/adb/post-fs-data.d/xy_spoof.sh; " +
