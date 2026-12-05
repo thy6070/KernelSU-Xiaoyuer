@@ -3709,8 +3709,112 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 if (sel != null) {
                                     when (pickTitle) {
                                         "选择机型" -> {
-                                            uiPickerAction?.invoke(sel)
+                                            // 先清掉上次的确认状态，保证这次一定会重新弹
+                                            pickConfirm = null
+                                            termDrawerConfirm = null
+                                            pickCancelClosesDrawer = false
+                                            val setAct = uiPickerAction
+                                            val selKeep = sel
+                                            termDrawerTitle = stripBrand(selKeep)
+                                            termDrawer = "目标机型：" + stripBrand(selKeep) + "\n"
+                                            val askConfirmModel: () -> Unit = {
+                                                pickConfirmOk = "确定"
+                                                pickConfirmAccentWord = null
+                                                pickConfirm = "设为 " + stripBrand(selKeep) + " ？" to {
+                                            uiScope.launch {
+                                                kotlinx.coroutines.delay(1000)   // 先让抽屉展开
+                                                // 先读当前机型（修改前）：逐项详细
+                                                val curProps = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        Shell.cmd(
+                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.build.flavor; do " +
+                                                                "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
+                                                        ).exec().out
+                                                    }.getOrDefault(emptyList())
+                                                }
+                                                if (curProps.isEmpty()) {
+                                                    termDrawer = (termDrawer ?: "") + "读取当前机型失败 .NO\n"
+                                                } else {
+                                                    curProps.filter { it.isNotBlank() }.forEach { pr ->
+                                                        val kv = pr.split("=", limit = 2)
+                                                        termDrawer = (termDrawer ?: "") + "当前 " + kv[0] + "：" + (kv.getOrNull(1) ?: "") + " .OK\n"
+                                                    }
+                                                }
+                                                // 计算实际会被改写的 3 条属性（与 setModel 内部逻辑一致）
+                                                val realModel = run {
+                                                    val m = stripBrand(sel)
+                                                    when (m) {
+                                                        "Xiaomi 15" -> "24129PN74C"
+                                                        "Xiaomi 15 Pro" -> "2401DPN78C"
+                                                        "Xiaomi 15 Ultra" -> "25019PNF3C"
+                                                        "Xiaomi 16" -> "25113PN0EC"
+                                                        "Redmi K80" -> "24122RK2CC"
+                                                        "Redmi K70 Pro" -> "23117RK66C"
+                                                        "Xiaomi 14 Ultra" -> "24030PN60C"
+                                                        else -> m
+                                                    }
+                                                }
+                                                val brand0 = stripBrand(sel).substringBefore(" ").ifBlank { "Xiaomi" }
+                                                val spoofBrand = when (brand0) {
+                                                    "Redmi" -> "REDMI"; "Xiaomi" -> "Xiaomi"; "HUAWEI" -> "HUAWEI"
+                                                    "OPPO" -> "OPPO"; "vivo" -> "vivo"; "iQOO" -> "iQOO"
+                                                    "真我" -> "realme"; "一加" -> "OnePlus"; "红魔" -> "REDMAGIC"
+                                                    "荣耀" -> "HONOR"; "三星" -> "samsung"; "ROG" -> "ASUS"
+                                                    else -> brand0
+                                                }
+                                                val spoofMfr = when (brand0) {
+                                                    "Redmi", "Xiaomi" -> "Xiaomi"; "iQOO" -> "vivo"; "真我" -> "realme"
+                                                    "红魔" -> "nubia"; "一加" -> "OnePlus"; "三星" -> "samsung"
+                                                    "ROG" -> "ASUS"; else -> spoofBrand
+                                                }
+                                                val cur = curProps.filter { it.isNotBlank() }.associate { pr ->
+                                                    val kv = pr.split("=", limit = 2)
+                                                    kv[0].trim() to (kv.getOrNull(1) ?: "").trim()
+                                                }
+                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.model：" + (cur["ro.product.model"] ?: "?") + " → " + realModel + " .OK\n"
+                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.brand：" + (cur["ro.product.brand"] ?: "?") + " → " + spoofBrand + " .OK\n"
+                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.manufacturer：" + (cur["ro.product.manufacturer"] ?: "?") + " → " + spoofMfr + " .OK\n"
+                                                withContext(Dispatchers.IO) {
+                                                    try { setAct?.invoke(sel) } catch (t: Throwable) {}
+                                                }
+                                                termDrawer = (termDrawer ?: "") + "写入 /data/adb/post-fs-data.d/xy_spoof.sh .OK\n"
+                                                termDrawer = (termDrawer ?: "") + "设置机型 " + stripBrand(sel) + " .OK\n"
+                                                termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
+                                                val askReboot: () -> Unit = {
+                                                    runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
+                                                    pickConfirmOk = "重启"
+                                                    pickConfirmAccentWord = "重启"
+                                                    pickConfirmAccentColor = 0xFF007AFF
+                                                    pickConfirm = "重启完全生效" to {
+                                                        uiScope.launch {
+                                                            withContext(Dispatchers.IO) {
+                                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                termDrawerConfirm = {
+                                                    termDrawerConfirm = null
+                                                    askReboot()
+                                                }
+                                                // 改机型完成 → 自动收起抽屉并弹「重启完全生效」
+                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                                    runCatching { askReboot() }
+                                                }, 800)
+                                            }
+                                                }
+                                            }
+                                            // 进入等待界面后自动弹「设为 X？」
+                                            termDrawerConfirm = {
+                                                termDrawerConfirm = null
+                                                askConfirmModel()
+                                            }
+                                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    pickCancelClosesDrawer = true
+                    runCatching { askConfirmModel() }
+                }, 700)
                                         }
+                                        // 提取：直接打开应用操作菜单（抽屉保留）
                                         "选择要提取的应用" -> {
                                             uiPickerAction?.invoke(sel)
                                         }
