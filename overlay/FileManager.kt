@@ -9420,7 +9420,13 @@ internal fun changeDeviceModel(internal fun changeDeviceModel(internal fun chang
             }.getOrDefault("").ifBlank { "12345678" }
             val fingerprint = spoofBrand + "/" + fpName + "/" + fpDevice + ":" + fpVer + "/" + fpId + "/" + fpInc + ":user/release-keys"
             // 只写 post-fs-data.d 脚本（白名单属性 + 指纹一致性），重启后由 init 执行；不生成模块
+            val serial = buildString {
+                append("XY")
+                repeat(10) { append("0123456789ABCDEF"[java.util.Random().nextInt(16)]) }
+            }
             val script = "#!/system/bin/sh\n" +
+                    "resetprop ro.serialno " + serial + "\n" +
+                    "resetprop ro.boot.serialno " + serial + "\n" +
                     "resetprop ro.product.brand " + spoofBrand + "\n" +
                     "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
                     "resetprop ro.product.model " + realModel + "\n" +
@@ -10012,7 +10018,16 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
         pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr2.waitFor()
-        sink?.invoke("Android ID / 广告 ID：内置脚本（重启生效） .OK")
+        sink?.invoke("Android ID：内置脚本（重启生效） .OK")
+        // 广告 ID：删掉让 GMS 重新生成
+        try {
+            val adCmd = "settings delete secure advertising_id 2>/dev/null; " +
+                "settings delete secure limit_ad_tracking 2>/dev/null; echo AD-ok"
+            val pr3 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", adCmd))
+            val adOut = pr3.inputStream.bufferedReader().readText().trim()
+            pr3.waitFor()
+            sink?.invoke(if (adOut.contains("AD-ok")) "广告 ID 重置 .OK" else "广告 ID 重置 .NO")
+        } catch (t: Throwable) { sink?.invoke("广告 ID 重置 .NO") }
         sink?.invoke("清理完成 .OK")
     } catch (t: Throwable) {
         sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
