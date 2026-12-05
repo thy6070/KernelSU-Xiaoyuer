@@ -9260,28 +9260,23 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
-// 每个机型的真实芯片（按型号代码精确映射）
-internal fun socFor(model: String): Pair<String, String> = when (model) {
-    // 骁龙 8 Elite Gen 5
-    "M154FF", "M610BB", "M098FE", "M511CD", "V2606A", "V2546A",
-    "PYB110", "PLK110", "PMX110", "PMA120", "WKL-AN80", "BKQ-AN90" -> "SM8850" to "Qualcomm"
-    // 骁龙 8 Gen 4
-    "2612CRPFFC", "iPA2673", "iPA2691", "OPD2513", "OPD2601", "OPD2511", "YLP-W00" -> "SM8750" to "Qualcomm"
-    // 骁龙 8 Gen 3
-    "M656BA", "OPD2508" -> "SM8650" to "Qualcomm"
-    // 天玑 9500
-    "26048RP6AC", "25099RP13C", "V2602DA", "V2547DA", "PA2671" -> "MT6993" to "MediaTek"
-    // 天玑 9400
-    "PA2573" -> "MT6991" to "MediaTek"
-    // 骁龙 7 系
-    "HEY3-W10" -> "SM7675" to "Qualcomm"
-    // 麒麟 9030 / 9020
-    "CMM-AL10", "SCA-AL00" -> "Kirin 9030" to "HiSilicon"
-    "WEB-AL00", "SLG-W50" -> "Kirin 9020" to "HiSilicon"
-    else -> "SM8850" to "Qualcomm"
+// 真值芯片表（只含已核实的型号；未核实的返回 null，不写 soc）
+internal fun socFor(model: String): Pair<String, String>? = when (model) {
+    "26048RP6AC" -> "MT6993" to "MediaTek"       // 天玑9500
+    "V2546A" -> "SM8850" to "Qualcomm"            // 第五代骁龙8至尊版
+    "PLK110" -> "SM8850" to "Qualcomm"            // OnePlus 15
+    "OPD2508" -> "MT6991" to "MediaTek"           // 天玑9400+
+    "PMA120" -> "SM8850" to "Qualcomm"            // Find X9 Ultra
+    "OPD2511" -> "SM8850" to "Qualcomm"           // Pad 5 Pro
+    "V2547DA" -> "SM8850" to "Qualcomm"           // X300 Ultra
+    "PA2573" -> "MT6991" to "MediaTek"            // 天玑9400
+    "BKQ-AN90" -> "SM8850" to "Qualcomm"          // Magic 8 Pro
+    "HEY3-W10" -> "SM7550" to "Qualcomm"          // 骁龙7 Gen3
+    "SLG-W50" -> "Kirin T92B" to "HiSilicon"      // 麒麟T92B
+    else -> null
 }
 
-internal fun changeDeviceModel(internal fun changeDeviceModel(ctx: android.content.Context) {
+internal fun changeDeviceModel(internal fun changeDeviceModel(internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
         "【红米】Redmi K Pad 2",
         // 来自「全局机型模拟」模块包（系统信息已核对）
@@ -9420,8 +9415,10 @@ internal fun changeDeviceModel(internal fun changeDeviceModel(ctx: android.conte
                     "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
                     "resetprop ro.product.model " + realModel + "\n" +
                     "resetprop ro.product.board " + fpDevice + "\n" +
-                    "resetprop ro.soc.model " + socFor(realModel).first + "\n" +
-                    "resetprop ro.soc.manufacturer " + socFor(realModel).second + "\n" +
+                    (socFor(realModel)?.let { s ->
+                        "resetprop ro.soc.model " + s.first + "\n" +
+                        "resetprop ro.soc.manufacturer " + s.second + "\n"
+                    } ?: "") +
                     "resetprop ro.hardware " + fpDevice + "\n" +
                     "resetprop ro.product.device " + fpDevice + "\n" +
                     "resetprop ro.product.name " + fpName + "\n" +
