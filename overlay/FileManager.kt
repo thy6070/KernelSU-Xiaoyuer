@@ -9276,7 +9276,7 @@ internal fun socFor(model: String): Pair<String, String>? = when (model) {
     else -> null
 }
 
-internal fun changeDeviceModel(internal fun changeDeviceModel(internal fun changeDeviceModel(ctx: android.content.Context) {
+internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
         "【红米】REDMI K Pad 2",
         "【iQOO】iQOO 15 Ultra",
@@ -9537,39 +9537,9 @@ internal fun dfOpenPicker(ctx: android.content.Context, pkg: String, label: Stri
         val idx = names.indexOf(sel)
         if (idx >= 0) {
             val o = objs[idx]
-            uiPickerAction = prevAction
-            // 列表先关（ModalBottomSheet 不能和终端抽屉共存），确认后恢复
             uiPicker = null
-            uiPickerTitle = prevTitle
-            uiPickerIcons = prevIcons
-            // 11-30 的流程：先开抽屉显示信息，700ms 后弹「设为 X？」确认
-            termDrawerTitle = label
-            termDrawerIcon = runCatching {
-                val d: android.graphics.drawable.Drawable = ctx.packageManager.getApplicationIcon(pkg)
-                val w = d.intrinsicWidth.coerceAtLeast(1)
-                val h = d.intrinsicHeight.coerceAtLeast(1)
-                val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-                val c = android.graphics.Canvas(bmp)
-                d.setBounds(0, 0, w, h)
-                d.draw(c)
-                bmp.asImageBitmap()
-            }.getOrNull()
-            termDrawer = "应用：" + label + "  " + pkg + "\n目标机型：" + sel + "\n"
-            pickCancelClosesDrawer = true
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                pickConfirmOk = "确定"
-                pickConfirmAccentWord = null
-                pickConfirm = ("设为 " + sel + " ？") to {
-                    Thread { dfApplyModel(ctx, pkg, label, o, onLog) }.start()
-                    // 执行完把超级用户列表恢复回来
-                    if (prevList != null) {
-                        uiPicker = prevList
-                        uiPickerTitle = prevTitle
-                        uiPickerIcons = prevIcons
-                        uiPickerAction = prevAction
-                    }
-                }
-            }, 700)
+            uiPickerIcons = null
+            Thread { dfApplyModel(ctx, pkg, label, o, onLog) }.start()
         }
     }
 }
