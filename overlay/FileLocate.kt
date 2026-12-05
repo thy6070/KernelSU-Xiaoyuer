@@ -20,6 +20,17 @@ object FileLocate {
     }
 }
 
+/** 定位过程的详细日志，写 filesDir/定位日志.txt，方便排查哪一步失败 */
+private fun locLog(context: Context, msg: String) {
+    try {
+        val f = java.io.File(context.filesDir, "定位日志.txt")
+        if (f.length() > 256 * 1024) f.writeText("")
+        val ts = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date())
+        f.appendText(ts + " " + msg + "\n")
+    } catch (t: Throwable) {}
+}
+
 /** Resolve a content:// uri back to a real file path (provider, fd, then document id). */
 internal fun contentPath(context: Context, uri: Uri): String? {
     if (uri.scheme == "file") return uri.path
@@ -98,20 +109,26 @@ internal fun appRoots(pkg: String): List<String> {
 
 /** Resolve with fallbacks: provider path, then a name search across storage. */
 internal fun resolveUri(context: Context, uri: Uri, referrerPackage: String? = null): String? {
+    locLog(context, "=== 定位开始 uri=" + uri + " 来源=" + (referrerPackage ?: "未知"))
     val direct = contentPath(context, uri)
+    locLog(context, "1 直读路径=" + (direct ?: "无"))
     if (direct != null) return direct
-    val name = contentName(context, uri) ?: return null
+    val name = contentName(context, uri)
+    locLog(context, "2 文件名=" + (name ?: "取不到"))
+    if (name == null) { locLog(context, "失败：拿不到文件名，无法继续"); return null }
     val atRoot = java.io.File("/storage/emulated/0/" + name)
-    if (atRoot.isFile) return atRoot.absolutePath
+    if (atRoot.isFile) { locLog(context, "3 根目录命中=" + atRoot.absolutePath); return atRoot.absolutePath }
     val safe = name.replace("'", "")
     // the app that handed us the file keeps it in its own folders
     val fromApp = referrerPackage?.let { appRoots(it) } ?: emptyList()
+    locLog(context, "4 来源目录候选=" + fromApp.size + " 个：" + fromApp.joinToString(" | "))
     for (root in fromApp) {
         val hit = runCatching {
             Shell.cmd("find '$root' -maxdepth 7 -name '$safe' 2>/dev/null | head -n1")
                 .exec().out.firstOrNull { it.isNotBlank() }?.trim()
         }.getOrNull()
-        if (!hit.isNullOrEmpty()) return hit
+        locLog(context, "  扫 " + root + " -> " + (hit?.ifEmpty { null } ?: "未命中"))
+        if (!hit.isNullOrEmpty()) { locLog(context, "命中：" + hit); return hit }
     }
     // apps like QQ keep the shared file in their private cache (root can see it)
     referrerPackage?.let { pkg ->
@@ -119,7 +136,8 @@ internal fun resolveUri(context: Context, uri: Uri, referrerPackage: String? = n
             Shell.cmd("find /data/data/$pkg -maxdepth 7 -name '$safe' 2>/dev/null | head -n1")
                 .exec().out.firstOrNull { it.isNotBlank() }?.trim()
         }.getOrNull()
-        if (!hit.isNullOrEmpty()) return hit
+        locLog(context, "5 私有目录 /data/data/" + pkg + " -> " + (hit?.ifEmpty { null } ?: "未命中"))
+        if (!hit.isNullOrEmpty()) { locLog(context, "命中：" + hit); return hit }
     }
     // shallow scan of the usual download spots first, then a bounded deep scan
     val quick = listOf(
@@ -138,14 +156,16 @@ internal fun resolveUri(context: Context, uri: Uri, referrerPackage: String? = n
             Shell.cmd("find '$root' -maxdepth 5 -name '$safe' 2>/dev/null | head -n1")
                 .exec().out.firstOrNull { it.isNotBlank() }?.trim()
         }.getOrNull()
-        if (!hit.isNullOrEmpty()) return hit
+        if (!hit.isNullOrEmpty()) { locLog(context, "6 常用目录命中 " + root + " -> " + hit); return hit }
     }
+    locLog(context, "6 常用目录全部未命中")
     val deep = try {
         Shell.cmd("timeout 6 find /storage/emulated/0 -maxdepth 6 -name '$safe' 2>/dev/null | head -n1")
             .exec().out.firstOrNull { it.isNotBlank() }?.trim()
     } catch (t: Throwable) {
         null
     }
+    locLog(context, "7 全局深扫 -> " + (deep?.ifEmpty { null } ?: "未命中"))
     if (!deep.isNullOrEmpty()) return deep
     // last resort: copy the stream into our own cache so the file is still usable
     return try {
@@ -154,8 +174,15 @@ internal fun resolveUri(context: Context, uri: Uri, referrerPackage: String? = n
         context.contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { out -> input.copyTo(out) }
         }
-        if (target.isFile && target.length() > 0) target.absolutePath else null
+        if (target.isFile && target.length() > 0) {
+            locLog(context, "8 兜底复制成功 -> " + target.absolutePath)
+            target.absolutePath
+        } else {
+            locLog(context, "8 兜底复制失败：文件为空")
+            null
+        }
     } catch (t: Throwable) {
+        locLog(context, "8 兜底复制异常: " + (t.message ?: ""))
         null
     }
 }
