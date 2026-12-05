@@ -9278,18 +9278,18 @@ internal fun socFor(model: String): Pair<String, String>? = when (model) {
 
 internal fun changeDeviceModel(internal fun changeDeviceModel(internal fun changeDeviceModel(ctx: android.content.Context) {
     val models = listOf(
-        "【红米】Redmi K Pad 2",
-        // 来自「全局机型模拟」模块包（系统信息已核对）
-        "【OPPO】Find X10 Pro Max", "【OPPO】Pad 5 Pro", "【OPPO】Pad Mini",
-        "【iQOO】15 Ultra", "【iQOO】16", "【iQOO】Pad Ultra",
-        "【vivo】X500 Pro",
-        "【一加】16", "【一加】平板 3 Pro",
-        "【华为】Mate 90 Pro Max",
-        "【小米】18 Pro Max",
-        "【红米】K100 Pro Max",
-        "【红魔】电竞平板3 Pro",
-        "【荣耀】Magic 9 Pro Max", "【荣耀】Magic Pad 4"
-    )
+        "【红米】REDMI K Pad 2",
+        "【iQOO】iQOO 15 Ultra",
+        "【一加】OnePlus 15",
+        "【一加】OnePlus Pad 2 2025",
+        "【OPPO】Find X9 Ultra",
+        "【OPPO】Pad 5 Pro",
+        "【vivo】X300 Ultra",
+        "【vivo】Pad 5 Pro",
+        "【荣耀】Magic 8 Pro",
+        "【荣耀】Pad 10",
+        "【华为】MatePad 11.5 S 2025"
+        )
     uiPickerTitle = "选择机型"
     uiPickerIcons = null
     uiPicker = models
@@ -9332,7 +9332,17 @@ internal fun changeDeviceModel(internal fun changeDeviceModel(internal fun chang
             // 显示名 -> 真实型号（游戏按 ro.product.model 识别）
             val realModel = when (m) {
                 // 已验证的真实型号
+                "REDMI K Pad 2" -> "26048RP6AC"
                 "Redmi K Pad 2" -> "26048RP6AC"
+                "iQOO 15 Ultra" -> "V2546A"
+                "OnePlus 15" -> "PLK110"
+                "OnePlus Pad 2 2025" -> "OPD2508"
+                "Find X9 Ultra" -> "PMA120"
+                "X300 Ultra" -> "V2547DA"
+                "vivo Pad 5 Pro" -> "PA2573"
+                "Magic 8 Pro" -> "BKQ-AN90"
+                "Pad 10" -> "HEY3-W10"
+                "MatePad 11.5 S 2025" -> "SLG-W50"
                 // 全局机型模拟包里的真实型号
                 "Find X10 Pro Max" -> "PMX110"
                 "Pad 5 Pro" -> "OPD2511"
