@@ -9987,6 +9987,11 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "rm -f \"\$F\" 2>/dev/null; " +
             "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
             "done; " +
+            "for F in /data/local/tmp/tp* /data/local/tmp/*tencent* /data/local/tmp/*tmgp* /storage/emulated/0/Android/data/com.tencent.gcloud.ace; do " +
+            "[ -e \"\$F\" ] || continue; " +
+            "rm -rf \"\$F\" 2>/dev/null; " +
+            "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
+            "done; " +
             "for F in /storage/emulated/0/Download/*; do " +
             "[ -e \"\$F\" ] || continue; " +
             "rm -rf \"\$F\" 2>/dev/null; " +
