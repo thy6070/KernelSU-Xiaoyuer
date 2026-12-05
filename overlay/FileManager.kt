@@ -3777,6 +3777,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 withContext(Dispatchers.IO) {
                                                     try { setAct?.invoke(sel) } catch (t: Throwable) {}
                                                 }
+                                                // 执行后读回实际值，逐项对比
+                                                val afterProps = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        Shell.cmd(
+                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.product.board ro.soc.model ro.soc.manufacturer ro.hardware ro.serialno; do " +
+                                                                "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
+                                                        ).exec().out
+                                                    }.getOrDefault(emptyList())
+                                                }
+                                                afterProps.filter { it.isNotBlank() }.forEach { pr ->
+                                                    val kv = pr.split("=", limit = 2)
+                                                    val k = kv[0].trim()
+                                                    val v = (kv.getOrNull(1) ?: "").trim()
+                                                    val oldV = cur[k] ?: "?"
+                                                    val ok = v != oldV && v.isNotBlank()
+                                                    termDrawer = (termDrawer ?: "") + k + "：" + oldV + " → " + v + " " + (if (ok) ".OK" else ".NO") + "\n"
+                                                }
                                                 termDrawer = (termDrawer ?: "") + "写入 /data/adb/post-fs-data.d/xy_spoof.sh .OK\n"
                                                 termDrawer = (termDrawer ?: "") + "设置机型 " + stripBrand(sel) + " .OK\n"
                                                 termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
@@ -8378,7 +8395,7 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行首次出现都播（滚动时新行也有入场效果）
-                animBase = { listState.firstVisibleItemIndex },
+                animBase = { maxOf(listState.firstVisibleItemIndex, dirScroll[path] ?: 0) },
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
@@ -9545,6 +9562,7 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
             val cmd = "mkdir -p /data/adb/post-fs-data.d; " +
                     "printf '%s\\n' " + shq(script) + " > /data/adb/post-fs-data.d/xy_spoof.sh; " +
                     "chmod 755 /data/adb/post-fs-data.d/xy_spoof.sh; " +
+                    "sh /data/adb/post-fs-data.d/xy_spoof.sh 2>/dev/null; " +
                     "rm -rf /data/adb/modules/xy_spoof; true"
             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
             pr.waitFor()
