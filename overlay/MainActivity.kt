@@ -134,8 +134,11 @@ class MainActivity : ComponentActivity() {
         }
         if (uri == null) return false
         val refPkg: String? = try {
-            (if (android.os.Build.VERSION.SDK_INT >= 22) referrer?.host else null)
-                ?.takeIf { it.isNotEmpty() && it != "android-app" }
+            // API 30+ 优先用 launchedFromPackage：比 callingPackage 可靠（分享/打开场景常拿不到后者）
+            val launched = if (android.os.Build.VERSION.SDK_INT >= 30) launchedFromPackage else null
+            launched?.takeIf { it.isNotEmpty() }
+                ?: (if (android.os.Build.VERSION.SDK_INT >= 22) referrer?.host else null)
+                    ?.takeIf { it.isNotEmpty() && it != "android-app" }
                 ?: callingPackage
         } catch (t: Throwable) {
             null
