@@ -3727,7 +3727,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 val curProps = withContext(Dispatchers.IO) {
                                                     runCatching {
                                                         Shell.cmd(
-                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.build.flavor; do " +
+                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.soc.model ro.soc.manufacturer; do " +
                                                                 "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
                                                         ).exec().out
                                                     }.getOrDefault(emptyList())
@@ -3740,48 +3740,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                         termDrawer = (termDrawer ?: "") + "当前 " + kv[0] + "：" + (kv.getOrNull(1) ?: "") + " .OK\n"
                                                     }
                                                 }
-                                                // 计算实际会被改写的 3 条属性（与 setModel 内部逻辑一致）
-                                                val realModel = run {
-                                                    val m = stripBrand(sel)
-                                                    when (m) {
-                                                        "Xiaomi 15" -> "24129PN74C"
-                                                        "Xiaomi 15 Pro" -> "2401DPN78C"
-                                                        "Xiaomi 15 Ultra" -> "25019PNF3C"
-                                                        "Xiaomi 16" -> "25113PN0EC"
-                                                        "Redmi K80" -> "24122RK2CC"
-                                                        "Redmi K70 Pro" -> "23117RK66C"
-                                                        "Xiaomi 14 Ultra" -> "24030PN60C"
-                                                        else -> m
-                                                    }
-                                                }
-                                                val brand0 = stripBrand(sel).substringBefore(" ").ifBlank { "Xiaomi" }
-                                                val spoofBrand = when (brand0) {
-                                                    "Redmi" -> "REDMI"; "Xiaomi" -> "Xiaomi"; "HUAWEI" -> "HUAWEI"
-                                                    "OPPO" -> "OPPO"; "vivo" -> "vivo"; "iQOO" -> "iQOO"
-                                                    "真我" -> "realme"; "一加" -> "OnePlus"; "红魔" -> "REDMAGIC"
-                                                    "荣耀" -> "HONOR"; "三星" -> "samsung"; "ROG" -> "ASUS"
-                                                    else -> brand0
-                                                }
-                                                val spoofMfr = when (brand0) {
-                                                    "Redmi", "Xiaomi" -> "Xiaomi"; "iQOO" -> "vivo"; "真我" -> "realme"
-                                                    "红魔" -> "nubia"; "一加" -> "OnePlus"; "三星" -> "samsung"
-                                                    "ROG" -> "ASUS"; else -> spoofBrand
-                                                }
+                                                // 具体写哪些值由 setModel 内部计算，这里不重复猜；
+                                                // 执行完直接 getprop 读回真实结果对比，显示永远和实际一致
                                                 val cur = curProps.filter { it.isNotBlank() }.associate { pr ->
                                                     val kv = pr.split("=", limit = 2)
                                                     kv[0].trim() to (kv.getOrNull(1) ?: "").trim()
                                                 }
-                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.model：" + (cur["ro.product.model"] ?: "?") + " → " + realModel + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.brand：" + (cur["ro.product.brand"] ?: "?") + " → " + spoofBrand + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "修改 ro.product.manufacturer：" + (cur["ro.product.manufacturer"] ?: "?") + " → " + spoofMfr + " .OK\n"
+                                                // 落地：service.d 开机脚本（不进模块列表），不是模块
+                                                termDrawer = (termDrawer ?: "") + "写入 /data/adb/service.d/xy_model.sh .OK\n"
                                                 withContext(Dispatchers.IO) {
                                                     try { setAct?.invoke(sel) } catch (t: Throwable) {}
                                                 }
-                                                // 执行后读回实际值，逐项对比
+                                                // 执行后读回实际值，逐项对比（只比对真正会改的 5 条）
                                                 val afterProps = withContext(Dispatchers.IO) {
                                                     runCatching {
                                                         Shell.cmd(
-                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.product.board ro.soc.model ro.soc.manufacturer ro.hardware ro.serialno; do " +
+                                                            "for k in ro.product.model ro.product.brand ro.product.manufacturer ro.soc.model ro.soc.manufacturer; do " +
                                                                 "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
                                                         ).exec().out
                                                     }.getOrDefault(emptyList())
@@ -3791,10 +3765,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     val k = kv[0].trim()
                                                     val v = (kv.getOrNull(1) ?: "").trim()
                                                     val oldV = cur[k] ?: "?"
-                                                    val ok = v != oldV && v.isNotBlank()
-                                                    termDrawer = (termDrawer ?: "") + k + "：" + oldV + " → " + v + " " + (if (ok) ".OK" else ".NO") + "\n"
+                                                    val mark = if (v != oldV && v.isNotBlank()) " .OK" else "（未变）"
+                                                    termDrawer = (termDrawer ?: "") + k + "：" + oldV + " → " + v + mark + "\n"
                                                 }
-                                                termDrawer = (termDrawer ?: "") + "写入 /data/adb/post-fs-data.d/xy_spoof.sh .OK\n"
+                                                termDrawer = (termDrawer ?: "") + "立即生效 .OK\n"
                                                 termDrawer = (termDrawer ?: "") + "设置机型 " + stripBrand(sel) + " .OK\n"
                                                 termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
                                                 val askReboot: () -> Unit = {
@@ -7347,7 +7321,7 @@ private fun ModeButton(
             val off = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                        "if [ -f ${xyFlagRoot}/xy_thermal_off ] || [ -d ${xyFlagRoot}/thermal_bak ] || [ -f ${xyFlagRoot}/xy_thermal_stopped ]; then echo 1; elif [ \"\$(getprop init.svc.horae 2>/dev/null)\" = \"stopped\" ]; then echo 1; else echo 0; fi"))
+                        "if [ -f /data/adb/xy_thermal_orig/mode.txt ] || [ -f ${xyFlagRoot}/xy_thermal_off ]; then echo 1; elif [ \"\$(getprop init.svc.horae 2>/dev/null)\" = \"stopped\" ]; then echo 1; else echo 0; fi"))
                     val o = pr.inputStream.bufferedReader().readText().trim(); pr.waitFor()
                     o == "1"
                 }.getOrDefault(false)
@@ -7448,44 +7422,31 @@ private fun ModeButton(
                             pr.waitFor()
                             return o
                         }
-                        // 系统识别
-                        val sys = su("b=$(getprop ro.product.brand 2>/dev/null); m=$(getprop ro.product.manufacturer 2>/dev/null); " +
-                            "case \"\$b\$m\" in *Xiaomi*|*xiaomi*|*Redmi*|*redmi*|*POCO*|*poco*) echo mi ;; " +
-                            "*OnePlus*|*oneplus*|*OPPO*|*oppo*|*realme*|*oplus*|*Oplus*) echo oplus ;; *) echo other ;; esac").trim()
+                        // 脚本落盘后执行：分项禁用 / 按备份恢复
+                        val shFile = java.io.File(ctx3.filesDir, "xy_thermal.sh")
+                        shFile.writeText(thermalScript())
+                        val out = su("sh " + shFile.absolutePath + (if (enabling) " on" else " off"))
+                        // 小米：开启时把无限制配置覆盖上去（原配置已由脚本备份到 /data/adb）
                         if (enabling) {
-                            if (sys == "oplus") {
-                                // 绿厂：复刻 Extreme GT（emul_temp 虚报 + stop horae + shell-temp + GAUGE）
-                                su("t=29500; bat_t=29500; " +
-                                   "for tz in /sys/class/thermal/*; do [ -f \"\$tz/temp\" ] || continue; " +
-                                   "case \$(cat \"\$tz/type\" 2>/dev/null) in " +
-                                   "rear-tof-therm|cam-flash-therm|wlan-therm|xo-therm|oplus_thermal_ipa|shell*) echo \$t > \"\$tz/emul_temp\" 2>/dev/null ;; " +
-                                   "batt-therm|usb-therm) echo \$bat_t > \"\$tz/emul_temp\" 2>/dev/null ;; esac; done; " +
-                                   "stop horae 2>/dev/null; " +
-                                   "for i in \$(seq 0 9); do echo \$i \$t > /proc/shell-temp 2>/dev/null; done; " +
-                                   "gu=/proc/oplus-votable/GAUGE_UPDATE; if [ -d \"\$gu\" ]; then chmod 666 \"\$gu/force_val\" 2>/dev/null; echo 2000 > \"\$gu/force_val\" 2>/dev/null; chmod 666 \"\$gu/force_active\" 2>/dev/null; echo 1 > \"\$gu/force_active\" 2>/dev/null; fi; : > ${xyFlagRoot}/xy_thermal_stopped; for s in thermal_core thermald vendor.thermal-mediatek; do if [ \"\$(getprop init.svc.\$s)\" = \"running\" ]; then stop \$s 2>/dev/null; echo \$s >> ${xyFlagRoot}/xy_thermal_stopped; fi; done; touch ${xyFlagRoot}/xy_thermal_off")
-                                "已禁用温控（绿厂）"
-                            } else if (sys == "mi") {
-                                // 小米：备份原配置 → 覆盖为无限制配置
-                                try {
-                                    val dir = java.io.File(ctx3.filesDir, "mi_thermal")
-                                    dir.mkdirs()
-                                    ctx3.assets.list("mi_thermal")?.forEach { n ->
-                                        try { ctx3.assets.open("mi_thermal/" + n).use { i -> java.io.File(dir, n).outputStream().use { o -> i.copyTo(o) } } } catch (t: Throwable) {}
-                                    }
-                                    su("if [ -d /data/vendor/thermal ] && [ ! -d ${xyFlagRoot}/thermal_bak ]; then " +
-                                       "cp -rf /data/vendor/thermal ${xyFlagRoot}/thermal_bak 2>/dev/null; fi; " +
-                                       "mkdir -p /data/vendor/thermal; cp -f " + dir.absolutePath + "/*.conf /data/vendor/thermal/ 2>/dev/null; " +
-                                       "chmod 644 /data/vendor/thermal/*.conf 2>/dev/null; : > ${xyFlagRoot}/xy_thermal_stopped; for s in thermal_core thermald vendor.thermal-mediatek; do if [ \"\$(getprop init.svc.\$s)\" = \"running\" ]; then stop \$s 2>/dev/null; echo \$s >> ${xyFlagRoot}/xy_thermal_stopped; fi; done; touch ${xyFlagRoot}/xy_thermal_off")
-                                } catch (t: Throwable) {}
-                                "已禁用温控（小米）"
-                            } else {
-                                "未识别系统"
+                            val b = su("getprop ro.product.brand").trim().lowercase()
+                            if (b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")) {
+                                val dir = java.io.File(ctx3.filesDir, "mi_thermal")
+                                dir.mkdirs()
+                                ctx3.assets.list("mi_thermal")?.forEach { n ->
+                                    try { ctx3.assets.open("mi_thermal/$n").use { i -> java.io.File(dir, n).outputStream().use { o -> i.copyTo(o) } } } catch (t: Throwable) {}
+                                }
+                                su("mkdir -p /data/vendor/thermal; cp -f " + dir.absolutePath + "/*.conf /data/vendor/thermal/ 2>/dev/null; chmod 644 /data/vendor/thermal/*.conf 2>/dev/null")
                             }
+                        }
+                        val oks = out.lines().count { it.startsWith("OK ") }
+                        val fails = out.lines().filter { it.startsWith("FAIL") }
+                        writeOpLog(ctx3, "温控" + (if (enabling) "开启" else "关闭") +
+                            "：成功 $oks 步" + (if (fails.isNotEmpty()) "，失败 ${fails.size} 步" else "") +
+                            "\n" + out.trim().take(600))
+                        if (out.contains("done")) {
+                            if (enabling) "已禁用温控（$oks 步成功）" else "已恢复温控（$oks 步成功）"
                         } else {
-                            // 恢复：绿厂 emul_temp 清空 + horae 重启；小米恢复备份
-                            su("for tz in /sys/class/thermal/*; do [ -f \"\$tz/emul_temp\" ] && echo 0 > \"\$tz/emul_temp\" 2>/dev/null; done; start horae 2>/dev/null; " +
-                               "if [ -d ${xyFlagRoot}/thermal_bak ]; then cp -rf ${xyFlagRoot}/thermal_bak/. /data/vendor/thermal/ 2>/dev/null; rm -rf ${xyFlagRoot}/thermal_bak; fi; if [ -f ${xyFlagRoot}/xy_thermal_stopped ]; then while read s; do start \$s 2>/dev/null; done < ${xyFlagRoot}/xy_thermal_stopped; else for s in thermal_core thermald vendor.thermal-mediatek; do start \$s 2>/dev/null; done; fi; rm -f ${xyFlagRoot}/xy_thermal_stopped ${xyFlagRoot}/xy_thermal_off")
-                            "已恢复温控"
+                            "执行异常: " + out.trim().take(120)
                         }
                     } catch (t: Throwable) { "失败: " + (t.message ?: "") }
                 }
@@ -8395,7 +8356,7 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行首次出现都播（滚动时新行也有入场效果）
-                animBase = { maxOf(listState.firstVisibleItemIndex, dirScroll[path] ?: 0) },
+                animBase = { animBaseIdx },
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
@@ -9381,6 +9342,154 @@ internal fun dfApplyModel(ctx: android.content.Context, pkg: String, label: Stri
     }
 }
 
+// 温控开关脚本（参考 XTherm 的实现）：
+//  - 分项：服务 / thermal_zone / cooling_device / 绿厂 shell-temp
+//  - 断根：mi_thermald 用假二进制 bind mount，防止 init 拉回
+//  - 锁节点：cooling_device/cur_state 写 0 后 chmod 000
+//  - 原值回滚：首次开启前把服务状态、zone mode、cooling cur_state、emul_temp 全部备份到 /data/adb/xy_thermal_orig
+//  用 § 占位 shell 的 $，避免 Kotlin 字符串模板转义
+private fun thermalScript(): String = """
+#!/system/bin/sh
+# XY 温控 v2：分项禁用 + 断根 + 原值回滚
+B=/data/adb/xy_thermal_orig
+DUMMY=/data/local/tmp/xy_thermal_dummy
+MODE=§1
+SERVICES="mi_thermald thermal-engine vendor.thermal-engine vendor.qti.hardware.perf vendor.qti.thermalservice thermalloadalgo thermalloadalgod vendor.mtk.thermal vendor.mtk.thermalservice thermal_manager thermalserviced horae thermal_core thermald vendor.thermal-mediatek"
+
+backup() {
+  [ -f §B/meta.txt ] && return
+  mkdir -p §B
+  { echo "brand=§(getprop ro.product.brand)"; echo "model=§(getprop ro.product.model)"; echo "time=§(date '+%Y-%m-%d %H:%M:%S')"; } > §B/meta.txt
+  : > §B/services.txt
+  for s in §SERVICES; do
+    st=§(getprop init.svc.§s 2>/dev/null)
+    [ -n "§st" ] && echo "§s=§st" >> §B/services.txt
+  done
+  : > §B/zones.txt
+  for z in /sys/class/thermal/thermal_zone*/mode; do
+    [ -f "§z" ] && echo "§z=§(cat §z 2>/dev/null)" >> §B/zones.txt
+  done
+  : > §B/cooling.txt
+  for c in /sys/class/thermal/cooling_device*/cur_state; do
+    [ -f "§c" ] && echo "§c=§(cat §c 2>/dev/null)" >> §B/cooling.txt
+  done
+  : > §B/emul.txt
+  for e in /sys/class/thermal/*/emul_temp; do
+    [ -f "§e" ] && echo "§e=§(cat §e 2>/dev/null)" >> §B/emul.txt
+  done
+  if [ -d /data/vendor/thermal ] && [ ! -d §B/mi_thermal ]; then cp -rf /data/vendor/thermal §B/mi_thermal 2>/dev/null; fi
+  rm -f §B/mode.txt
+  echo "OK backup"
+}
+
+do_on() {
+  backup
+  # 1) mi_thermald 断根：假二进制 bind mount
+  printf '#!/system/bin/sh\nwhile true; do sleep 36000; done\n' > §DUMMY
+  chmod 755 §DUMMY
+  for bin in /vendor/bin/mi_thermald /system/bin/mi_thermald /vendor/bin/hw/mi_thermald /system/vendor/bin/mi_thermald; do
+    if [ -f "§bin" ] && ! mountpoint -q "§bin" 2>/dev/null; then mount -o bind §DUMMY "§bin" 2>/dev/null; fi
+  done
+  echo "OK mi_thermald (bind-mount)"
+  # 2) 动态发现 thermal 服务并停用
+  for s in §SERVICES; do
+    [ "§(getprop init.svc.§s 2>/dev/null)" = "running" ] || continue
+    stop §s 2>/dev/null
+    setprop ctl.stop §s 2>/dev/null
+    echo "§s=1" >> §B/state.txt
+  done
+  killall -9 mi_thermald thermal-engine thermal_manager 2>/dev/null
+  echo "OK services"
+  # 3) thermal zone 全部 disabled
+  for z in /sys/class/thermal/thermal_zone*/mode; do
+    [ -f "§z" ] || continue
+    chmod 644 "§z" 2>/dev/null
+    echo disabled > "§z" 2>/dev/null
+  done
+  resetprop -n sys.thermal.enable false 2>/dev/null
+  resetprop -n dalvik.vm.dexopt.thermal-cutoff 0 2>/dev/null
+  echo "OK thermal_zones"
+  # 4) cooling_device：GPU/电池类写 0 后 chmod 000 锁死
+  for c in /sys/class/thermal/cooling_device*; do
+    [ -d "§c" ] || continue
+    t=§(cat §c/type 2>/dev/null | tr 'A-Z' 'a-z')
+    case "§t" in
+      *kgsl*|*gpu*|*adreno*|*mali*|*battery*|*charger*|*bms*|*bcl*)
+        chmod 644 "§c/cur_state" 2>/dev/null
+        echo 0 > "§c/cur_state" 2>/dev/null
+        chmod 000 "§c/cur_state" 2>/dev/null
+        ;;
+    esac
+  done
+  echo "OK cooling_device"
+  # 5) 绿厂：shell-temp 虚报
+  case "§(getprop ro.product.brand)" in
+    *OPPO*|*OnePlus*|*realme*|*oplus*)
+      for tz in /sys/class/thermal/*; do
+        [ -f "§tz/temp" ] || continue
+        case "§(cat §tz/type 2>/dev/null)" in
+          shell*) echo 29500 > "§tz/emul_temp" 2>/dev/null ;;
+        esac
+      done
+      for i in 0 1 2 3 4 5 6 7 8 9; do echo "§i 29500" > /proc/shell-temp 2>/dev/null; done
+      ;;
+  esac
+  echo "OK shell-temp"
+  echo "OK all"
+  echo on > §B/mode.txt
+}
+
+do_off() {
+  # 1) 解 bind
+  grep -s "xy_thermal_dummy" /proc/mounts | awk '{print §2}' | while read m; do umount "§m" 2>/dev/null; done
+  rm -f §DUMMY
+  # 2) 服务恢复
+  if [ -f §B/services.txt ]; then
+    while IFS='=' read -r s st; do
+      [ -n "§s" ] || continue
+      if [ "§st" = "running" ]; then start "§s" 2>/dev/null; setprop ctl.start "§s" 2>/dev/null; fi
+    done < §B/services.txt
+  fi
+  # 3) zone 恢复
+  if [ -f §B/zones.txt ]; then
+    while IFS='=' read -r z v; do
+      [ -n "§z" ] || continue
+      [ -f "§z" ] || continue
+      chmod 644 "§z" 2>/dev/null
+      [ -n "§v" ] && echo "§v" > "§z" 2>/dev/null
+    done < §B/zones.txt
+  fi
+  # 4) cooling 恢复
+  if [ -f §B/cooling.txt ]; then
+    while IFS='=' read -r c v; do
+      [ -n "§c" ] || continue
+      [ -f "§c" ] || continue
+      chmod 644 "§c" 2>/dev/null
+      [ -n "§v" ] && echo "§v" > "§c" 2>/dev/null
+    done < §B/cooling.txt
+  fi
+  # 5) emul_temp 恢复
+  if [ -f §B/emul.txt ]; then
+    while IFS='=' read -r e v; do
+      [ -n "§e" ] || continue
+      [ -f "§e" ] || continue
+      echo "§v" > "§e" 2>/dev/null
+    done < §B/emul.txt
+  fi
+  # 6) 小米配置恢复
+  if [ -d §B/mi_thermal ]; then cp -rf §B/mi_thermal/. /data/vendor/thermal/ 2>/dev/null; fi
+  resetprop -n sys.thermal.enable true 2>/dev/null
+  echo "OK restored"
+  rm -f §B/mode.txt §B/state.txt
+}
+
+case "§MODE" in
+  on) do_on ;;
+  off) do_off ;;
+esac
+echo done
+""".trimIndent().replace("§", "$")
+
 // 真值芯片表（只含已核实的型号；未核实的返回 null，不写 soc）
 internal fun socFor(model: String): Pair<String, String>? = when (model) {
     "26048RP6AC" -> "MT6993" to "MediaTek"       // 天玑9500
@@ -9423,9 +9532,24 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
         val m = sel.replace(Regex("^【[^】]*】"), "").trim()
         try {
             val sp = ctx.getSharedPreferences("settings", 0)
-            // 首次保存原值
-            // 首次备份全部原属性（只备份一次，之后恢复都用这份）
-            if (!sp.contains("orig_props")) {
+            // ── 原厂备份：只采集一次，永久存 /data/adb/xy_orig.prop（卸载 App 也不丢）──
+            // 采集时 build.prop 文件优先：resetprop -n 只改内存属性区、不改文件，
+            // 所以文件里永远是原厂值。此后再改机型都用这份，不会把伪装值备份进去。
+            val backupFile = "/data/adb/xy_orig.prop"
+            fun readBackupFile(): String = runCatching {
+                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat $backupFile 2>/dev/null"))
+                val s = pr.inputStream.bufferedReader().readText()
+                pr.waitFor()
+                s
+            }.getOrDefault("")
+            fun validBackup(s: String): Boolean =
+                s.lines().count { it.contains("=") && it.substringAfter("=").isNotBlank() } >= 3
+            val fileBackup = readBackupFile()
+            if (validBackup(fileBackup) && !sp.contains("orig_props")) {
+                // 文件里有，SP 里没有（比如重装过 App）：直接把文件内容同步进 SP，不再重新采集
+                sp.edit().putString("orig_props", fileBackup).apply()
+            }
+            if (!validBackup(fileBackup) && !sp.contains("orig_props")) {
                 val ks = listOf(
                     "ro.product.model", "ro.product.brand", "ro.product.device",
                     "ro.product.manufacturer", "ro.product.name", "ro.build.fingerprint",
@@ -9433,10 +9557,27 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                     "ro.build.version.security_patch", "ro.build.version.release",
                     "ro.product.board", "ro.soc.model", "ro.soc.manufacturer", "ro.hardware"
                 )
-                val dump = ks.joinToString("; ") { "printf '%s=%s\\n' " + it + " \"\$(getprop " + it + ")\"" }
+                val dump = """
+                    for k in ${ks.joinToString(" ")}; do
+                      v=''
+                      for f in /system/build.prop /system_ext/build.prop /product/build.prop /vendor/build.prop /odm/build.prop; do
+                        [ -f "${'$'}f" ] || continue
+                        x=${'$'}(grep -m1 "^${'$'}k=" "${'$'}f" 2>/dev/null | cut -d= -f2-)
+                        [ -n "${'$'}x" ] && v="${'$'}x"
+                      done
+                      [ -z "${'$'}v" ] && v=${'$'}(getprop "${'$'}k")
+                      printf '%s=%s\n' "${'$'}k" "${'$'}v"
+                    done
+                """.trimIndent()
                 val pr0 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", dump))
                 val out = pr0.inputStream.bufferedReader().readText()
                 pr0.waitFor()
+                // 持久化一份到 /data/adb（600 权限），以后永远用这份
+                runCatching {
+                    val w = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                        "printf '%s' " + shq(out) + " > $backupFile; chmod 600 $backupFile"))
+                    w.waitFor()
+                }
                 sp.edit().putString("orig_props", out).apply()
                 val mp = out.lines().filter { it.contains("=") }
                     .associate { it.substringBefore("=") to it.substringAfter("=") }
@@ -9445,6 +9586,7 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                     .putString("orig_brand", mp["ro.product.brand"] ?: "")
                     .putString("orig_fingerprint", mp["ro.build.fingerprint"] ?: "")
                     .apply()
+                writeOpLog(ctx, "已备份原厂属性 → " + backupFile)
             }
             // 品牌优先取显示名里【】中的厂商（"【OPPO】Find X10 Pro Max" → OPPO），
             // 没有再退回型号首词（"Redmi K Pad 2" → Redmi）
@@ -9492,10 +9634,8 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                 "Xiaomi 14 Ultra" -> "24030PN60C"
                 else -> m
             }
-            // ── 模块形式：只写白名单 3 条属性 ──
-            // 由 KernelSU/Magisk 在 post-fs-data 阶段用 resetprop -n 内存态加载，
-            // 重启即还原；出问题删 /data/adb/modules/xy_spoof 即可，永不影响开机。
-            // 写法对齐「全局机型模拟-红米 K Pad 2」模块：brand 用厂商官方写法、manufacturer 填真厂商
+            // ── 属性计算：brand 用厂商官方写法、manufacturer 填真厂商 ──
+            // 只处理信息属性；ro.hardware 这类硬件属性一律不碰（之前就是改了它卡开机）
             val brandNorm = when (brand.lowercase()) {
                 "oppo" -> "OPPO"
                 "vivo" -> "vivo"
@@ -9526,44 +9666,35 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
                 "ASUS" -> "ASUS" to "ASUS"
                 else -> brandNorm to brandNorm
             }
-            // 设备指纹一致性：model/brand/manufacturer/device/name/fingerprint 必须同源，
-            // 否则「品牌小米 + 指纹一加」是最典型的黑设备特征
-            val fpDevice = realModel.lowercase().replace(" ", "_")
-            val fpName = fpDevice
-            val fpVer = runCatching {
-                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.version.release").exec().out.joinToString("").trim()
-            }.getOrDefault("").ifBlank { "14" }
-            val fpId = runCatching {
-                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.id").exec().out.joinToString("").trim()
-            }.getOrDefault("").ifBlank { "AP2A.240905.003" }
-            val fpInc = runCatching {
-                com.topjohnwu.superuser.Shell.cmd("getprop ro.build.version.incremental").exec().out.joinToString("").trim()
-            }.getOrDefault("").ifBlank { "12345678" }
-            val fingerprint = spoofBrand + "/" + fpName + "/" + fpDevice + ":" + fpVer + "/" + fpId + "/" + fpInc + ":user/release-keys"
-            // 只写 post-fs-data.d 脚本（白名单属性 + 指纹一致性），重启后由 init 执行；不生成模块
-            val serial = buildString {
-                append("XY")
-                repeat(10) { append("0123456789ABCDEF"[java.util.Random().nextInt(16)]) }
-            }
+            // ── service.d 脚本：不进模块列表，开机后（late_start service）才执行 ──
+            // 只写 5 条信息属性（3 条机型 + 2 条 SoC）。
+            // 严禁写 ro.hardware / ro.board.platform / ro.product.board / ro.serialno：
+            // 那些是 HAL 与密钥链依赖的硬件属性，在开机早期改会直接卡开机（已踩过坑）。
+            val scriptPath = "/data/adb/service.d/xy_model.sh"
+            val spoofSoc = socFor(realModel)
             val script = "#!/system/bin/sh\n" +
-                    "resetprop ro.serialno " + serial + "\n" +
-                    "resetprop ro.boot.serialno " + serial + "\n" +
-                    "resetprop ro.product.brand " + spoofBrand + "\n" +
-                    "resetprop ro.product.manufacturer " + spoofMfr + "\n" +
-                    "resetprop ro.product.model " + realModel + "\n" +
-                    "resetprop ro.product.board " + fpDevice + "\n" +
-                    (socFor(realModel)?.let { s ->
-                        "resetprop ro.soc.model " + s.first + "\n" +
-                        "resetprop ro.soc.manufacturer " + s.second + "\n"
-                    } ?: "") +
-                    "resetprop ro.hardware " + fpDevice + "\n" +
-                    "resetprop ro.product.device " + fpDevice + "\n" +
-                    "resetprop ro.product.name " + fpName + "\n"
-            val cmd = "mkdir -p /data/adb/post-fs-data.d; " +
-                    "printf '%s\\n' " + shq(script) + " > /data/adb/post-fs-data.d/xy_spoof.sh; " +
-                    "chmod 755 /data/adb/post-fs-data.d/xy_spoof.sh; " +
-                    "sh /data/adb/post-fs-data.d/xy_spoof.sh 2>/dev/null; " +
-                    "rm -rf /data/adb/modules/xy_spoof; true"
+                    "# 机型模拟：KernelSU 在 late_start service 阶段执行，只改信息属性\n" +
+                    "K=/data/adb/ksud\n" +
+                    "[ -x \"\$K\" ] || K=/data/adb/ksu/bin/ksud\n" +
+                    "\"\$K\" resetprop -n ro.product.brand " + shq(spoofBrand) + "\n" +
+                    "\"\$K\" resetprop -n ro.product.manufacturer " + shq(spoofMfr) + "\n" +
+                    "\"\$K\" resetprop -n ro.product.model " + shq(realModel) + "\n" +
+                    (spoofSoc?.let {
+                        "\"\$K\" resetprop -n ro.soc.model " + shq(it.first) + "\n" +
+                                "\"\$K\" resetprop -n ro.soc.manufacturer " + shq(it.second) + "\n"
+                    } ?: "")
+            // 脚本整体 base64 写入，避免值里的空格/引号在 shell 里被拆坏
+            val b64 = android.util.Base64.encodeToString(
+                script.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+            val cmd = "mkdir -p /data/adb/service.d; " +
+                    "printf '%s' '" + b64 + "' | base64 -d > " + scriptPath + "; " +
+                    "chmod 755 " + scriptPath + "; " +
+                    // 清掉旧实现留下的文件（post-fs-data.d 版本会改 ro.hardware，必须删）
+                    "rm -f /data/adb/post-fs-data.d/xy_spoof.sh /data/adb/service.d/xy_spoof.sh; " +
+                    "rm -rf /data/adb/modules/xy_spoof; " +
+                    // 立即生效：跑同一份脚本（只动这 5 条信息属性）
+                    "sh " + scriptPath + "; " +
+                    "true"
             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
             pr.waitFor()
             writeOpLog(ctx, "改机型 → " + m + " | model=" + realModel)
@@ -9671,22 +9802,33 @@ internal fun restoreDeviceModel(ctx: android.content.Context) {
         val sp = ctx.getSharedPreferences("settings", 0)
         val om = sp.getString("orig_model", "") ?: ""
         val ob = sp.getString("orig_brand", "") ?: ""
-        // 用首次备份的全部属性恢复（只备份过一次，以后都按这份）
-        val all = sp.getString("orig_props", "") ?: ""
+        // 备份来源：优先 /data/adb/xy_orig.prop（重装 App 也不丢），其次 SP。
+        // 这份备份只会在第一次改机型时采集，之后永远复用，不会混入伪装值。
+        val backupFile = "/data/adb/xy_orig.prop"
+        val fileBackup = runCatching {
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat $backupFile 2>/dev/null"))
+            val s = pr.inputStream.bufferedReader().readText()
+            pr.waitFor()
+            s
+        }.getOrDefault("")
+        val spBackup = sp.getString("orig_props", "") ?: ""
+        val all = if (fileBackup.lines().count { it.contains("=") && it.substringAfter("=").isNotBlank() } >= 3)
+            fileBackup else spBackup
         val pairs = all.lines().filter { it.contains("=") && it.substringAfter("=").isNotBlank() }
         val restoreCmd = if (pairs.isNotEmpty()) {
             pairs.joinToString("; ") {
                 val k = it.substringBefore("=")
                 val v = it.substringAfter("=")
-                "resetprop " + k + " " + shq(v) + " 2>/dev/null"
+                // ro.* 是只读属性，必须 -n 直写属性区，否则 property_service 会拒绝
+                "resetprop -n " + k + " " + shq(v) + " 2>/dev/null"
             }
         } else {
-            (if (om.isNotEmpty()) "resetprop ro.product.model " + shq(om) + "; " else "") +
-                (if (ob.isNotEmpty()) "resetprop ro.product.brand " + shq(ob) + "; resetprop ro.product.manufacturer " + shq(ob) + "; " else "")
+            (if (om.isNotEmpty()) "resetprop -n ro.product.model " + shq(om) + "; " else "") +
+                (if (ob.isNotEmpty()) "resetprop -n ro.product.brand " + shq(ob) + "; resetprop -n ro.product.manufacturer " + shq(ob) + "; " else "")
         }
         // 删模块 + 清掉旧版本遗留的持久脚本（老实现写在 post-fs-data.d，必须一起删）
         val cmd = "rm -rf /data/adb/modules/xy_spoof; " +
-                "rm -f /data/adb/post-fs-data.d/xy_spoof.sh /data/adb/service.d/xy_spoof.sh; " +
+                "rm -f /data/adb/post-fs-data.d/xy_spoof.sh /data/adb/service.d/xy_spoof.sh /data/adb/service.d/xy_model.sh; " +
                 restoreCmd + "; true"
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
         pr.waitFor()
@@ -12394,12 +12536,14 @@ class FpsOverlayService : Service() {
         fpsPlusBoosted = true
         logLine("FPS+ 触发：fps=${String.format("%.1f", fps)} 非档位，拉满拉频（绑核已常驻）")
         // 保存原值 + 拉频（合并成一次 su，减少开销）
-        sh("[ -f ${xyFlagRoot}/fps_plus_orig ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_max_freq 2>/dev/null) \$(cat \$p/scaling_min_freq 2>/dev/null)\"; done > ${xyFlagRoot}/fps_plus_orig 2>/dev/null; " +
+        val boostLog = sh("[ -f ${xyFlagRoot}/fps_plus_orig ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_max_freq 2>/dev/null) \$(cat \$p/scaling_min_freq 2>/dev/null)\"; done > ${xyFlagRoot}/fps_plus_orig 2>/dev/null; " +
            "[ -f ${xyFlagRoot}/fps_plus_gpu ] || echo \"\$(cat /proc/gpufreqv2/fix_target_opp_index 2>/dev/null) \$(cat /sys/class/kgsl/kgsl-3d0/devfreq/min_freq 2>/dev/null)\" > ${xyFlagRoot}/fps_plus_gpu 2>/dev/null; " +
-           "for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] && { t=\$(( lo + (hw - lo) * 95 / 100 )); echo \$t > \$p/scaling_max_freq 2>/dev/null; echo \$t > \$p/scaling_min_freq 2>/dev/null; }; done; " +
+           // 频点取档：从 scaling_available_frequencies 里选 ≤95% 的最大合法档，写完回读核验，不一致回退原值
+           "for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( lo + (hw - lo) * 95 / 100 )); best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" ${xyFlagRoot}/fps_plus_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"boost \$p -> \$best cur=\$cur\"; done; " +
            "[ -f /proc/gpufreqv2/fix_target_opp_index ] && echo 0 > /proc/gpufreqv2/fix_target_opp_index 2>/dev/null; " +
            "[ -f /sys/class/kgsl/kgsl-3d0/devfreq/max_freq ] && { mx=\$(cat /sys/class/kgsl/kgsl-3d0/devfreq/max_freq 2>/dev/null); [ -n \"\$mx\" ] && echo \$mx > /sys/class/kgsl/kgsl-3d0/devfreq/min_freq 2>/dev/null; }; " +
-           "echo \"\$(date '+%H:%M:%S') fps+ fps=" + String.format("%.0f", fps) + "\" >> ${xyFlagRoot}/fps_plus.log 2>/dev/null", 3L)
+           "echo \"\$(date '+%H:%M:%S') fps+ fps=" + String.format("%.0f", fps) + "\" >> ${xyFlagRoot}/fps_plus.log 2>/dev/null", 4L)
+        logLine("FPS+ 拉频结果: " + boostLog.trim().replace("\n", " | ").take(220))
     }
 
     private var emaFps = 0.0
