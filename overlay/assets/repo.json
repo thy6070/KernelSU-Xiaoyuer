@@ -13,5 +13,10 @@
   "repo": "qwq233/OhMyKeymint",
   "name": "Oh My Keymint",
   "desc": "keymint 扩展（TEE/密钥链），配合 Tricky Store 用"
+ },
+ {
+  "repo": "UtMostUR/AlwaysStrong-OMK",
+  "name": "AlwaysStrong",
+  "desc": "隐藏 BL：伪装 verifiedbootstate/flash.locked（OhMyKeymint 引擎版）"
  }
 ]
