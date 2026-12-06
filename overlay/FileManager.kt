@@ -5289,26 +5289,15 @@ private fun ProMaxIsland(
         }
     }
 
-    // iOS 风格收放：晃动时轻微放大再回弹（3 个振荡，幅度递减，带一点上浮）
+    // Island.kt motion: 1s bump/sway/lift envelope（11 月初的手感）
     val bounce = remember { Animatable(0f) }
     LaunchedEffect(expanded, selectedFile, swayTick) {
-        // 只在动画已结束（或基本结束）时重置；中断时从当前进度平滑接上，避免跳变
-        if (bounce.value > 0.96f || bounce.value < 0.02f) bounce.snapTo(0f)
-        // 慢 + Q 弹：阻尼比压低（回弹一到两次），刚度适中（时间轴拉长）
-        bounce.animateTo(
-            1f,
-            spring(dampingRatio = 0.66f, stiffness = 52f)
-        )
+        bounce.snapTo(0f)
+        bounce.animateTo(1f, tween(1000))
     }
     val bt = bounce.value
-    // 放大包络：前 20% 静止 → 峰值 1.06 → 缓慢回落（比之前更克制）
-    val bumpPhase = ((bt - 0.20f) / 0.80f).coerceIn(0f, 1f)
-    val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
-    val bump = 1f + 0.10f * bumpEnv
-    // 左右晃：幅度与频率保持原样，只跟着整体时间变慢
-    val sway = 10f * sin(bt * 4.6f) * (1f - bt) * (1f - bt) +
-        2.8f * sin(bt * 9.2f) * (1f - bt) * (1f - bt) * (1f - bt)
-    // 轻微上浮
+    val bump = 1f + 0.06f * sin(bt * PI.toFloat())
+    val sway = 6f * sin(bt * 9.424778f) * (1f - bt)
     val lift = -4f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
