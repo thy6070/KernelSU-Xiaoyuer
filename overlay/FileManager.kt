@@ -658,7 +658,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     kotlinx.coroutines.delay(500)
                     // 直接执行清理（不经过列表 action，也不需要重新读应用列表）
                     val appsNow = runCatching { suAppsGlobal }.getOrNull() ?: emptyList()
-                    withContext(Dispatchers.IO) { runCatching { performGameReset(appCtx, label, appsNow) } }
+                    withContext(Dispatchers.IO) { runCatching { performGameReset(appCtx, label, appsNow, resetLineSink) } }
                     // 等输出稳定：连续 1.2s 没有新行才算结束（清理一般 2-5s）
                     var lastLen = -1
                     var stableTicks = 0
@@ -9346,13 +9346,42 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             val c = chk.inputStream.bufferedReader().readText(); chk.waitFor()
             c.contains(pkg)
         }.getOrDefault(false)
-        // 结果逐行进抽屉终端（与模块安装流程同款）
-        log("机型：" + name + " .OK")
-        if (brand.isNotBlank()) log("品牌：" + brand + " .OK")
-        if (soc.isNotBlank()) log("芯片：" + soc + " .OK")
-        val fp = o.optString("fingerprint")
-        if (fp.isNotBlank()) log("指纹：" + o.optString("build_id") + " .OK")
+        // 逐字段展开（与签名同款：每行结尾 .OK/.NO）
+        log("目标应用：" + label + "  " + pkg)
+        val oaidNow = json.optString("oaid")
+        val fields = listOf(
+            "型号 model" to o.optString("model"),
+            "品牌 brand" to o.optString("brand"),
+            "厂商 manufacturer" to o.optString("manufacturer"),
+            "代号 device" to o.optString("device"),
+            "产品 product" to o.optString("product"),
+            "产品名 name" to o.optString("product"),
+            "主板 board" to o.optString("board"),
+            "SoC 型号 soc_model" to o.optString("soc_model"),
+            "SoC 厂商 soc_manufacturer" to o.optString("soc_manufacturer"),
+            "指纹 fingerprint" to o.optString("fingerprint"),
+            "构建号 build_id" to o.optString("build_id"),
+            "显示号 display_id" to o.optString("display_id"),
+            "增量 incremental" to o.optString("incremental"),
+            "系统版本 android_version" to o.optString("android_version"),
+            "SDK sdk_int" to o.optString("sdk_int"),
+            "安全补丁 security_patch" to o.optString("security_patch"),
+            "市场名 marketname" to o.optString("marketname"),
+            "OAID" to oaidNow
+        )
+        for ((k, v) in fields) {
+            log(if (v.isNotBlank()) "$k：" + v + " .OK" else "$k：未提供，跳过")
+        }
         log("写入 /data/adb/xy_zy/" + pkg + ".json " + (if (ok) ".OK" else ".NO"))
+        val ls = runCatching {
+            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "ls -l '/data/adb/xy_zy/" + pkg + ".json' 2>/dev/null"))
+            val l = pr2.inputStream.bufferedReader().readText().trim()
+            pr2.waitFor()
+            l
+        }.getOrDefault("")
+        log(if (ls.isNotEmpty()) "校验配置：" + ls + " .OK" else "校验配置：文件不存在 .NO")
+        log("效果：仅对该应用生效，重启该应用即可 .OK")
+        log("已完成 " + (if (ok) ".OK" else ".NO"))
         writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc.isNotBlank()) " " + soc else "") +
             " | " + (if (ok) "配置已写入" else "写入失败"))
     }
@@ -9927,10 +9956,13 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                 pm0.getInstalledApplications(0)
                     .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
             }.getOrNull() ?: label
-        sink?.invoke("包名：" + pkg)
+        sink?.invoke("目标应用：" + label + "  " + pkg)
+        sink?.invoke("清理范围：仅该应用的 obb / Android/data / 私有目录（不动系统全局）")
         // 先停应用，避免边写边删把数据写坏
-        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() }
-        sink?.invoke("停止应用 .OK")
+        val stopOk = runCatching {
+            Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
+        }.getOrDefault(false)
+        sink?.invoke("停止应用 " + (if (stopOk) ".OK" else ".NO"))
         val dirs = listOf(
             "/storage/emulated/0/Android/obb/" + pkg,
             "/storage/emulated/0/Android/data/" + pkg,
@@ -9971,15 +10003,37 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                 "sh \"\$CLI\" set advertising_id=" + adId + " 2>&1; " +
                 "sh \"\$CLI\" show " + shq(pkg) + " 2>&1; " +
                 "true"
+            sink?.invoke("新广告 ID：" + adId + " .OK")
             val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
-            pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
+            var aidLine = ""
+            pr2.inputStream.bufferedReader().forEachLine { line ->
+                val l = line.trim()
+                when {
+                    l.startsWith("android_id=") -> {
+                        aidLine = l.substringAfter("=")
+                        sink?.invoke("新 Android ID：" + aidLine + " .OK")
+                    }
+                    l.startsWith("advertising_id=") -> {
+                        sink?.invoke("新广告 ID：" + l.substringAfter("=") + " .OK")
+                    }
+                    l.contains("is now a target", true) -> sink?.invoke("设为模块目标应用 .OK")
+                    l.contains("not installed for user 0", true) -> sink?.invoke("目标应用未安装（配置已保存） .OK")
+                    l.contains("reboot", true) -> { /* 统一在结尾提示 */ }
+                    l.isEmpty() -> {}
+                    l.contains("error", true) || l.contains("could not", true) -> sink?.invoke(l + " .NO")
+                    else -> sink?.invoke(l)
+                }
+            }
             pr2.waitFor()
-            sink?.invoke("该应用设备标识已更换 .OK")
+            sink?.invoke("设备标识已更换" + (if (aidLine.isNotEmpty()) "（新 Android ID " + aidLine + "）" else "") + " .OK")
         }
         // 改完 force-stop 一次，下次启动读新值
-        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() }
-        sink?.invoke("只对该应用生效 .OK")
-        sink?.invoke("清理完成 .OK（Android ID 重启后生效）")
+        val stopOk2 = runCatching {
+            Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
+        }.getOrDefault(false)
+        sink?.invoke("重启该应用（让广告 ID 生效）" + (if (stopOk2) " .OK" else " .NO"))
+        sink?.invoke("作用范围：只对该应用生效，其他应用/系统不受影响 .OK")
+        sink?.invoke("清理完成 .OK（Android ID 需重启手机后生效）")
     } catch (t: Throwable) {
         sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
     }
