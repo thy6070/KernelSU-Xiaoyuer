@@ -28,44 +28,93 @@ private fun locLog(context: Context, msg: String) {
         val ts = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
         f.appendText(ts + " " + msg + "\n")
-    } catch (t: Throwable) {}
+    } catch (t: Throwable) {
+    }
 }
 
-/** Resolve a content:// uri back to a real file path (provider, fd, then document id). */
-internal fun contentPath(context: Context, uri: Uri): String? {
-    if (uri.scheme == "file") return uri.path
-    try {
-        context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex("_data")
-                if (index >= 0) {
-                    val path = cursor.getString(index)
-                    if (!path.isNullOrEmpty()) return path
+// ======================== URI → 真实路径 ========================
+
+/**
+ * documentId → 绝对路径。
+ * primary:Download/x.zip → /storage/emulated/0/Download/x.zip
+ * raw:/storage/...        → 原样
+ * 1234ABCD:Download/x     → /storage/1234ABCD/Download/x（SD 卡卷）
+ */
+private fun documentIdToPath(docId: String): String? {
+    val id = docId.trim()
+    if (id.isEmpty()) return null
+    if (id.startsWith("raw:")) {
+        val p = id.removePrefix("raw:")
+        return p.takeIf { it.startsWith("/") && java.io.File(it).exists() }
+    }
+    val idx = id.indexOf(':')
+    if (idx <= 0) return null
+    val vol = id.substring(0, idx)
+    val rel = id.substring(idx + 1).trimStart('/')
+    val root = when {
+        vol.equals("primary", true) -> "/storage/emulated/0"
+        vol.equals("home", true) -> "/storage/emulated/0"
+        vol.equals("downloads", true) -> "/storage/emulated/0/Download"
+        else -> "/storage/$vol"
+    }
+    val p = if (rel.isEmpty()) root else "$root/$rel"
+    return p.takeIf { java.io.File(it).exists() }
+}
+
+/**
+ * 尽最大努力把 content:// 还原成真实文件路径。
+ * 顺序：_data 列 → fd 的真实路径 → DocumentsContract → URI 字符串里的绝对路径 → documentId 段。
+ */
+private fun pathFromProvider(context: Context, uri: Uri): String? {
+    // 1) _data 列（老 provider 直接给路径）
+    runCatching {
+        context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val i = c.getColumnIndex("_data")
+                if (i >= 0) {
+                    val p = c.getString(i)
+                    if (!p.isNullOrEmpty() && p.startsWith("/") && java.io.File(p).exists()) return p
                 }
             }
         }
-    } catch (t: Throwable) {
     }
-    try {
+    // 2) 打开 fd 看内核给的规范路径（最可靠，但只有 open 成功时才有）
+    runCatching {
         context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
             val real = java.io.File("/proc/self/fd/" + pfd.fd).canonicalPath
-            if (!real.isNullOrEmpty() && real.startsWith("/") && !real.startsWith("/proc/")) {
-                return real
+            if (real.startsWith("/") && !real.startsWith("/proc/") && !real.startsWith("/dev/")) return real
+        }
+    }
+    // 3) DocumentsContract 的 documentId
+    runCatching {
+        val id = android.provider.DocumentsContract.getDocumentId(uri)
+        if (!id.isNullOrEmpty()) documentIdToPath(id)?.let { return it }
+    }
+    // 4) URI 字符串里直接写着绝对路径（QQ/迅雷的 external_files/... 就是这样）
+    runCatching {
+        val q = Uri.decode(uri.toString())
+        for (marker in listOf("/storage/emulated/0/", "/storage/", "/data/media/0/")) {
+            var from = 0
+            while (true) {
+                val at = q.indexOf(marker, from)
+                if (at < 0) break
+                val tail = q.substring(at).substringBefore('?')
+                if (java.io.File(tail).exists()) return tail
+                from = at + 1
             }
         }
-    } catch (t: Throwable) {
     }
-    try {
-        val docId = android.provider.DocumentsContract.getDocumentId(uri)
-        if (!docId.isNullOrEmpty()) {
-            val guess = if (docId.startsWith("raw:")) docId.removePrefix("raw:")
-            else "/storage/emulated/0/" + docId.substringAfter(':', docId)
-            return guess
+    // 5) path 段里带冒号的（document/primary%3ADownload%2Fx.zip）
+    runCatching {
+        for (seg in (uri.pathSegments ?: emptyList()).asReversed()) {
+            val dec = Uri.decode(seg)
+            if (dec.contains(':')) documentIdToPath(dec)?.let { return it }
         }
-    } catch (t: Throwable) {
     }
     return null
 }
+
+// ======================== 文件名 ========================
 
 internal fun contentName(context: Context, uri: Uri): String? {
     try {
@@ -74,115 +123,159 @@ internal fun contentName(context: Context, uri: Uri): String? {
                 val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                 if (index >= 0) {
                     val name = cursor.getString(index)
-                    if (!name.isNullOrEmpty()) return name
+                    if (!name.isNullOrEmpty()) return Uri.decode(name)
                 }
             }
         }
     } catch (t: Throwable) {
     }
-    return uri.lastPathSegment?.substringAfterLast('/')
+    val seg = uri.lastPathSegment ?: return null
+    return Uri.decode(seg).substringAfterLast('/').takeIf { it.isNotEmpty() }
 }
+
+// ======================== 来源应用的候选目录 ========================
 
 /** Per-app candidate roots: private data dirs plus each app's public download folder. */
 internal fun appRoots(pkg: String): List<String> {
-    val base = mutableListOf(
+    val roots = mutableListOf(
         "/storage/emulated/0/Android/data/$pkg",
-        "/storage/emulated/0/Android/media/$pkg"
+        "/storage/emulated/0/Android/media/$pkg",
+        "/storage/emulated/0/Android/obb/$pkg"
     )
-    val extra = when {
-        pkg.contains("xunlei") -> listOf("/storage/emulated/0/迅雷下载", "/storage/emulated/0/ThunderDownload", "/storage/emulated/0/Thunder")
-        pkg.contains("baidu.netdisk") -> listOf("/storage/emulated/0/BaiduNetdisk", "/storage/emulated/0/百度网盘")
-        pkg.contains("alicloud") -> listOf("/storage/emulated/0/阿里云盘", "/storage/emulated/0/AliyunDrive")
-        pkg.contains("quark") -> listOf("/storage/emulated/0/Quark", "/storage/emulated/0/夸克", "/storage/emulated/0/QuarkDownloads")
+    roots += when {
+        pkg.contains("xunlei") || pkg.contains("thunder") -> listOf(
+            "/storage/emulated/0/迅雷下载", "/storage/emulated/0/ThunderDownload",
+            "/storage/emulated/0/Thunder", "/storage/emulated/0/Xunlei"
+        )
+        pkg.contains("baidu.netdisk") -> listOf(
+            "/storage/emulated/0/BaiduNetdisk", "/storage/emulated/0/百度网盘"
+        )
+        pkg.contains("alicloud") || pkg.contains("alipan") -> listOf(
+            "/storage/emulated/0/阿里云盘", "/storage/emulated/0/AliyunDrive"
+        )
+        pkg.contains("quark") -> listOf(
+            "/storage/emulated/0/Quark", "/storage/emulated/0/夸克", "/storage/emulated/0/QuarkDownloads"
+        )
         pkg.contains("ucmobile") -> listOf("/storage/emulated/0/UCDownloads", "/storage/emulated/0/UC Downloads")
-        pkg.contains("tencent.mobileqq") -> listOf("/storage/emulated/0/tencent/QQfile_recv")
-        pkg.contains("tencent.mm") -> listOf("/storage/emulated/0/tencent/MicroMsg/Download")
-        pkg.contains("telegram") -> listOf("/storage/emulated/0/Telegram")
+        pkg.contains("tencent.mobileqq") -> listOf(
+            "/storage/emulated/0/tencent/QQfile_recv", "/storage/emulated/0/QQfile_recv"
+        )
+        pkg.contains("tencent.mm") -> listOf(
+            "/storage/emulated/0/tencent/MicroMsg/Download", "/storage/emulated/0/Download/WeiXin"
+        )
+        pkg.contains("telegram") -> listOf(
+            "/storage/emulated/0/Telegram", "/storage/emulated/0/Android/data/$pkg/files"
+        )
         pkg.contains("pikpak") -> listOf("/storage/emulated/0/PikPak")
         pkg.contains("115") -> listOf("/storage/emulated/0/115")
+        pkg.contains("browser") || pkg.contains("chrome") || pkg.contains("firefox") ||
+            pkg.contains("edge") || pkg.contains("microsoft.emmx") -> listOf(
+            "/storage/emulated/0/Download", "/storage/emulated/0/Browser", "/storage/emulated/0/browser"
+        )
+        pkg.contains("dingtalk") -> listOf("/storage/emulated/0/DingTalk")
+        pkg.contains("wework") || pkg.contains("wxwork") -> listOf("/storage/emulated/0/WeWork")
         else -> emptyList()
     }
-    base.addAll(extra)
-    base.addAll(listOf("/storage/emulated/0/Download", "/storage/emulated/0/Downloads"))
-    return base
+    roots += listOf("/storage/emulated/0/Download", "/storage/emulated/0/Downloads")
+    return roots
 }
 
-/** Resolve with fallbacks: provider path, then a name search across storage. */
+// ======================== 并行查找 ========================
+
+/** 在所有存在的目录里并行 find，命中即返回（一次 su 进程） */
+private fun parallelFind(roots: List<String>, name: String, depth: Int): String? {
+    val existing = roots.filter { runCatching { java.io.File(it).isDirectory }.getOrDefault(false) }
+    if (existing.isEmpty()) return null
+    val safe = name.replace("'", "")
+    val sb = StringBuilder()
+    existing.forEach { r ->
+        sb.append("find '").append(r).append("' -maxdepth ").append(depth)
+            .append(" -iname '").append(safe).append("' -print -quit 2>/dev/null & ")
+    }
+    sb.append("wait")
+    return runCatching {
+        Shell.cmd(sb.toString()).exec().out
+            .firstOrNull { it.isNotBlank() && it.trim().startsWith("/") }?.trim()
+    }.getOrNull()
+}
+
+/**
+ * 所有候选目录 + 全盘同时扫（一次 su 进程）。
+ * 每个 find 命中第一个就退出（-print -quit），全盘带 timeout 兜底。
+ */
+private fun parallelFindWithFullScan(roots: List<String>, name: String, depth: Int): String? {
+    val safe = name.replace("'", "")
+    val sb = StringBuilder("{ ")
+    roots.filter { runCatching { java.io.File(it).isDirectory }.getOrDefault(false) }.forEach { r ->
+        sb.append("find '").append(r).append("' -maxdepth ").append(depth)
+            .append(" -iname '").append(safe).append("' -print -quit 2>/dev/null & ")
+    }
+    sb.append("timeout 12 find /storage/emulated/0 -maxdepth 8 -iname '").append(safe)
+        .append("' -print -quit 2>/dev/null & ")
+    sb.append("wait; }")
+    return runCatching {
+        Shell.cmd(sb.toString()).exec().out
+            .firstOrNull { it.isNotBlank() && it.trim().startsWith("/") }?.trim()
+    }.getOrNull()
+}
+
+// ======================== 主入口 ========================
+
+/**
+ * 把 content:// 还原成真实文件路径。
+ * 只做「找到文件实际位置」，找不到就返回 null —— 不再复制到 cache 充数。
+ */
 internal fun resolveUri(context: Context, uri: Uri, referrerPackage: String? = null): String? {
     locLog(context, "=== 定位开始 uri=" + uri + " 来源=" + (referrerPackage ?: "未知"))
-    val direct = contentPath(context, uri)
+
+    // 1) URI 自带的信息里能不能直接推出真实路径
+    val direct = pathFromProvider(context, uri)
     locLog(context, "1 直读路径=" + (direct ?: "无"))
     if (direct != null) return direct
+
+    // 2) 文件名（后续所有扫描都靠它）
     val name = contentName(context, uri)
     locLog(context, "2 文件名=" + (name ?: "取不到"))
-    if (name == null) { locLog(context, "失败：拿不到文件名，无法继续"); return null }
+    if (name.isNullOrBlank()) {
+        locLog(context, "失败：拿不到文件名")
+        return null
+    }
+
+    // 3) 根目录同名文件
     val atRoot = java.io.File("/storage/emulated/0/" + name)
-    if (atRoot.isFile) { locLog(context, "3 根目录命中=" + atRoot.absolutePath); return atRoot.absolutePath }
-    val safe = name.replace("'", "")
-    // the app that handed us the file keeps it in its own folders
+    if (atRoot.isFile) {
+        locLog(context, "3 根目录命中=" + atRoot.absolutePath)
+        return atRoot.absolutePath
+    }
+
+    // 4) 来源目录 + 私有目录 + 常用目录 + 全盘，一次 su 全部并行扫
+    //    谁先命中就返回谁：总耗时是最慢的那个，不是所有步骤相加
     val fromApp = referrerPackage?.let { appRoots(it) } ?: emptyList()
-    locLog(context, "4 来源目录候选=" + fromApp.size + " 个：" + fromApp.joinToString(" | "))
-    for (root in fromApp) {
-        val hit = runCatching {
-            Shell.cmd("find '$root' -maxdepth 7 -name '$safe' 2>/dev/null | head -n1")
-                .exec().out.firstOrNull { it.isNotBlank() }?.trim()
-        }.getOrNull()
-        locLog(context, "  扫 " + root + " -> " + (hit?.ifEmpty { null } ?: "未命中"))
-        if (!hit.isNullOrEmpty()) { locLog(context, "命中：" + hit); return hit }
-    }
-    // apps like QQ keep the shared file in their private cache (root can see it)
-    referrerPackage?.let { pkg ->
-        val hit = runCatching {
-            Shell.cmd("find /data/data/$pkg -maxdepth 7 -name '$safe' 2>/dev/null | head -n1")
-                .exec().out.firstOrNull { it.isNotBlank() }?.trim()
-        }.getOrNull()
-        locLog(context, "5 私有目录 /data/data/" + pkg + " -> " + (hit?.ifEmpty { null } ?: "未命中"))
-        if (!hit.isNullOrEmpty()) { locLog(context, "命中：" + hit); return hit }
-    }
-    // shallow scan of the usual download spots first, then a bounded deep scan
+    val priv = if (!referrerPackage.isNullOrBlank()) listOf(
+        "/data/user/0/$referrerPackage",
+        "/data/data/$referrerPackage",
+        "/data/media/0/Android/data/$referrerPackage"
+    ) else emptyList()
     val quick = listOf(
         "/storage/emulated/0/Download",
+        "/storage/emulated/0/Downloads",
         "/storage/emulated/0/tencent",
         "/storage/emulated/0/Android/data/com.tencent.mobileqq",
         "/storage/emulated/0/Android/data/com.tencent.mm",
+        "/storage/emulated/0/Android/media/com.tencent.mm",
         "/storage/emulated/0/Telegram",
-        "/storage/emulated/0/Android/data/org.telegram.messenger",
-        "/storage/emulated/0/Android/media/org.telegram.messenger",
         "/storage/emulated/0/UCDownloads",
-        "/data/user/0/com.tencent.THY/files"
+        "/storage/emulated/0/迅雷下载",
+        "/storage/emulated/0/ThunderDownload",
+        "/storage/emulated/0/BaiduNetdisk",
+        "/storage/emulated/0/Quark"
     )
-    for (root in quick) {
-        val hit = runCatching {
-            Shell.cmd("find '$root' -maxdepth 5 -name '$safe' 2>/dev/null | head -n1")
-                .exec().out.firstOrNull { it.isNotBlank() }?.trim()
-        }.getOrNull()
-        if (!hit.isNullOrEmpty()) { locLog(context, "6 常用目录命中 " + root + " -> " + hit); return hit }
-    }
-    locLog(context, "6 常用目录全部未命中")
-    val deep = try {
-        Shell.cmd("timeout 6 find /storage/emulated/0 -maxdepth 6 -name '$safe' 2>/dev/null | head -n1")
-            .exec().out.firstOrNull { it.isNotBlank() }?.trim()
-    } catch (t: Throwable) {
-        null
-    }
-    locLog(context, "7 全局深扫 -> " + (deep?.ifEmpty { null } ?: "未命中"))
-    if (!deep.isNullOrEmpty()) return deep
-    // last resort: copy the stream into our own cache so the file is still usable
-    return try {
-        val dir = java.io.File(context.cacheDir, "locate").apply { mkdirs() }
-        val target = java.io.File(dir, name.replace("/", "_"))
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { out -> input.copyTo(out) }
-        }
-        if (target.isFile && target.length() > 0) {
-            locLog(context, "8 兜底复制成功 -> " + target.absolutePath)
-            target.absolutePath
-        } else {
-            locLog(context, "8 兜底复制失败：文件为空")
-            null
-        }
-    } catch (t: Throwable) {
-        locLog(context, "8 兜底复制异常: " + (t.message ?: ""))
-        null
-    }
+    val allRoots = (fromApp + priv + quick).distinct()
+    locLog(context, "4 并行扫描 " + allRoots.size + " 个目录 + 全盘（限时 12s）")
+    val hit = parallelFindWithFullScan(allRoots, name, 9)
+    locLog(context, "4 扫描 -> " + (hit ?: "未命中"))
+    if (hit != null) return hit
+
+    locLog(context, "定位失败：文件不在设备上（可能还在下载或已被移动/删除）")
+    return null
 }

@@ -2684,6 +2684,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             suConfirmHandler?.invoke(pkgTmp, uidTmp, labelTmp, signedTmp)
                         }
                     },
+                    "ZY 改机型" to {
+                        appMenuPkg = null
+                        openZyModelPicker(appCtx, amPkg, appMenuLabel)
+                    },
                     "提取" to { appMenuPkg = null; appMenuExtract(amPkg, appMenuLabel) },
                     "普通目录" to {
                         appMenuPkg = null
@@ -4641,14 +4645,29 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                             )
                             // 双指缩放字号（Compose 手势被 AndroidView 拦截，这里用原生检测）
+                            // 缩放：过程中只做 scaleX/scaleY 视觉预览（GPU 变换，不触发重新布局），
+                            // 松手才真正改 textSize —— 大文件下每帧改字号会卡死
+                            var tmpScale = 1f
+                            val selfEdit = this   // EditText 自身，下面匿名类里要用
                             val sg = android.view.ScaleGestureDetector(vctx,
                                 object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
                                     override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
-                                        editFontScale = (editFontScale * d.scaleFactor).coerceIn(0.6f, 3f)
-                                        textSize = 12f * editFontScale
-                                        // 行号栏字号跟着一起缩放（否则行号和内容对不齐）
-                                        gutter.textSize = 12f * editFontScale
+                                        tmpScale *= d.scaleFactor
+                                        val clamped = tmpScale.coerceIn(0.5f, 3f)
+                                        selfEdit.scaleX = clamped
+                                        selfEdit.scaleY = clamped
                                         return true
+                                    }
+                                    override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
+                                        val target = (editFontScale * tmpScale).coerceIn(0.6f, 3f)
+                                        tmpScale = 1f
+                                        selfEdit.scaleX = 1f
+                                        selfEdit.scaleY = 1f
+                                        if (kotlin.math.abs(target - editFontScale) < 0.01f) return
+                                        editFontScale = target
+                                        selfEdit.textSize = 12f * editFontScale
+                                        gutter.textSize = 12f * editFontScale
+                                        rebuildGutter()
                                     }
                                 })
                             setOnTouchListener { v, ev ->
@@ -4667,13 +4686,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
                             // 行号：行数变化就重建（最多 9999 行，避免超大文件卡）
                             fun rebuildGutter() {
-                                // 只有「有内容的行」才显示行号；空行留空（保持行位置对齐）
+                                // 每行都编号（含空行）：之前空行只补空格不编号，
+                                // 文件空行一多行号就"少一截"，而且和正文对不齐
                                 val lines = text?.toString()?.split('\n') ?: emptyList()
                                 val sb = StringBuilder()
-                                var num = 0
-                                lines.take(9999).forEachIndexed { idx, ln ->
+                                lines.take(99999).forEachIndexed { idx, _ ->
                                     if (idx > 0) sb.append('\n')
-                                    if (ln.isNotBlank()) { num++; sb.append(num) } else { sb.append(' ') }
+                                    sb.append(idx + 1)
                                 }
                                 gutter.text = sb
                             }
@@ -5031,7 +5050,7 @@ private fun ProMaxIsland(
                 try {
                     // 官方做法：一次 `ksud module list`，输出 JSON（含 enabled/web/action 等）
                     // 之前 per-module 跑 3 次 su，模块一多就容易有个别超时 → prop 为空 → 模块不显示
-                    val libKsud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
                     val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                     val json = Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
                     val arr = runCatching { org.json.JSONArray(json.ifBlank { "[]" }) }.getOrNull()
@@ -5627,12 +5646,13 @@ private fun ProMaxIsland(
                             .background(Color(0xFF007AFF))
                             .clickable {
                                 val op = pendingUndo
-                                // 和导航面板切换同款：navClosing 过渡 → 面板带回弹地收起
-                                pendingUndo = null
+                                // 先只关可见性：内容（pendingUndo）留着，shrinkVertically 才有东西可缩
                                 undoPanelOnly = false
                                 reopenScope.launch {
                                     navClosing = true
-                                    kotlinx.coroutines.delay(110)
+                                    // 等浮层收起动画播完，再清内容 → 否则缩的是空容器，看不到收起
+                                    kotlinx.coroutines.delay(280)
+                                    pendingUndo = null
                                     navMode = false
                                     navTarget = null
                                     navClosing = false
@@ -5763,7 +5783,7 @@ private fun ProMaxIsland(
                 val panelScale by transition.animateFloat(
                     transitionSpec = { androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 210f) },
                     label = "panelScale"
-                ) { visible -> if (visible) 1f else 0.92f }
+                ) { state -> if (state == androidx.compose.animation.EnterExitState.Visible) 1f else 0.92f }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -9456,6 +9476,82 @@ internal fun changeDeviceModel(ctx: android.content.Context) {
     }
 }
 
+/**
+ * ZY 改机型：只对选中的应用生效。
+ * 把目标机型/芯片写进 /data/adb/xy_zy/<pkg>.json，由 Zygisk 模块在该应用进程里读取并伪造。
+ * 不写系统属性、不动其他应用，所以不需要重启整机。
+ */
+internal fun openZyModelPicker(ctx: android.content.Context, pkg: String, label: String) {
+    val models = listOf(
+        "【一加】OnePlus 15",
+        "【iQOO】iQOO 15 Ultra",
+        "【OPPO】Find X9 Ultra",
+        "【vivo】X300 Ultra",
+        "【荣耀】Magic 8 Pro",
+        "【华为】MatePad 11.5 S 2025",
+        "【红米】REDMI K Pad 2"
+    )
+    uiPickerTitle = "ZY 改机型 · " + label
+    uiPickerIcons = null
+    uiPickerMarks = emptyMap()
+    uiPicker = models
+    uiPickerAction = zyPick@{ sel ->
+        val name = sel.replace(Regex("^【[^】]*】"), "").trim()
+        val brandCn = Regex("^【([^】]*)】").find(sel)?.groupValues?.get(1) ?: ""
+        val brand = when (brandCn) {
+            "一加" -> "OnePlus"; "OPPO" -> "OPPO"; "vivo" -> "vivo"
+            "荣耀" -> "HONOR"; "华为" -> "HUAWEI"; "红米" -> "Redmi"
+            "小米" -> "Xiaomi"; "iQOO" -> "iQOO"; else -> brandCn
+        }
+        val soc = socForBrand(name)
+        val json = buildString {
+            append("{\"model\":\"").append(name).append("\",")
+            append("\"brand\":\"").append(brand).append("\",")
+            append("\"manufacturer\":\"").append(brand).append("\"")
+            if (soc != null) {
+                append(",\"soc\":\"").append(soc.first).append("\",")
+                append("\"socManufacturer\":\"").append(soc.second).append("\"")
+            }
+            append("}")
+        }
+        val b64 = android.util.Base64.encodeToString(json.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val cmd = "mkdir -p /data/adb/xy_zy; " +
+            "printf '%s' '" + b64 + "' | base64 -d > '/data/adb/xy_zy/" + pkg + ".json'; " +
+            "chmod 644 '/data/adb/xy_zy/" + pkg + ".json'; " +
+            "true"
+        val ok = runCatching {
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+            val o = pr.inputStream.bufferedReader().readText()
+            pr.waitFor()
+            val chk = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                "ls -l '/data/adb/xy_zy/" + pkg + ".json' 2>/dev/null"))
+            val c = chk.inputStream.bufferedReader().readText(); chk.waitFor()
+            c.contains(pkg)
+        }.getOrDefault(false)
+        writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc != null) " " + soc.first else "") +
+            " | " + (if (ok) "配置已写入" else "写入失败"))
+        android.widget.Toast.makeText(ctx,
+            if (ok) "已设置：" + name + "\n仅对 " + label + " 生效" + (if (soc != null) "\n芯片 " + soc.first else "")
+            else "写入失败，请检查 root",
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
+/** 机型名 → (芯片型号, 芯片厂商)，尽力匹配现有表 */
+internal fun socForBrand(name: String): Pair<String, String>? {
+    val guess = when {
+        name.contains("OnePlus 15") -> "PLK110"
+        name.contains("iQOO 15 Ultra") -> "V2546A"
+        name.contains("Find X9 Ultra") -> "PMA120"
+        name.contains("X300 Ultra") -> "V2547DA"
+        name.contains("Magic 8 Pro") -> "BKQ-AN90"
+        name.contains("MatePad 11.5") -> "SLG-W50"
+        name.contains("K Pad 2") -> "26048RP6AC"
+        else -> ""
+    }
+    return socFor(guess)
+}
+
 // 安装 OhMyKeymint（内置 zip → ksud install，模块列表不显示）
 
 internal fun repoOpenPicker(ctx: android.content.Context) {
@@ -10911,6 +11007,65 @@ class FpsOverlayService : Service() {
         return Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.]+").find(wout)?.groupValues?.get(1) ?: ""
     }
 
+    // ===== ZY 改机型：按应用套用 /data/adb/xy_zy/<pkg>.json =====
+    private var zyAppliedPkg = ""
+    private var zyBackup = ""   // 套用前的原值：model|brand|manufacturer|soc|socManu
+
+    private fun applyZyModelFor(pkg: String) {
+        if (pkg == zyAppliedPkg) return
+        // 先恢复上一个应用的原值
+        if (zyAppliedPkg.isNotEmpty()) {
+            val b = zyBackup
+            if (b.isNotEmpty()) {
+                val f = b.split("|")
+                if (f.size >= 5) {
+                    sh("""
+                        for kv in "ro.product.model=${f[0]}" "ro.product.brand=${f[1]}" "ro.product.manufacturer=${f[2]}" "ro.soc.model=${f[3]}" "ro.soc.manufacturer=${f[4]}"; do
+                          k=${'$'}{kv%%=*}; v=${'$'}{kv#*=}
+                          [ -n "${'$'}v" ] && /data/adb/ksud resetprop -n "${'$'}k" "${'$'}v" 2>/dev/null
+                        done
+                    """, 2L)
+                }
+            }
+            logLine("ZY改机型：离开 " + zyAppliedPkg + "，恢复原值")
+            zyAppliedPkg = ""
+            zyBackup = ""
+        }
+        // 读这个应用的配置
+        val conf = sh("cat /data/adb/xy_zy/" + pkg + ".json 2>/dev/null", 2L).trim()
+        if (conf.isEmpty()) return
+        fun field(k: String): String =
+            Regex("\"" + k + "\"\\s*:\\s*\"([^\"]*)\"").find(conf)?.groupValues?.get(1) ?: ""
+        val model = field("model")
+        val brand = field("brand")
+        val manu = field("manufacturer")
+        val soc = field("soc")
+        val socManu = field("socManufacturer")
+        if (model.isEmpty() && soc.isEmpty()) return
+        // 记原值
+        val origModel = sh("getprop ro.product.model", 1L).trim()
+        val origBrand = sh("getprop ro.product.brand", 1L).trim()
+        val origManu = sh("getprop ro.product.manufacturer", 1L).trim()
+        val origSoc = sh("getprop ro.soc.model", 1L).trim()
+        val origSocManu = sh("getprop ro.soc.manufacturer", 1L).trim()
+        zyBackup = origModel + "|" + origBrand + "|" + origManu + "|" + origSoc + "|" + origSocManu
+        val cmd = StringBuilder()
+        if (model.isNotEmpty()) {
+            cmd.append("/data/adb/ksud resetprop -n ro.product.model '").append(model).append("'; ")
+        }
+        if (brand.isNotEmpty()) {
+            cmd.append("/data/adb/ksud resetprop -n ro.product.brand '").append(brand).append("'; ")
+            cmd.append("/data/adb/ksud resetprop -n ro.product.manufacturer '").append(manu.ifEmpty { brand }).append("'; ")
+        }
+        if (soc.isNotEmpty()) {
+            cmd.append("/data/adb/ksud resetprop -n ro.soc.model '").append(soc).append("'; ")
+            cmd.append("/data/adb/ksud resetprop -n ro.soc.manufacturer '").append(socManu).append("'; ")
+        }
+        sh(cmd.toString(), 2L)
+        zyAppliedPkg = pkg
+        logLine("ZY改机型：" + pkg + " → " + model + (if (soc.isNotEmpty()) " / " + soc else ""))
+    }
+
     // 系统界面/桌面/设置：不参与帧率采集
     private fun isSystemUiPackage(pkg: String): Boolean {
         if (pkg.startsWith("com.android.systemui")) return true
@@ -10937,6 +11092,8 @@ class FpsOverlayService : Service() {
             lastPkgRefresh = now
             val m = Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.]+").find(actOut)
             if (m != null) activePkg = m.groupValues[1]
+            // ZY 改机型：目标游戏在前台时套用配置，切走就恢复
+            if (activePkg.isNotEmpty()) applyZyModelFor(activePkg)
         }
         // 任何前台 App 都采集（不再用游戏白名单限制，否则小厂游戏/模拟器一律不显示）
         if (activePkg.isEmpty()) {
