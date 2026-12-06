@@ -5296,9 +5296,9 @@ private fun ProMaxIsland(
         bounce.animateTo(1f, tween(1000))
     }
     val bt = bounce.value
-    val bump = 1f + 0.06f * sin(bt * PI.toFloat())
-    val sway = 6f * sin(bt * 9.424778f) * (1f - bt)
-    val lift = -4f * sin(bt * PI.toFloat())
+    val bump = 1f + 0.088f * sin(bt * PI.toFloat())
+    val sway = 10f * sin(bt * 9.424778f) * (1f - bt)
+    val lift = -6f * sin(bt * PI.toFloat())
 
     // Island.kt ball choreography
     val wingPress = remember { Animatable(0f) }
