@@ -7344,35 +7344,7 @@ private fun ModeButton(
             val enabling = on
             writeFpsLog(ctx3, "点击: FPS+ " + if (enabling) "开" else "关")
             ctx3.getSharedPreferences("settings", 0).edit().putBoolean("fps_plus", enabling).apply()
-            // 开启时一次性把刷新率锁到面板最高（之后不再重复写）；关闭时恢复自动
-            scope2.launch {
-                withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        fun su(c: String): String {
-                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", c))
-                            val o = pr.inputStream.bufferedReader().readText()
-                            pr.waitFor()
-                            return o
-                        }
-                        if (enabling) {
-                            val hz = try {
-                                val dm = ctx3.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
-                                dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                                    .supportedModes.maxOfOrNull { it.refreshRate }?.toInt() ?: 120
-                            } catch (t: Throwable) { 120 }
-                            su("settings put system peak_refresh_rate " + hz + "; settings put system min_refresh_rate " + hz)
-                            val back = su("settings get system peak_refresh_rate").trim()
-                            writeFpsLog(ctx3, "FPS+ 强制最高刷 -> " + hz + "Hz 回读=" + back)
-                        } else {
-                            su("settings delete system peak_refresh_rate; settings delete system min_refresh_rate")
-                            writeFpsLog(ctx3, "FPS+ 关闭，刷新率恢复自动")
-                        }
-                    } catch (t: Throwable) {
-                        writeFpsLog(ctx3, "FPS+ 刷新率操作失败: " + (t.message ?: ""))
-                    }
-                }
-            }
-            latencyMsg = if (enabling) "已开启（按实时帧率调节，刷新率已锁最高）" else "已关闭（刷新率恢复自动）"
+            latencyMsg = if (enabling) "已开启（按实时帧率调节）" else "已关闭"
             return@LaunchedEffect
         }
         if (title == "禁用温控") {
