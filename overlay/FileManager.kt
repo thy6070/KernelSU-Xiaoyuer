@@ -677,6 +677,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     resetLineSink = null
                     termDrawer = (termDrawer ?: "") + "重置 " + label + " .OK\n已完成 .OK\n"
+                    // 把每一项的成败落到操作日志（.OK / .NO 计数 + 完整输出）
+                    runCatching {
+                        val all = termDrawer ?: ""
+                        val okN = all.lines().count { it.contains(".OK") }
+                        val noN = all.lines().count { it.contains(".NO") }
+                        writeOpLog(appCtx, "重置 " + label + "：成功 " + okN + " 项，失败 " + noN + " 项\n" + all.take(1200))
+                    }
                     val askResetReboot: () -> Unit = {
                         runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
                         pickConfirmOk = "重启"; pickConfirmAccentWord = "重启"; pickConfirmAccentColor = 0xFF007AFF
@@ -1246,8 +1253,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             val o = pr.inputStream.bufferedReader().readText().trim(); pr.waitFor(); o
                                         }
                                 }.getOrDefault("")
+                                // 抽屉第一行用模块自己的图标（module.prop 的 icon=），没有就置空而不是留着旧图标
+                                val zipIcon = runCatching { repoReadModuleIcon(java.io.File(p)) }.getOrNull()
                                 withContext(Dispatchers.Main) {
                                     termDrawerTitle = file
+                                    termDrawerIcon = zipIcon
                                     termDrawer = file + "\n" +
                                         "安装包：".padEnd(0) + p + "\n" +
                                         "模块 id：" + (zipId.ifEmpty { "（无法读取 module.prop）" }) + "\n" +
@@ -3668,6 +3678,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 var baseLog = "模块：" + name0 + "\n" +
                                                     "仓库：" + repo0 + "\n" +
                                                     (if (desc0.isNotBlank()) "说明：" + desc0 + "\n" else "")
+                                                // 关键：先把抽屉拉起来（之前只建了 baseLog 没赋值给 termDrawer，抽屉根本没开）
+                                                termDrawer = baseLog
                                                 var zipFile: java.io.File? = null
                                                 var displayName = name0
                                                 fun log2(s: String) { baseLog += s + "\n"; termDrawer = baseLog }
@@ -3759,6 +3771,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                             displayName = prop.first
                                                             log2("模块：" + prop.first + (if (prop.second.isNotBlank()) " " + prop.second else "") + " .OK")
                                                         }
+                                                        // 抽屉第一行显示模块自己的图标（之前残留的是本软件图标）
+                                                        val modIcon = withContext(Dispatchers.IO) { repoReadModuleIcon(dest) }
+                                                        if (modIcon != null) termDrawerIcon = modIcon
                                                         pickConfirmOk = "安装"
                                                         pickConfirmAccentWord = null
                                                         pickConfirm = "下载完成" to { doInstall() }
@@ -5014,18 +5029,48 @@ private fun ProMaxIsland(
         if (navTarget == "module") {
             modules = withContext(Dispatchers.IO) {
                 try {
-                    val ids = Shell.cmd("ls -1 /data/adb/modules 2>/dev/null").exec().out
-                        // 不再过滤 oh_my_keymint，显示全部模块
-                        .filter { it.isNotBlank() }
-                    ids.mapNotNull { id ->
-                        val prop = Shell.cmd("cat /data/adb/modules/$id/module.prop 2>/dev/null").exec().out
-                        if (prop.isEmpty()) null else {
-                            val map = prop.mapNotNull { line ->
-                                val i = line.indexOf('=')
-                                if (i > 0) line.substring(0, i).trim() to line.substring(i + 1).trim() else null
+                    // 官方做法：一次 `ksud module list`，输出 JSON（含 enabled/web/action 等）
+                    // 之前 per-module 跑 3 次 su，模块一多就容易有个别超时 → prop 为空 → 模块不显示
+                    val libKsud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
+                    val json = Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
+                    val arr = runCatching { org.json.JSONArray(json.ifBlank { "[]" }) }.getOrNull()
+                    if (arr != null) {
+                        (0 until arr.length()).mapNotNull { i ->
+                            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                            val id = o.optString("id")
+                            if (id.isBlank()) return@mapNotNull null
+                            ModItem(
+                                id = id,
+                                name = o.optString("name").ifBlank { id },
+                                version = o.optString("version"),
+                                desc = o.optString("description"),
+                                disabled = o.optString("enabled") == "false",
+                                author = o.optString("author"),
+                                updateJson = o.optString("updateJson"),
+                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0
+                            )
+                        }
+                    } else {
+                        // 兜底：ksud 不可用时，仍用一条 shell 读完（不是每个模块一次）
+                        val dump = Shell.cmd(
+                            "for d in /data/adb/modules/*/; do " +
+                                "id=\${d%/}; id=\${id##*/}; " +
+                                "dis=0; [ -e \"\$d/disable\" ] && dis=1; " +
+                                "p=\$(cat \"\$d/module.prop\" 2>/dev/null | tr '\\n' '\\001'); " +
+                                "echo \"@@@\$id@@@\$dis@@@\$p\"; done"
+                        ).exec().out
+                        dump.filter { it.startsWith("@@@") }.mapNotNull { line ->
+                            val parts = line.split("@@@")
+                            if (parts.size < 4) return@mapNotNull null
+                            val id = parts[1].trim()
+                            if (id.isEmpty()) return@mapNotNull null
+                            val disabled = parts[2].trim() == "1"
+                            val prop = parts[3].replace('\u0001', '\n')
+                            val map = prop.lines().mapNotNull { l ->
+                                val i = l.indexOf('=')
+                                if (i > 0) l.substring(0, i).trim() to l.substring(i + 1).trim() else null
                             }.toMap()
-                            val disabled = Shell.cmd("test -e /data/adb/modules/$id/disable && echo yes").exec()
-                                .out.joinToString("").contains("yes")
                             ModItem(
                                 id = id,
                                 name = map["name"] ?: id,
@@ -5250,7 +5295,7 @@ private fun ProMaxIsland(
         // iOS 手感：阻尼更高（不过冲）、刚度略降（更从容）
         bounce.animateTo(
             1f,
-            spring(dampingRatio = 0.85f, stiffness = 40f)
+            spring(dampingRatio = 0.72f, stiffness = 100f)
         )
     }
     val bt = bounce.value
@@ -5415,8 +5460,6 @@ private fun ProMaxIsland(
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
-                // 和文件管理器返回上一级的行入场同款：动画初期模糊，收敛时渐变清晰
-                .then(if (bt < 0.98f) Modifier.blur(((1f - bt) * 3f).coerceIn(0f, 3f).dp) else Modifier)
                 .clip(RoundedCornerShape(34.dp))
                 .background(Color.Black)
                 .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(34.dp))
@@ -5560,13 +5603,14 @@ private fun ProMaxIsland(
                 visible = undoPanelOnly && pendingUndo != null,
                 // 与其他按钮/面板同一套：高度伸缩 + 淡入淡出
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = tween(400, easing = zyEase),
+                    // 尺寸变化带弹性：快起、轻微过冲、稳住（iOS 灵动岛那种 Q 弹）
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 210f),
                     expandFrom = Alignment.Top
-                ) + fadeIn(tween(240)),
+                ) + fadeIn(tween(200)),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = tween(360, easing = zyEase),
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 240f),
                     shrinkTowards = Alignment.Top
-                ) + fadeOut(tween(220))
+                ) + fadeOut(tween(180))
             ) {
             // 有可撤销操作：展开面板顶部显示蓝色大按钮
             if (navTarget == null && pendingUndo != null) {
@@ -5705,22 +5749,29 @@ private fun ProMaxIsland(
             AnimatedVisibility(
                 visible = (navMode || navTarget != null) && !navClosing,
                 enter = expandVertically(
-                    // 从胶囊底部向下长出来
-                    animationSpec = tween(400, easing = zyEase),
+                    // 从胶囊底部向下长出来，带弹性过冲
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 210f),
                     expandFrom = Alignment.Top
-                ) + fadeIn(tween(240)),
-                // 收回胶囊里（放慢一点，收得从容）
+                ) + fadeIn(tween(200)),
+                // 收回胶囊里，收得快一点更利落
                 exit = shrinkVertically(
-                    animationSpec = tween(360, easing = zyEase),
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 240f),
                     shrinkTowards = Alignment.Top
-                ) + fadeOut(tween(220))
+                ) + fadeOut(tween(180))
             ) {
-                // 内容入场动画已回退（只用 AnimatedVisibility 的 expandVertically + fadeIn）
+                // 内容：从 0.92 放大到 1（顶部为原点），配合高度弹性，像从胶囊里长出来
+                val panelScale by transition.animateFloat(
+                    transitionSpec = { androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 210f) },
+                    label = "panelScale"
+                ) { visible -> if (visible) 1f else 0.92f }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // 面板内容跟胶囊同步：展开/收起时从模糊渐清
-                        .then(if (bt < 0.98f) Modifier.blur(((1f - bt) * 3f).coerceIn(0f, 3f).dp) else Modifier)
+                        .graphicsLayer {
+                            scaleX = panelScale
+                            scaleY = panelScale
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        }
                         .animateContentSize(animationSpec = tween(320, easing = zyEase))
                 ) {
 
@@ -7953,9 +8004,15 @@ private fun BrowserPane(
     }
     var multiMode by remember { mutableStateOf(false) }
     var pullDy by remember { mutableStateOf(0f) }
-    val listState = rememberLazyListState()
+    // 列表状态跟着目录重建：初始位置直接用「离开时记下的位置」，
+    // 这样返回上级第一帧就在目标位置，不会先渲染在顶部再跳过去
+    val startPos = (dirScroll[path] ?: 0).coerceAtLeast(0)
+    val startOff = (dirScrollOff[path] ?: 0).coerceAtLeast(0)
+    val listState = remember(path) {
+        androidx.compose.foundation.lazy.LazyListState(startPos, startOff)
+    }
     // 动画基准：滚动恢复落地后的「屏幕可见第一行」，行动画延迟 32ms 再读它
-    var animBaseState by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var animBaseState by remember(path) { androidx.compose.runtime.mutableIntStateOf(startPos) }
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -8007,21 +8064,9 @@ private fun BrowserPane(
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { onActivate() }
     }
-    // 记住每个目录的滚动位置，返回上级时恢复而不是跳到顶部（根层共享）
+    // 滚动位置由 LazyListState 的初始值直接给定（见上面 remember(path)），
+    // 不再用 scrollToItem 二次跳转 —— 那会让列表先渲染在顶部再跳过去
     val scrollPositions = dirScroll
-    var restoredPath by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(entries) {
-        if (entries.isNotEmpty() && restoredPath != path) {
-            val pos = scrollPositions[path] ?: 0
-            val off = dirScrollOff[path] ?: 0
-            val target = pos.coerceIn(0, maxOf(0, entries.size - 1))
-            // 先同步设好基准，再滚——scrollToItem 是挂起调用，若放在前面，
-            // 行动画（delay 64ms）可能先跑，读到旧基准 0 → 从列表顶部铺
-            animBaseState = target
-            listState.scrollToItem(target, off)
-            restoredPath = path
-        }
-    }
     // 实时记录滚动位置：onDispose 时 listState 可能已重置成 0，
     // 那样 dirScroll[path] 存下来永远是 0，返回上级就只能从列表顶部开始
     androidx.compose.runtime.LaunchedEffect(path, listState) {
@@ -9554,6 +9599,22 @@ internal fun repoInstallApk(ctx: android.content.Context, apk: java.io.File, onL
     }
 }
 
+// 模块仓库：从 zip 里读模块图标（module.prop 的 icon= 指向 zip 内文件）
+internal fun repoReadModuleIcon(zip: java.io.File): androidx.compose.ui.graphics.ImageBitmap? {
+    return try {
+        java.util.zip.ZipFile(zip).use { zf ->
+            val prop = zf.getEntry("module.prop") ?: return null
+            val text = zf.getInputStream(prop).bufferedReader().readText()
+            val iconPath = text.lines().firstOrNull { it.startsWith("icon=") }
+                ?.substringAfter("=")?.trim()
+            if (iconPath.isNullOrBlank()) return null
+            val e = zf.getEntry(iconPath) ?: return null
+            val bmp = android.graphics.BitmapFactory.decodeStream(zf.getInputStream(e)) ?: return null
+            bmp.asImageBitmap()
+        }
+    } catch (t: Throwable) { null }
+}
+
 // 模块仓库：从 zip 里读 module.prop 的真实 name/version（列表名以它为准）
 internal fun repoReadModuleProp(zip: java.io.File): Pair<String, String>? {
     return try {
@@ -10011,6 +10072,9 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "if [ -d \"\$D\" ]; then " +
             "for IT in \"\$D\"/* \"\$D\"/.[!.]*; do " +
             "[ -e \"\$IT\" ] || continue; " +
+            // 超过 3GB 的条目视为游戏资源（pak/obb/缓存包），保留不删
+            "SZ=\$(du -sm \"\$IT\" 2>/dev/null | cut -f1); [ -z \"\$SZ\" ] && SZ=0; " +
+            "if [ \"\$SZ\" -gt 3072 ]; then echo \"保留 \$IT（\${SZ}MB，游戏资源） .OK\"; continue; fi; " +
             "rm -rf \"\$IT\" 2>/dev/null; " +
             "if [ -e \"\$IT\" ]; then echo \"删除 \$IT .NO\"; else echo \"删除 \$IT .OK\"; fi; " +
             "done; " +
@@ -10030,7 +10094,22 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "[ -e \"\$F\" ] || continue; " +
             "rm -rf \"\$F\" 2>/dev/null; " +
             "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
-            "done"
+            "done; " +
+            // SSAID：只删这个游戏的条目（别的应用不动），改前备份
+            "SS=/data/system/users/0/settings_ssaid.xml; " +
+            "if [ -f \"\$SS\" ]; then " +
+            "cp -f \"\$SS\" /data/adb/xy_ssaid.bak 2>/dev/null; " +
+            "grep -vF 'name=\"" + pkg + "\"' \"\$SS\" > \"\$SS.tmp\" 2>/dev/null && mv -f \"\$SS.tmp\" \"\$SS\" 2>/dev/null; " +
+            "echo '清理该游戏 SSAID .OK'; else echo 'SSAID 文件不存在，跳过'; fi; " +
+            // Android ID：随机 16 位 hex，写完回读校验
+            "OLD_ID=\$(settings get secure android_id 2>/dev/null); " +
+            "NEW_ID=\$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n'); " +
+            "settings put secure android_id \"\$NEW_ID\" 2>/dev/null; " +
+            "NOW_ID=\$(settings get secure android_id 2>/dev/null); " +
+            "if [ \"\$NOW_ID\" = \"\$NEW_ID\" ]; then echo \"Android ID：\$OLD_ID -> \$NOW_ID .OK\"; " +
+            "else echo \"Android ID 写入被拒（仍为 \$NOW_ID） .NO\"; fi; " +
+            // 系统日志
+            "logcat -c 2>/dev/null; rm -rf /data/system/dropbox/* /data/log/* 2>/dev/null; echo '清理系统日志 .OK'"
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
         pr.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr.waitFor()
@@ -10832,6 +10911,21 @@ class FpsOverlayService : Service() {
         return Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.]+").find(wout)?.groupValues?.get(1) ?: ""
     }
 
+    // 系统界面/桌面/设置：不参与帧率采集
+    private fun isSystemUiPackage(pkg: String): Boolean {
+        if (pkg.startsWith("com.android.systemui")) return true
+        if (pkg.startsWith("com.android.settings")) return true
+        if (pkg.startsWith("com.android.permissioncontroller")) return true
+        if (pkg.startsWith("com.android.packageinstaller")) return true
+        val launchers = listOf(
+            "com.miui.home", "com.android.launcher", "com.google.android.apps.nexuslauncher",
+            "com.oppo.launcher", "com.oplus.launcher", "com.coloros.launcher",
+            "com.huawei.android.launcher", "com.hihonor.android.launcher",
+            "com.vivo.launcher", "com.bbk.launcher2", "com.sec.android.app.launcher"
+        )
+        return launchers.any { pkg == it || pkg.startsWith(it + ".") }
+    }
+
     private fun refreshLayer() {
         val now = System.currentTimeMillis()
         // 合并成一次 sh（一个 su 进程，减少开锁开销）
@@ -10846,6 +10940,14 @@ class FpsOverlayService : Service() {
         }
         // 任何前台 App 都采集（不再用游戏白名单限制，否则小厂游戏/模拟器一律不显示）
         if (activePkg.isEmpty()) {
+            layerName = null
+            stopDaemon()
+            return
+        }
+        // 系统界面不采集：通知栏/状态栏/桌面/设置这些没有“帧率”可看，
+        // 采了只会显示一堆 4~60 的假值（之前日志里那些乱跳就是它们）
+        if (isSystemUiPackage(activePkg)) {
+            if (layerName != null) logLine("前台是系统界面（" + activePkg + "），停止采集")
             layerName = null
             stopDaemon()
             return
