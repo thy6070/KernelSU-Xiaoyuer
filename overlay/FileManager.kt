@@ -9217,7 +9217,7 @@ internal fun showMissingModuleDialog() {
     pickConfirmAccentWord = null
     pickConfirmAccentColor = 0xFF007AFF
     pickConfirmSingle = true
-    pickConfirm = "失败，没有安装必要模块" to {
+    pickConfirm = "失败 没有安装必要模块" to {
         pickConfirmSingle = false
         pickConfirm = null
     }
