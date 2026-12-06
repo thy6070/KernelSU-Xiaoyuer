@@ -11058,16 +11058,20 @@ class FpsOverlayService : Service() {
             // 四级降级：measured_fps → timestats → native daemon(fpsbinder2) → 无
             // 只保留可信数据源：内核实测 / fpsgo / gfxinfo(按应用) / 逐帧时间戳
             // 不再用 timestats：它是全局平均，会把别的图层掺进来，给的是假数
+            // 优先级：measured_fps（内核）→ native daemon（SurfaceFlinger 逐帧 present，真实呈现帧）
+            //        → fpsgo（MTK 滑动平均，容易读到系统层、数值发死，只兜底）→ gfxinfo → dumpsys 兜底
             val mFps = readMeasuredFps()
-            val fFps = if (mFps == null) readFpsgoFps() else null
-            val gFps = if (mFps == null && fFps == null) readGfxinfoFps() else null
-            val dFps = if (mFps == null && fFps == null && gFps == null) readDaemonFps() else null
-            val fpsRaw0 = mFps ?: fFps ?: gFps ?: dFps
+            val bFps = if (mFps == null) readRawFps() else null
+            val fFps = if (mFps == null && bFps == null) readFpsgoFps() else null
+            val gFps = if (mFps == null && bFps == null && fFps == null) readGfxinfoFps() else null
+            val dFps = if (mFps == null && bFps == null && fFps == null && gFps == null) readDaemonFps() else null
+            val fpsRaw0 = mFps ?: bFps ?: fFps ?: gFps ?: dFps
             val srcNow = when {
                 mFps != null -> "measured_fps"
+                bFps != null -> "daemon(fpsbinder2 逐帧)"
                 fFps != null -> "fpsgo(内核)"
                 gFps != null -> "gfxinfo(按应用)"
-                dFps != null -> "daemon(逐帧)"
+                dFps != null -> "dumpsys latency"
                 else -> "none"
             }
             // gfxinfo 稳定可用时，停掉 native daemon 省电
