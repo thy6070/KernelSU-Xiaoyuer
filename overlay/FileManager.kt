@@ -7981,7 +7981,10 @@ private fun BrowserPane(
     val paneCtx = androidx.compose.ui.platform.LocalContext.current
     val paneHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val paneScope = androidx.compose.runtime.rememberCoroutineScope()
-    var entries by remember { mutableStateOf<List<FsEntry>>(emptyList()) }
+    // 目录内容缓存：返回上级时先用缓存渲染，LazyListState 才能按记下的位置落位
+    // （entries 是异步加载的，初始为空时 listState 的初始 index 会被夹到 0）
+    val dirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
+    var entries by remember(path) { mutableStateOf(dirCache.value[path] ?: emptyList()) }
     // 刚进目录时播「行进入动画」，滚动时不播（窗口 1600ms）
     var rowAnimWindow by remember { mutableStateOf(true) }
     LaunchedEffect(path, entries.size) {
@@ -8034,7 +8037,9 @@ private fun BrowserPane(
     }
 
     LaunchedEffect(path, refreshTick) {
-        entries = listDir(path)
+        val list = listDir(path)
+        entries = list
+        dirCache.value = dirCache.value + (path to list)
     }
 
     val parent = parentOf(path)
