@@ -4608,6 +4608,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             setPadding(12, 10, 12, 10)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.END
                             includeFontPadding = false
+                            setLineSpacing(0f, 1f)
                         }
                         val et = android.widget.EditText(vctx).apply {
                             editView = this
@@ -4670,6 +4671,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             setTextColor(android.graphics.Color.WHITE)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            // 不折行：长行横向滚动，一行正文 = 一个行号（行号栏才对得上）
+                            setHorizontallyScrolling(true)
+                            setHorizontalScrollBarEnabled(false)
                             textSize = 12f * editFontScale
                             typeface = android.graphics.Typeface.MONOSPACE
                             // 与行号栏保持一致的行高/行距，否则每行会累积错位
