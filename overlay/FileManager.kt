@@ -1485,8 +1485,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             val trash = xyWorkRoot + "/xy_trash/last"
                             // 逐个备份：必须显式指定目标路径（只给目录会让目录嵌套成 trash/name/name，撤回就对不上）
                             val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; " +
-                                "for f in " + list + "; do " +
-                                "n=\$(basename \"\$f\"); t=" + q(trash) + "/\"\$n\" ; " +
+                                "i=0; for f in " + list + "; do i=\$((i+1)); " +
+                                "n=\$(basename \"\$f\"); t=" + q(trash) + "/\"\$i\"_\"\$n\" ; " +
                                 "rm -rf \"\$t\" 2>/dev/null ; " +
                                 "if cp -a \"\$f\" \"\$t\" 2>/dev/null; then echo \"备份 \$n .OK\"; " +
                                 "else echo \"备份 \$n .NO\"; fi; done ; " +
@@ -5643,13 +5643,14 @@ private fun ProMaxIsland(
                                                         var failN = 0
                                                         val failed = StringBuilder()
                                                         val detail = StringBuilder()
-                                                        op.src.forEach { src ->
+                                                        op.src.forEachIndexed { idx, src ->
                                                             val name = src.substringAfterLast('/')
                                                             val dir = src.substringBeforeLast('/', "/")
+                                                            val backup = trash + "/" + (idx + 1) + "_" + name
                                                             val r = try {
                                                                 ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                                    "cp -a " + q(trash + "/" + name) + " " + q(dir + "/") +
-                                                                        " 2>&1; test -e " + q(src) + " && echo __OK__")
+                                                                    "if [ -e " + q(backup) + " ]; then cp -a " + q(backup) + " " + q(dir + "/") +
+                                                                        " 2>&1; else echo __SKIP__; fi; test -e " + q(src) + " && echo __OK__")
                                                                     .redirectErrorStream(true).start()
                                                             } catch (t: Throwable) { null }
                                                             val outTxt = r?.let {
@@ -5657,11 +5658,14 @@ private fun ProMaxIsland(
                                                             } ?: ""
                                                             if (outTxt.contains("__OK__")) {
                                                                 okN++
-                                                                detail.append("恢复" + name + "←" + trash + "/" + name + "→" + dir + "/ .OK; ")
+                                                                detail.append("恢复" + name + "←" + backup + "→" + dir + "/ .OK; ")
+                                                            } else if (outTxt.contains("__SKIP__")) {
+                                                                okN++
+                                                                detail.append("跳过" + name + "（无备份，解压产物无需恢复） .OK; ")
                                                             } else {
                                                                 failN++
                                                                 failed.append(name).append(" ")
-                                                                detail.append("恢复" + name + "←" + trash + "/" + name + "→" + dir + "/ .NO(" + outTxt.take(80).replace("\n", " ") + "); ")
+                                                                detail.append("恢复" + name + "←" + backup + "→" + dir + "/ .NO(" + outTxt.take(80).replace("\n", " ") + "); ")
                                                             }
                                                         }
                                                         // 只有全部成功才清回收站（否则保留，能再试）
