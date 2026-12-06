@@ -18,5 +18,10 @@
   "repo": "UtMostUR/AlwaysStrong-OMK",
   "name": "AlwaysStrong",
   "desc": "隐藏 BL：伪装 verifiedbootstate/flash.locked（OhMyKeymint 引擎版）"
+ },
+ {
+  "repo": "thy6070/Emperor-Module",
+  "name": "Emperor 附属模块",
+  "desc": "通过这个模块可以使用改机型和重置游戏"
  }
 ]

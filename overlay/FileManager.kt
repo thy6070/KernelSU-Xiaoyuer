@@ -656,6 +656,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 resetLineSink = { line -> termDrawer = (termDrawer ?: "") + line + "\n" }
                 uiScope.launch {
                     kotlinx.coroutines.delay(500)
+                    // 开始前检测必要模块，没有就弹「失败 / 没有安装必要模块」
+                    val installed = withContext(Dispatchers.IO) { fakedeviceInstalled() }
+                    if (!installed) {
+                        showMissingModuleDialog()
+                        return@launch
+                    }
                     // 直接执行清理（不经过列表 action，也不需要重新读应用列表）
                     val appsNow = runCatching { suAppsGlobal }.getOrNull() ?: emptyList()
                     withContext(Dispatchers.IO) { runCatching { performGameReset(appCtx, label, appsNow, resetLineSink) } }
@@ -9196,6 +9202,27 @@ esac
 echo done
 """.trimIndent().replace("§", "$")
 
+// 必要模块（fakedevice：机型 + 设备标识）是否已安装
+internal fun fakedeviceInstalled(): Boolean = runCatching {
+    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+        "ls /data/adb/modules/fakedevice/module.prop /data/adb/modules_update/fakedevice/module.prop 2>/dev/null | head -1"))
+    val o = pr.inputStream.bufferedReader().readText()
+    pr.waitFor()
+    o.isNotBlank()
+}.getOrDefault(false)
+
+// 「失败 / 没有安装必要模块」单按钮弹窗（和确认弹窗同款样式，蓝色「好」）
+internal fun showMissingModuleDialog() {
+    pickConfirmOk = "好"
+    pickConfirmAccentWord = null
+    pickConfirmAccentColor = 0xFF007AFF
+    pickConfirmSingle = true
+    pickConfirm = "失败\n没有安装必要模块" to {
+        pickConfirmSingle = false
+        pickConfirm = null
+    }
+}
+
 // ZY 改机型当前目标（抽屉流程显示 / 完成后重启应用用）
 var zyModelApp by androidx.compose.runtime.mutableStateOf<String?>(null)
 var zyModelPkg by androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -9222,6 +9249,11 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
     uiPickerIcons = null
     uiPicker = models
     uiPickerAction = pick@{ sel ->
+        // 开始前检测必要模块，没有就弹「失败 / 没有安装必要模块」
+        if (!fakedeviceInstalled()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { showMissingModuleDialog() }
+            return@pick
+        }
         if (sel == "恢复原样") {
             try {
                 Runtime.getRuntime().exec(arrayOf(suBin(), "-c",

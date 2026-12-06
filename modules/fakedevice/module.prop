@@ -1,6 +1,6 @@
 id=fakedevice
-name=XY 设备伪装
+name=Emperor 附属模块
 version=v1.1
 versionCode=2
 author=Emperor
-description=按应用伪装机型与设备标识（android id / 广告 id / Widevine）
+description=通过这个模块可以使用改机型和重置游戏
