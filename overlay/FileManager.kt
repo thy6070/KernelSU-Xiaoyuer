@@ -5250,7 +5250,7 @@ private fun ProMaxIsland(
         // iOS 手感：阻尼更高（不过冲）、刚度略降（更从容）
         bounce.animateTo(
             1f,
-            spring(dampingRatio = 0.82f, stiffness = 54f)
+            spring(dampingRatio = 0.85f, stiffness = 40f)
         )
     }
     val bt = bounce.value
@@ -5415,6 +5415,8 @@ private fun ProMaxIsland(
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
+                // 和文件管理器返回上一级的行入场同款：动画初期模糊，收敛时渐变清晰
+                .then(if (bt < 0.98f) Modifier.blur(((1f - bt) * 3f).coerceIn(0f, 3f).dp) else Modifier)
                 .clip(RoundedCornerShape(34.dp))
                 .background(Color.Black)
                 .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(34.dp))
@@ -5558,13 +5560,13 @@ private fun ProMaxIsland(
                 visible = undoPanelOnly && pendingUndo != null,
                 // 与其他按钮/面板同一套：高度伸缩 + 淡入淡出
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = tween(380, easing = zyEase),
+                    animationSpec = tween(400, easing = zyEase),
                     expandFrom = Alignment.Top
-                ) + fadeIn(tween(220)),
+                ) + fadeIn(tween(240)),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = tween(300, easing = zyEase),
+                    animationSpec = tween(360, easing = zyEase),
                     shrinkTowards = Alignment.Top
-                ) + fadeOut(tween(200))
+                ) + fadeOut(tween(220))
             ) {
             // 有可撤销操作：展开面板顶部显示蓝色大按钮
             if (navTarget == null && pendingUndo != null) {
@@ -5704,19 +5706,21 @@ private fun ProMaxIsland(
                 visible = (navMode || navTarget != null) && !navClosing,
                 enter = expandVertically(
                     // 从胶囊底部向下长出来
-                    animationSpec = tween(380, easing = zyEase),
+                    animationSpec = tween(400, easing = zyEase),
                     expandFrom = Alignment.Top
-                ) + fadeIn(tween(220)),
-                // 收回胶囊里
+                ) + fadeIn(tween(240)),
+                // 收回胶囊里（放慢一点，收得从容）
                 exit = shrinkVertically(
-                    animationSpec = tween(300, easing = zyEase),
+                    animationSpec = tween(360, easing = zyEase),
                     shrinkTowards = Alignment.Top
-                ) + fadeOut(tween(200))
+                ) + fadeOut(tween(220))
             ) {
                 // 内容入场动画已回退（只用 AnimatedVisibility 的 expandVertically + fadeIn）
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 面板内容跟胶囊同步：展开/收起时从模糊渐清
+                        .then(if (bt < 0.98f) Modifier.blur(((1f - bt) * 3f).coerceIn(0f, 3f).dp) else Modifier)
                         .animateContentSize(animationSpec = tween(320, easing = zyEase))
                 ) {
 
@@ -8011,10 +8015,11 @@ private fun BrowserPane(
             val pos = scrollPositions[path] ?: 0
             val off = dirScrollOff[path] ?: 0
             val target = pos.coerceIn(0, maxOf(0, entries.size - 1))
+            // 先同步设好基准，再滚——scrollToItem 是挂起调用，若放在前面，
+            // 行动画（delay 64ms）可能先跑，读到旧基准 0 → 从列表顶部铺
+            animBaseState = target
             listState.scrollToItem(target, off)
             restoredPath = path
-            // 基准直接用恢复目标：恢复完成后它就是屏幕可见第一行，不依赖布局时序
-            animBaseState = target
         }
     }
     // 实时记录滚动位置：onDispose 时 listState 可能已重置成 0，
@@ -9446,22 +9451,26 @@ internal fun repoLatestZip(repo: String): RepoInfo {
         val o = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
         val tag = o.optString("tag_name", "")
         val assets = o.optJSONArray("assets") ?: return RepoInfo(false, tag, "", "", "release " + tag + " 没有 assets")
-        var zipBest = ""; var zipZygisk = ""; var apkBest = ""
-        var urlBest = ""; var urlZygisk = ""; var urlApk = ""
+        var zipBest = ""; var zipZygisk = ""; var zipRelease = ""; var apkBest = ""
+        var urlBest = ""; var urlZygisk = ""; var urlRelease = ""; var urlApk = ""
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             val n = a.optString("name", "")
             val u = a.optString("browser_download_url", "")
             if (n.endsWith(".zip", true)) {
-                if (n.contains("zygisk", true)) {
-                    if (zipZygisk.isEmpty()) { zipZygisk = n; urlZygisk = u }
-                } else if (zipBest.isEmpty()) { zipBest = n; urlBest = u }
+                when {
+                    n.contains("zygisk", true) -> if (zipZygisk.isEmpty()) { zipZygisk = n; urlZygisk = u }
+                    // release 优先于 debug：OhMyKeymint 这类同时提供 debug/release 的包，debug 有 10MB
+                    n.contains("release", true) -> if (zipRelease.isEmpty()) { zipRelease = n; urlRelease = u }
+                    else -> if (zipBest.isEmpty()) { zipBest = n; urlBest = u }
+                }
             } else if (n.endsWith(".apk", true)) {
                 if (apkBest.isEmpty()) { apkBest = n; urlApk = u }
             }
         }
         when {
             zipZygisk.isNotEmpty() -> RepoInfo(true, tag, urlZygisk, zipZygisk, "")
+            zipRelease.isNotEmpty() -> RepoInfo(true, tag, urlRelease, zipRelease, "")
             zipBest.isNotEmpty() -> RepoInfo(true, tag, urlBest, zipBest, "")
             apkBest.isNotEmpty() -> RepoInfo(true, tag, urlApk, apkBest, "")
             else -> RepoInfo(false, tag, "", "", "release " + tag + " 里没有 zip/apk 资产")
