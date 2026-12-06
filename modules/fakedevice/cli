@@ -1,0 +1,409 @@
+#!/system/bin/sh
+# DoppId command line tool. Run it as root.
+#
+# usage begin
+#   cli list [--all]               apps installed from the Play Store; * marks a target.
+#                                   --all adds the ones installed another way
+#   cli enable <package>           makes an app a target. It gets back the android id
+#                                   it had as a target, or a new one the first time
+#   cli disable <package>          makes an app see its real ids again
+#   cli renew                      new device ids, read by every target at its next start
+#   cli renew <package>            new android id for the app
+#   cli set <id>=<value>           fixes a device id: advertising_id, app_set_id, widevine_id
+#   cli set <package> <id>=<value> fixes the android id of an app
+#   cli show                       the device ids
+#   cli show <package>             the android id of an app
+#   cli apply [package]            writes the android id again, for one app or all
+#   cli trace <package> on|off     logs the Binder traffic of an app, to learn a new layout
+#   cli status                     module, device ids, targets and what is on disk
+#   cli log [lines]                the last lines of the module's logcat
+# usage end
+#
+# The phone gets one set of device ids, the same for every target, as on a real
+# one. They stay as they are until `renew`. Each app has its own android id,
+# which is also how Android does it.
+#
+# The android id is written into the system's settings right away and takes effect
+# after a reboot. The other three take effect the next time the app starts.
+
+case $0 in
+  */*) MODULE_DIR=${0%/*} ;;
+  *) MODULE_DIR=. ;;
+esac
+DOPP_DIR=/data/adb/doppid
+export LC_ALL=C
+
+DEVICE_FILE=$DOPP_DIR/device
+DEVICE_IDS="advertising_id app_set_id widevine_id"
+
+. "$MODULE_DIR/values.sh"
+. "$MODULE_DIR/files.sh"
+. "$MODULE_DIR/ssaid.sh"
+
+usage() {
+  sed -n '/^# usage begin$/,/^# usage end$/p' "$MODULE_DIR/cli" |
+    sed '1d;$d' |
+    sed 's/^# \{0,1\}//'
+}
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------------------------------------
+# Values
+# ---------------------------------------------------------------------------------------------
+
+# check_value <id> <value>: fails when the value does not fit the id.
+check_value() {
+  case $1 in
+    android_id)
+      dopp_is_hex16 "$2" || die "android_id must be 16 lowercase hex characters"
+      ;;
+    advertising_id | app_set_id)
+      dopp_is_uuid "$2" || die "$1 must be a lowercase UUID"
+      ;;
+    widevine_id)
+      [ ${#2} -eq 64 ] && dopp_is_hex "$2" || die "widevine_id must be 64 lowercase hex characters"
+      ;;
+    *)
+      die "unknown id '$1'"
+      ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------------------------
+# The device and its targets
+# ---------------------------------------------------------------------------------------------
+
+# device_ensure: creates the device ids the first time an app becomes a target.
+device_ensure() {
+  [ -f "$DEVICE_FILE" ] && return 0
+  : > "$DEVICE_FILE.tmp.$$"
+  for id in $DEVICE_IDS; do
+    printf '%s=%s\n' "$id" "$(dopp_generate "$id")" >> "$DEVICE_FILE.tmp.$$" ||
+      die "cannot write $DEVICE_FILE"
+  done
+  mv "$DEVICE_FILE.tmp.$$" "$DEVICE_FILE" || die "cannot write $DEVICE_FILE"
+  chmod 600 "$DEVICE_FILE"
+}
+
+require_device() {
+  [ -f "$DEVICE_FILE" ] || die "no device ids yet: enable an app first"
+}
+
+# check_package <package>: fails on anything that is not a package name.
+check_package() {
+  [ $# -ge 1 ] || die "missing package"
+  case $1 in
+    '' | .* | *. | *..* | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.]*) die "'$1' is not a package name" ;;
+  esac
+  case $1 in
+    *.*) ;;
+    *) die "'$1' is not a package name: it has no dot" ;;
+  esac
+}
+
+is_target() {
+  [ -f "$DOPP_DIR/targets/$1" ]
+}
+
+require_target() {
+  is_target "$1" || die "$1 is not a target"
+}
+
+# remember_android_id <package>: keeps the android id the app has as a target, so
+# that enabling the app again gives it the same one. Turning an app off and on is a
+# pause; `renew <package>` is what draws a new id.
+remember_android_id() {
+  value=$(file_get "$DOPP_DIR/targets/$1" android_id)
+  [ -n "$value" ] && file_set "$DOPP_DIR/last/$1" android_id "$value"
+}
+
+# remembered_android_id <package>: the android id the app had the last time it was
+# a target, or nothing.
+remembered_android_id() {
+  file_get "$DOPP_DIR/last/$1" android_id
+}
+
+# apply_android_id <package>: writes the configured android id into the settings
+# file. Prints what was done, or nothing when the package has none or is not installed.
+apply_android_id() {
+  value=$(file_get "$DOPP_DIR/targets/$1" android_id)
+  [ -n "$value" ] || return 0
+  dopp_ssaid_apply "$1" "$value"
+}
+
+# forget_device_ids_in_targets: the first versions kept the device ids inside each
+# target's file. They live in their own file now; the old lines are dropped.
+forget_device_ids_in_targets() {
+  for target in "$DOPP_DIR"/targets/*; do
+    [ -f "$target" ] || continue
+    for id in $DEVICE_IDS; do
+      file_drop "$target" "$id"
+    done
+  done
+}
+
+# ---------------------------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------------------------
+
+# user_apps: the apps of the user, one per line as "package installer", sorted by
+# package. The installer is "play" for the Play Store, the installer's package for
+# anything else, and "-" when there is none.
+user_apps() {
+  pm list packages -3 -i --user 0 2>/dev/null |
+    awk '{
+      package = substr($1, 9)
+      installer = ($2 ~ /^installer=/) ? substr($2, 11) : "-"
+      if (installer == "com.android.vending") installer = "play"
+      if (installer == "null" || installer == "") installer = "-"
+      print package, installer
+    }' |
+    sort
+}
+
+# installer_of <package>: "play", the installer's package, or nothing when the app is not installed.
+installer_of() {
+  user_apps | awk -v package="$1" '$1 == package { print $2 }'
+}
+
+cmd_list() {
+  # Only the apps from the Play Store, unless --all: those are the ones that
+  # belong on the phone as it came.
+  show_all=no
+  [ "${1:-}" = "--all" ] && show_all=yes
+  user_apps |
+    while read -r package installer; do
+      [ "$show_all" = yes ] || [ "$installer" = play ] || continue
+      if is_target "$package"; then
+        echo "* $package $installer"
+      else
+        echo "  $package $installer"
+      fi
+    done
+}
+
+cmd_enable() {
+  check_package "$@"
+  package=$1
+  if is_target "$package"; then
+    echo "$package is already a target:"
+    cmd_show "$package"
+    return
+  fi
+  device_ensure
+  mkdir -p "$DOPP_DIR/targets" "$DOPP_DIR/last"
+  chmod 700 "$DOPP_DIR" "$DOPP_DIR/targets" "$DOPP_DIR/last"
+  : > "$DOPP_DIR/targets/$package"
+  android_id=$(remembered_android_id "$package")
+  file_set "$DOPP_DIR/targets/$package" android_id "${android_id:-$(dopp_generate android_id)}"
+  remember_android_id "$package"
+
+  echo "$package is now a target:"
+  cmd_show "$package"
+  apply_android_id "$package"
+
+  installer=$(installer_of "$package")
+  if [ -z "$installer" ]; then
+    echo "note: $package is not installed for user 0; the target is kept for when it is"
+  elif [ "$installer" != play ]; then
+    echo "installed by: $installer. Apps that check Play Integrity only recognize installs from the Play Store."
+  fi
+  echo "reboot to apply the android id; the device ids apply the next time the app starts"
+}
+
+cmd_disable() {
+  check_package "$@"
+  package=$1
+  require_target "$package"
+
+  remember_android_id "$package"
+  dopp_ssaid_restore "$package"
+  rm -f "$DOPP_DIR/targets/$package"
+  echo "$package is no longer a target. Reboot to restore its android id."
+}
+
+cmd_renew() {
+  if [ $# -eq 0 ]; then
+    require_device
+    for id in $DEVICE_IDS; do
+      value=$(dopp_generate "$id")
+      file_set "$DEVICE_FILE" "$id" "$value"
+      echo "$id=$value"
+    done
+    echo "every target reads the new ids the next time it starts"
+    return
+  fi
+
+  check_package "$@"
+  package=$1
+  require_target "$package"
+  value=$(dopp_generate android_id)
+  file_set "$DOPP_DIR/targets/$package" android_id "$value"
+  remember_android_id "$package"
+  echo "android_id=$value"
+  apply_android_id "$package"
+  echo "reboot to apply the android id"
+}
+
+cmd_set() {
+  [ $# -eq 2 ] || die "usage: cli set <id>=<value>, or cli set <package> <id>=<value>"
+
+  case $1 in
+    *=*)
+      # A device id: cli set advertising_id=...
+      id=${1%%=*}
+      value=${1#*=}
+      [ "$id" != "$1" ] || die "usage: cli set <id>=<value>, or cli set <package> <id>=<value>"
+      case $id in
+        advertising_id | app_set_id | widevine_id) ;;
+        *) die "'$id' is not a device id; choose from: $DEVICE_IDS. To set an app's android id: cli set <package> android_id=..." ;;
+      esac
+      require_device
+      check_value "$id" "$value"
+      file_set "$DEVICE_FILE" "$id" "$value"
+      echo "$id=$value"
+      echo "every target reads the new value the next time it starts"
+      ;;
+    *)
+      # An app's android id: cli set <package> android_id=...
+      package=$1
+      check_package "$package"
+      require_target "$package"
+      id=${2%%=*}
+      value=${2#*=}
+      [ "$id" != "$2" ] || die "usage: cli set <package> <id>=<value>"
+      [ "$id" = android_id ] || die "an app only has android_id of its own; the other ids belong to the device"
+      check_value "$id" "$value"
+      file_set "$DOPP_DIR/targets/$package" "$id" "$value"
+      remember_android_id "$package"
+      echo "$id=$value"
+      apply_android_id "$package"
+      echo "reboot to apply the android id"
+      ;;
+  esac
+}
+
+cmd_show() {
+  if [ $# -eq 0 ]; then
+    if [ -f "$DEVICE_FILE" ]; then
+      cat "$DEVICE_FILE"
+    else
+      echo "no device ids yet: enable an app first"
+    fi
+    return
+  fi
+  check_package "$@"
+  package=$1
+  require_target "$package"
+  file_get "$DOPP_DIR/targets/$package" android_id | sed 's/^/android_id=/'
+}
+
+cmd_apply() {
+  if [ $# -gt 0 ]; then
+    check_package "$@"
+    require_target "$1"
+    output=$(apply_android_id "$1")
+  else
+    output=$(for target in "$DOPP_DIR"/targets/*; do
+      [ -f "$target" ] && apply_android_id "${target##*/}"
+    done)
+  fi
+  if [ -n "$output" ]; then
+    echo "$output"
+    echo "reboot to apply the android ids"
+  else
+    echo "nothing to apply: no target has an android id, or none of them is installed"
+  fi
+}
+
+cmd_status() {
+  version=$(sed -n 's/^version=//p' "$MODULE_DIR/module.prop" 2>/dev/null)
+  echo "module: ${version:-unknown}"
+  if ls /data/adb/modules/*/zygisk >/dev/null 2>&1 || [ -d /data/adb/modules/zygisksu ]; then
+    echo "zygisk: present"
+  else
+    echo "zygisk: not found (the advertising id, app set id and widevine id need it)"
+  fi
+  echo "device:"
+  cmd_show | sed 's/^/  /'
+  for target in "$DOPP_DIR"/targets/*; do
+    [ -f "$target" ] || continue
+    package=${target##*/}
+    echo "target: $package"
+    cmd_show "$package" | sed 's/^/  /'
+    for user in $(dopp_users_of "$package"); do
+      app_id=$(dopp_app_id "$user" "$package")
+      echo "  android_id on disk (user $user, app id $app_id): $(dopp_ssaid_disk_value "$user" "$app_id")"
+    done
+  done
+}
+
+# trace <package> on|off: with the trace on, the module logs the first transaction
+# codes of every Binder interface the app talks to, and the replies of a few bytes.
+# It is how the layout of a service is learned; it is verbose and the replies can
+# carry identifiers, so it stays off.
+cmd_trace() {
+  check_package "$@"
+  package=$1
+  require_target "$package"
+  case ${2:-} in
+    on)
+      file_set "$DOPP_DIR/targets/$package" trace 1
+      echo "trace on for $package. It takes effect when the app starts; read it with 'cli log'."
+      echo "the trace logs the first bytes of Binder replies, which can contain identifiers; turn it off when done."
+      ;;
+    off)
+      file_drop "$DOPP_DIR/targets/$package" trace
+      echo "trace off for $package."
+      ;;
+    *) die "usage: cli trace <package> on|off" ;;
+  esac
+}
+
+cmd_log() {
+  lines=${1:-40}
+  case $lines in
+    '' | *[!0-9]*) die "usage: cli log [lines]" ;;
+  esac
+  logcat -d -t 500 -s DoppId DoppIdProbe 2>/dev/null | tail -n "$lines"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------------------------
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
+mkdir -p "$DOPP_DIR"
+chmod 700 "$DOPP_DIR"
+[ -d "$DOPP_DIR/targets" ] && forget_device_ids_in_targets
+
+[ $# -ge 1 ] || {
+  usage
+  exit 1
+}
+
+command=$1
+# Android's shell has no "${@:2}", so the command is taken off before dispatching.
+shift
+
+case $command in
+  list) cmd_list "$@" ;;
+  enable) cmd_enable "$@" ;;
+  disable) cmd_disable "$@" ;;
+  renew | roll) cmd_renew "$@" ;;
+  set) cmd_set "$@" ;;
+  show) cmd_show "$@" ;;
+  apply) cmd_apply "$@" ;;
+  trace) cmd_trace "$@" ;;
+  status) cmd_status "$@" ;;
+  log) cmd_log "$@" ;;
+  -h | --help | help) usage ;;
+  *)
+    usage
+    die "unknown command '$command'"
+    ;;
+esac

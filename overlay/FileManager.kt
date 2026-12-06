@@ -2684,9 +2684,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             suConfirmHandler?.invoke(pkgTmp, uidTmp, labelTmp, signedTmp)
                         }
                     },
-                    "ZY 改机型" to {
+                    "改机型" to {
                         appMenuPkg = null
-                        openZyModelPicker(appCtx, amPkg, appMenuLabel)
+                        changeDeviceModel(appCtx, amPkg, appMenuLabel)
                     },
                     "提取" to { appMenuPkg = null; appMenuExtract(amPkg, appMenuLabel) },
                     "普通目录" to {
@@ -3542,6 +3542,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         uiPickerAction?.invoke("恢复原样")
                                         uiPicker = null
                                         uiPickerIcons = null
+                                        termDrawer = null
+                                        termDrawerTitle = null
+                                        // 重启该应用，让伪装立即撤销
+                                        val p = zyModelPkg
+                                        if (p != null) {
+                                            uiScope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + p)).waitFor()
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 } else {
                                     closePick()
@@ -3571,84 +3584,51 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             pickCancelClosesDrawer = false
                                             val setAct = uiPickerAction
                                             val selKeep = sel
+                                            val appName = zyModelApp ?: ""
                                             termDrawerTitle = stripBrand(selKeep)
-                                            termDrawer = "目标机型：" + stripBrand(selKeep) + "\n"
+                                            termDrawer = "目标机型：" + stripBrand(selKeep) + "\n" +
+                                                (if (appName.isNotEmpty()) "应用：" + appName + "\n" else "")
                                             val askConfirmModel: () -> Unit = {
                                                 pickConfirmOk = "确定"
                                                 pickConfirmAccentWord = null
                                                 pickConfirm = "设为 " + stripBrand(selKeep) + " ？" to {
-                                            uiScope.launch {
-                                                kotlinx.coroutines.delay(1000)   // 先让抽屉展开
-                                                // 先读当前机型（修改前）：逐项详细
-                                                val curProps = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        Shell.cmd(
-                                                            "for k in ro.product.model ro.product.brand ro.product.device ro.product.manufacturer ro.product.name ro.soc.model ro.soc.manufacturer; do " +
-                                                                "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
-                                                        ).exec().out
-                                                    }.getOrDefault(emptyList())
-                                                }
-                                                if (curProps.isEmpty()) {
-                                                    termDrawer = (termDrawer ?: "") + "读取当前机型失败 .NO\n"
-                                                } else {
-                                                    curProps.filter { it.isNotBlank() }.forEach { pr ->
-                                                        val kv = pr.split("=", limit = 2)
-                                                        termDrawer = (termDrawer ?: "") + "当前 " + kv[0] + "：" + (kv.getOrNull(1) ?: "") + " .OK\n"
-                                                    }
-                                                }
-                                                // 具体写哪些值由 setModel 内部计算，这里不重复猜；
-                                                // 执行完直接 getprop 读回真实结果对比，显示永远和实际一致
-                                                val cur = curProps.filter { it.isNotBlank() }.associate { pr ->
-                                                    val kv = pr.split("=", limit = 2)
-                                                    kv[0].trim() to (kv.getOrNull(1) ?: "").trim()
-                                                }
-                                                // 落地：service.d 开机脚本（不进模块列表），不是模块
-                                                termDrawer = (termDrawer ?: "") + "写入 /data/adb/service.d/xy_model.sh .OK\n"
-                                                withContext(Dispatchers.IO) {
-                                                    try { setAct?.invoke(sel) } catch (t: Throwable) {}
-                                                }
-                                                // 执行后读回实际值，逐项对比（只比对真正会改的 5 条）
-                                                val afterProps = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        Shell.cmd(
-                                                            "for k in ro.product.model ro.product.brand ro.product.manufacturer ro.soc.model ro.soc.manufacturer; do " +
-                                                                "printf '%s=%s\\n' \"\$k\" \"\$(getprop \$k)\"; done"
-                                                        ).exec().out
-                                                    }.getOrDefault(emptyList())
-                                                }
-                                                afterProps.filter { it.isNotBlank() }.forEach { pr ->
-                                                    val kv = pr.split("=", limit = 2)
-                                                    val k = kv[0].trim()
-                                                    val v = (kv.getOrNull(1) ?: "").trim()
-                                                    val oldV = cur[k] ?: "?"
-                                                    val mark = if (v != oldV && v.isNotBlank()) " .OK" else "（未变）"
-                                                    termDrawer = (termDrawer ?: "") + k + "：" + oldV + " → " + v + mark + "\n"
-                                                }
-                                                termDrawer = (termDrawer ?: "") + "立即生效 .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "设置机型 " + stripBrand(sel) + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
-                                                val askReboot: () -> Unit = {
-                                                    runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
-                                                    pickConfirmOk = "重启"
-                                                    pickConfirmAccentWord = "重启"
-                                                    pickConfirmAccentColor = 0xFF007AFF
-                                                    pickConfirm = "重启完全生效" to {
-                                                        uiScope.launch {
-                                                            withContext(Dispatchers.IO) {
-                                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                                                    uiScope.launch {
+                                                        kotlinx.coroutines.delay(1000)   // 先让抽屉展开
+                                                        // 写 /data/adb/xy_zy/<pkg>.json：结果由 action 逐行写进抽屉
+                                                        withContext(Dispatchers.IO) {
+                                                            try { setAct?.invoke(sel) } catch (t: Throwable) {}
+                                                        }
+                                                        termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
+                                                        // 完成 → 弹「已生效 · 重启该应用」
+                                                        val askDone: () -> Unit = {
+                                                            runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
+                                                            pickConfirmOk = "确定"
+                                                            pickConfirmAccentWord = null
+                                                            pickConfirmAccentColor = 0xFF007AFF
+                                                            pickConfirm = "已生效 · 重启该应用" to {
+                                                                val p = zyModelPkg
+                                                                if (p != null) {
+                                                                    uiScope.launch {
+                                                                        withContext(Dispatchers.IO) {
+                                                                            runCatching {
+                                                                                Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + p)).waitFor()
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                termDrawer = null
+                                                                termDrawerTitle = null
+                                                                pickCancelClosesDrawer = false
                                                             }
                                                         }
+                                                        termDrawerConfirm = {
+                                                            termDrawerConfirm = null
+                                                            askDone()
+                                                        }
+                                                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                                            runCatching { askDone() }
+                                                        }, 600)
                                                     }
-                                                }
-                                                termDrawerConfirm = {
-                                                    termDrawerConfirm = null
-                                                    askReboot()
-                                                }
-                                                // 改机型完成 → 自动收起抽屉并弹「重启完全生效」
-                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                    runCatching { askReboot() }
-                                                }, 800)
-                                            }
                                                 }
                                             }
                                             // 进入等待界面后自动弹「设为 X？」
@@ -3657,9 +3637,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 askConfirmModel()
                                             }
                                             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    pickCancelClosesDrawer = true
-                    runCatching { askConfirmModel() }
-                }, 700)
+                                                pickCancelClosesDrawer = true
+                                                runCatching { askConfirmModel() }
+                                            }, 700)
                                         }
                                         // 提取：直接打开应用操作菜单（抽屉保留）
                                         "选择要提取的应用" -> {
@@ -5106,7 +5086,7 @@ private fun ProMaxIsland(
                 } catch (t: Throwable) {
                     emptyList()
                 }
-            }
+            }.filter { it.id != "fakedevice" && it.id != "doppid" }   // 内置模块由 App 自管，不在模块列表露出
             // 进模块列表自动检查云更新（对齐官方：进列表即检查）
             val snapshot = modules
             if (snapshot.isNotEmpty()) {
@@ -5312,10 +5292,10 @@ private fun ProMaxIsland(
     LaunchedEffect(expanded, selectedFile, swayTick) {
         // 只在动画已结束（或基本结束）时重置；中断时从当前进度平滑接上，避免跳变
         if (bounce.value > 0.96f || bounce.value < 0.02f) bounce.snapTo(0f)
-        // iOS 手感：阻尼更高（不过冲）、刚度略降（更从容）
+        // 慢 + Q 弹：阻尼比压低（回弹一到两次），刚度适中（时间轴拉长）
         bounce.animateTo(
             1f,
-            spring(dampingRatio = 0.72f, stiffness = 100f)
+            spring(dampingRatio = 0.66f, stiffness = 52f)
         )
     }
     val bt = bounce.value
@@ -5323,7 +5303,7 @@ private fun ProMaxIsland(
     val bumpPhase = ((bt - 0.20f) / 0.80f).coerceIn(0f, 1f)
     val bumpEnv = if (bumpPhase <= 0.5f) bumpPhase * 2f else (1f - bumpPhase) * 2f
     val bump = 1f + 0.10f * bumpEnv
-    // 左右晃：幅度收紧到 7dp，周期拉长、二次衰减，尾部更软（iOS 是"弹一下就收"，不反复甩）
+    // 左右晃：幅度与频率保持原样，只跟着整体时间变慢
     val sway = 10f * sin(bt * 4.6f) * (1f - bt) * (1f - bt) +
         2.8f * sin(bt * 9.2f) * (1f - bt) * (1f - bt) * (1f - bt)
     // 轻微上浮
@@ -5916,21 +5896,6 @@ private fun ProMaxIsland(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(text = "打开", fontSize = 12.sp, color = Color(0xFF0A84FF))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable { changeDeviceModel(navCtx) }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "改机型\n伪装机型给部分游戏/应用识别",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(text = "设置", fontSize = 12.sp, color = Color(0xFF0A84FF))
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
@@ -9115,7 +9080,7 @@ private val RT_DRIVER_MIRRORS = listOf(
 
 // 把 content:// URI 解析成真实文件路径（MediaStore / Downloads）
 // 从 content:// URI 查显示文件名
-// 改机型（iOS 风格选择 → resetprop 伪装）
+// 改机型（iOS 风格选择 → 写 /data/adb/xy_zy 配置，由 Zygisk 模块在应用进程内伪装）
 // ── 模块仓库：从 GitHub API 取最新 release 的 zip 并安装 ──
 var repoRepos: List<String> = emptyList()
 
@@ -9262,296 +9227,125 @@ esac
 echo done
 """.trimIndent().replace("§", "$")
 
-// 真值芯片表（只含已核实的型号；未核实的返回 null，不写 soc）
-internal fun socFor(model: String): Pair<String, String>? = when (model) {
-    "26048RP6AC" -> "MT6993" to "MediaTek"       // 天玑9500
-    "V2546A" -> "SM8850" to "Qualcomm"            // 第五代骁龙8至尊版
-    "PLK110" -> "SM8850" to "Qualcomm"            // OnePlus 15
-    "OPD2508" -> "MT6991" to "MediaTek"           // 天玑9400+
-    "PMA120" -> "SM8850" to "Qualcomm"            // Find X9 Ultra
-    "OPD2511" -> "SM8850" to "Qualcomm"           // Pad 5 Pro
-    "V2547DA" -> "SM8850" to "Qualcomm"           // X300 Ultra
-    "PA2573" -> "MT6991" to "MediaTek"            // 天玑9400
-    "BKQ-AN90" -> "SM8850" to "Qualcomm"          // Magic 8 Pro
-    "HEY3-W10" -> "SM7550" to "Qualcomm"          // 骁龙7 Gen3
-    "SLG-W50" -> "Kirin T92B" to "HiSilicon"      // 麒麟T92B
-    else -> null
+// 内置模块安装（只有一个 fakedevice：机型伪装 + 设备标识，内部含 DoppId 引擎）
+internal fun bundledModuleInstalled(id: String): Boolean = runCatching {
+    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+        "{ [ -f /data/adb/modules/" + id + "/module.prop ] || [ -f /data/adb/modules_update/" + id + "/module.prop ]; } && echo BM_YES"))
+    val o = pr.inputStream.bufferedReader().readText()
+    pr.waitFor()
+    o.contains("BM_YES")
+}.getOrDefault(false)
+
+internal fun installBundledModule(ctx: android.content.Context, asset: String, id: String): Boolean = runCatching {
+    if (bundledModuleInstalled(id)) return@runCatching true
+    val zip = java.io.File(ctx.cacheDir, asset)
+    if (!zip.exists() || zip.length() < 1000) {
+        ctx.assets.open(asset).use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
+    }
+    val cmd = "export HOME=/data/local/tmp; export TMPDIR=/data/local/tmp; " +
+        "\"/data/adb/ksud\" module install '" + zip.absolutePath + "' 2>&1"
+    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+    pr.inputStream.bufferedReader().readText()
+    pr.waitFor()
+    bundledModuleInstalled(id)
+}.getOrDefault(false)
+
+// 首次改机型时自动装 fakedevice（后台，不阻塞界面）
+internal fun ensureFakedevice(ctx: android.content.Context) {
+    Thread {
+        val ok = installBundledModule(ctx, "fakedevice.zip", "fakedevice")
+        if (ok) {
+            writeOpLog(ctx, "内置机型伪装模块已就绪（fakedevice）")
+        }
+    }.start()
 }
 
-internal fun changeDeviceModel(ctx: android.content.Context) {
-    val models = listOf(
-        "【红米】REDMI K Pad 2",
-        "【iQOO】iQOO 15 Ultra",
-        "【一加】OnePlus 15",
-        "【一加】OnePlus Pad 2 2025",
-        "【OPPO】Find X9 Ultra",
-        "【OPPO】Pad 5 Pro",
-        "【vivo】X300 Ultra",
-        "【vivo】Pad 5 Pro",
-        "【荣耀】Magic 8 Pro",
-        "【荣耀】Pad 10",
-        "【华为】MatePad 11.5 S 2025"
-        )
+// ZY 改机型当前目标（抽屉流程显示 / 完成后重启应用用）
+var zyModelApp by androidx.compose.runtime.mutableStateOf<String?>(null)
+var zyModelPkg by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+// ZY 改机型（按应用）：只对选中的应用生效。
+// 机型表来自 assets/df_models.json（品牌/型号/CPU/指纹/构建号/安全补丁全量字段），
+// 写进 /data/adb/xy_zy/<pkg>.json，由内置 fakedevice 模块在目标进程里展开伪装。
+// 不写系统属性、不动其他应用，所以不需要重启整机。
+internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label: String) {
+    ensureFakedevice(ctx)
+    zyModelApp = label
+    zyModelPkg = pkg
+    val arr = runCatching {
+        org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
+    }.getOrDefault(org.json.JSONArray())
+    val models = ArrayList<String>()
+    models.add("恢复原样")
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val nm = o.optString("name")
+        val br = o.optString("brand")
+        models.add(if (br.isNotBlank() && !nm.startsWith(br, true)) "【" + br + "】" + nm else nm)
+    }
     uiPickerTitle = "选择机型"
     uiPickerIcons = null
     uiPicker = models
     uiPickerAction = pick@{ sel ->
         if (sel == "恢复原样") {
-            restoreDeviceModel(ctx)
+            try {
+                Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                    "rm -f '/data/adb/xy_zy/" + pkg + ".json'; true")).waitFor()
+                writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = 恢复原样")
+                android.widget.Toast.makeText(ctx, "已恢复：" + label + "\n重启该应用生效", android.widget.Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                android.widget.Toast.makeText(ctx, "删除失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+            }
             return@pick
         }
-        // 去掉【厂商】前缀
-        val m = sel.replace(Regex("^【[^】]*】"), "").trim()
-        try {
-            val sp = ctx.getSharedPreferences("settings", 0)
-            // ── 原厂备份：只采集一次，永久存 /data/adb/xy_orig.prop（卸载 App 也不丢）──
-            // 采集时 build.prop 文件优先：resetprop -n 只改内存属性区、不改文件，
-            // 所以文件里永远是原厂值。此后再改机型都用这份，不会把伪装值备份进去。
-            val backupFile = "/data/adb/xy_orig.prop"
-            fun readBackupFile(): String = runCatching {
-                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat $backupFile 2>/dev/null"))
-                val s = pr.inputStream.bufferedReader().readText()
-                pr.waitFor()
-                s
-            }.getOrDefault("")
-            fun validBackup(s: String): Boolean =
-                s.lines().count { it.contains("=") && it.substringAfter("=").isNotBlank() } >= 3
-            val fileBackup = readBackupFile()
-            if (validBackup(fileBackup) && !sp.contains("orig_props")) {
-                // 文件里有，SP 里没有（比如重装过 App）：直接把文件内容同步进 SP，不再重新采集
-                sp.edit().putString("orig_props", fileBackup).apply()
-            }
-            if (!validBackup(fileBackup) && !sp.contains("orig_props")) {
-                val ks = listOf(
-                    "ro.product.model", "ro.product.brand", "ro.product.device",
-                    "ro.product.manufacturer", "ro.product.name", "ro.build.fingerprint",
-                    "ro.build.id", "ro.build.display.id", "ro.build.version.incremental",
-                    "ro.build.version.security_patch", "ro.build.version.release",
-                    "ro.product.board", "ro.soc.model", "ro.soc.manufacturer", "ro.hardware"
-                )
-                val dump = """
-                    for k in ${ks.joinToString(" ")}; do
-                      v=''
-                      for f in /system/build.prop /system_ext/build.prop /product/build.prop /vendor/build.prop /odm/build.prop; do
-                        [ -f "${'$'}f" ] || continue
-                        x=${'$'}(grep -m1 "^${'$'}k=" "${'$'}f" 2>/dev/null | cut -d= -f2-)
-                        [ -n "${'$'}x" ] && v="${'$'}x"
-                      done
-                      [ -z "${'$'}v" ] && v=${'$'}(getprop "${'$'}k")
-                      printf '%s=%s\n' "${'$'}k" "${'$'}v"
-                    done
-                """.trimIndent()
-                val pr0 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", dump))
-                val out = pr0.inputStream.bufferedReader().readText()
-                pr0.waitFor()
-                // 持久化一份到 /data/adb（600 权限），以后永远用这份
-                runCatching {
-                    val w = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                        "printf '%s' " + shq(out) + " > $backupFile; chmod 600 $backupFile"))
-                    w.waitFor()
-                }
-                sp.edit().putString("orig_props", out).apply()
-                val mp = out.lines().filter { it.contains("=") }
-                    .associate { it.substringBefore("=") to it.substringAfter("=") }
-                sp.edit()
-                    .putString("orig_model", mp["ro.product.model"] ?: "")
-                    .putString("orig_brand", mp["ro.product.brand"] ?: "")
-                    .putString("orig_fingerprint", mp["ro.build.fingerprint"] ?: "")
-                    .apply()
-                writeOpLog(ctx, "已备份原厂属性 → " + backupFile)
-            }
-            // 品牌优先取显示名里【】中的厂商（"【OPPO】Find X10 Pro Max" → OPPO），
-            // 没有再退回型号首词（"Redmi K Pad 2" → Redmi）
-            val brandTag = Regex("^【([^】]+)】").find(sel)?.groupValues?.getOrNull(1) ?: ""
-            val brand = if (brandTag.isNotEmpty()) brandTag else m.substringBefore(" ")
-            // 显示名 -> 真实型号（游戏按 ro.product.model 识别）
-            val realModel = when (m) {
-                // 已验证的真实型号
-                "REDMI K Pad 2" -> "26048RP6AC"
-                "Redmi K Pad 2" -> "26048RP6AC"
-                "iQOO 15 Ultra" -> "V2546A"
-                "OnePlus 15" -> "PLK110"
-                "OnePlus Pad 2 2025" -> "OPD2508"
-                "Find X9 Ultra" -> "PMA120"
-                "X300 Ultra" -> "V2547DA"
-                "vivo Pad 5 Pro" -> "PA2573"
-                "Magic 8 Pro" -> "BKQ-AN90"
-                "Pad 10" -> "HEY3-W10"
-                "MatePad 11.5 S 2025" -> "SLG-W50"
-                // 全局机型模拟包里的真实型号
-                "Find X10 Pro Max" -> "PMX110"
-                "Pad 5 Pro" -> "OPD2511"
-                "Pad Mini" -> "OPD2515"
-                "15 Ultra" -> "V2546A"
-                "iQOO 16" -> "V2606A"
-                "Pad Ultra" -> "iPA2691"
-                "X500 Pro" -> "V2608A"
-                "一加 16" -> "PYB110"
-                "16" -> "PYB110"
-                "平板 3 Pro" -> "OPD2513"
-                "Mate 90 Pro Max" -> "CMM-AL10"
-                "18 Pro Max" -> "M962FA"
-                "K100 Pro Max" -> "M098FE"
-                "电竞平板3 Pro" -> "NP05J"
-                "Magic 9 Pro Max" -> "WKL-AN20"
-                "Magic Pad 4" -> "MLA-W09"
-                "Redmi K Pad" -> "25079RPDCC"
-                "Xiaomi Pad 8 Pro" -> "25091RP04C"
-                "Xiaomi 15 Ultra" -> "25010PN30C"
-                "Xiaomi 15 Pro" -> "25010PN30G"
-                "Xiaomi 15" -> "25010PN30G"
-                "Redmi K80 Pro" -> "24117RK2CC"
-                "Redmi K80" -> "24122RK2CC"
-                "Redmi K70 Pro" -> "23117RK66C"
-                "Xiaomi 14 Ultra" -> "24030PN60C"
-                else -> m
-            }
-            // ── 属性计算：brand 用厂商官方写法、manufacturer 填真厂商 ──
-            // 只处理信息属性；ro.hardware 这类硬件属性一律不碰（之前就是改了它卡开机）
-            val brandNorm = when (brand.lowercase()) {
-                "oppo" -> "OPPO"
-                "vivo" -> "vivo"
-                "iqoo" -> "iQOO"
-                "一加", "oneplus" -> "OnePlus"
-                "华为", "huawei" -> "HUAWEI"
-                "小米", "xiaomi" -> "Xiaomi"
-                "红米", "redmi" -> "REDMI"
-                "红魔", "nubia" -> "nubia"
-                "荣耀", "honor" -> "HONOR"
-                "真我", "realme" -> "realme"
-                "三星", "samsung" -> "samsung"
-                else -> brand
-            }
-            // 注意：key 必须和上面 brandNorm 的输出完全一致（之前用中文 key，永远匹配不上）
-            val (spoofBrand, spoofMfr) = when (brandNorm) {
-                "REDMI" -> "REDMI" to "Xiaomi"
-                "Xiaomi" -> "Xiaomi" to "Xiaomi"
-                "HUAWEI" -> "HUAWEI" to "HUAWEI"
-                "OPPO" -> "OPPO" to "OPPO"
-                "vivo" -> "vivo" to "vivo"
-                "iQOO" -> "iQOO" to "vivo"
-                "realme" -> "realme" to "realme"
-                "OnePlus" -> "OnePlus" to "OnePlus"
-                "nubia" -> "REDMAGIC" to "nubia"
-                "HONOR" -> "HONOR" to "HONOR"
-                "samsung" -> "samsung" to "samsung"
-                "ASUS" -> "ASUS" to "ASUS"
-                else -> brandNorm to brandNorm
-            }
-            // ── service.d 脚本：不进模块列表，开机后（late_start service）才执行 ──
-            // 只写 5 条信息属性（3 条机型 + 2 条 SoC）。
-            // 严禁写 ro.hardware / ro.board.platform / ro.product.board / ro.serialno：
-            // 那些是 HAL 与密钥链依赖的硬件属性，在开机早期改会直接卡开机（已踩过坑）。
-            val scriptPath = "/data/adb/service.d/xy_model.sh"
-            val spoofSoc = socFor(realModel)
-            val script = "#!/system/bin/sh\n" +
-                    "# 机型模拟：KernelSU 在 late_start service 阶段执行，只改信息属性\n" +
-                    "K=/data/adb/ksud\n" +
-                    "[ -x \"\$K\" ] || K=/data/adb/ksu/bin/ksud\n" +
-                    "\"\$K\" resetprop -n ro.product.brand " + shq(spoofBrand) + "\n" +
-                    "\"\$K\" resetprop -n ro.product.manufacturer " + shq(spoofMfr) + "\n" +
-                    "\"\$K\" resetprop -n ro.product.model " + shq(realModel) + "\n" +
-                    (spoofSoc?.let {
-                        "\"\$K\" resetprop -n ro.soc.model " + shq(it.first) + "\n" +
-                                "\"\$K\" resetprop -n ro.soc.manufacturer " + shq(it.second) + "\n"
-                    } ?: "")
-            // 脚本整体 base64 写入，避免值里的空格/引号在 shell 里被拆坏
-            val b64 = android.util.Base64.encodeToString(
-                script.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-            val cmd = "mkdir -p /data/adb/service.d; " +
-                    "printf '%s' '" + b64 + "' | base64 -d > " + scriptPath + "; " +
-                    "chmod 755 " + scriptPath + "; " +
-                    // 清掉旧实现留下的文件（post-fs-data.d 版本会改 ro.hardware，必须删）
-                    "rm -f /data/adb/post-fs-data.d/xy_spoof.sh /data/adb/service.d/xy_spoof.sh; " +
-                    "rm -rf /data/adb/modules/xy_spoof; " +
-                    // 立即生效：跑同一份脚本（只动这 5 条信息属性）
-                    "sh " + scriptPath + "; " +
-                    "true"
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-            pr.waitFor()
-            writeOpLog(ctx, "改机型 → " + m + " | model=" + realModel)
-            android.widget.Toast.makeText(ctx, "已设置机型: " + m + "\n重启后生效", android.widget.Toast.LENGTH_LONG).show()
-        } catch (t: Throwable) {
-            android.widget.Toast.makeText(ctx, "失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+        val o = arr.optJSONObject(models.indexOf(sel) - 1)
+        if (o == null) {
+            termDrawer = (termDrawer ?: "") + "机型数据缺失 .NO\n"
+            return@pick
         }
-    }
-}
-
-/**
- * ZY 改机型：只对选中的应用生效。
- * 把目标机型/芯片写进 /data/adb/xy_zy/<pkg>.json，由 Zygisk 模块在该应用进程里读取并伪造。
- * 不写系统属性、不动其他应用，所以不需要重启整机。
- */
-internal fun openZyModelPicker(ctx: android.content.Context, pkg: String, label: String) {
-    val models = listOf(
-        "【一加】OnePlus 15",
-        "【iQOO】iQOO 15 Ultra",
-        "【OPPO】Find X9 Ultra",
-        "【vivo】X300 Ultra",
-        "【荣耀】Magic 8 Pro",
-        "【华为】MatePad 11.5 S 2025",
-        "【红米】REDMI K Pad 2"
-    )
-    uiPickerTitle = "ZY 改机型 · " + label
-    uiPickerIcons = null
-    uiPickerMarks = emptyMap()
-    uiPicker = models
-    uiPickerAction = zyPick@{ sel ->
-        val name = sel.replace(Regex("^【[^】]*】"), "").trim()
-        val brandCn = Regex("^【([^】]*)】").find(sel)?.groupValues?.get(1) ?: ""
-        val brand = when (brandCn) {
-            "一加" -> "OnePlus"; "OPPO" -> "OPPO"; "vivo" -> "vivo"
-            "荣耀" -> "HONOR"; "华为" -> "HUAWEI"; "红米" -> "Redmi"
-            "小米" -> "Xiaomi"; "iQOO" -> "iQOO"; else -> brandCn
+        // 全量字段：机型 + CPU/SoC + 指纹 + 构建号 + 安全补丁（模块按应用展开成属性 + Build 字段）
+        val json = org.json.JSONObject()
+        for (k in listOf(
+            "model", "brand", "manufacturer", "device", "product", "name",
+            "board", "soc_model", "soc_manufacturer",
+            "fingerprint", "build_id", "display_id", "incremental",
+            "android_version", "sdk_int", "security_patch", "marketname"
+        )) {
+            val v = o.optString(k)
+            if (v.isNotBlank()) json.put(k, v)
         }
-        val soc = socForBrand(name)
-        val json = buildString {
-            append("{\"model\":\"").append(name).append("\",")
-            append("\"brand\":\"").append(brand).append("\",")
-            append("\"manufacturer\":\"").append(brand).append("\"")
-            if (soc != null) {
-                append(",\"soc\":\"").append(soc.first).append("\",")
-                append("\"socManufacturer\":\"").append(soc.second).append("\"")
-            }
-            append("}")
-        }
-        val b64 = android.util.Base64.encodeToString(json.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        // MSA OAID：只给 Binder 层替换用（属性层不做，序列号不做）
+        json.put("oaid", java.util.UUID.randomUUID().toString().lowercase())
+        val name = o.optString("name").ifBlank { sel }
+        val brand = o.optString("brand")
+        val soc = o.optString("soc_model")
+        val b64 = android.util.Base64.encodeToString(
+            json.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
         val cmd = "mkdir -p /data/adb/xy_zy; " +
             "printf '%s' '" + b64 + "' | base64 -d > '/data/adb/xy_zy/" + pkg + ".json'; " +
             "chmod 644 '/data/adb/xy_zy/" + pkg + ".json'; " +
             "true"
         val ok = runCatching {
             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-            val o = pr.inputStream.bufferedReader().readText()
+            pr.inputStream.bufferedReader().readText()
             pr.waitFor()
             val chk = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
                 "ls -l '/data/adb/xy_zy/" + pkg + ".json' 2>/dev/null"))
             val c = chk.inputStream.bufferedReader().readText(); chk.waitFor()
             c.contains(pkg)
         }.getOrDefault(false)
-        writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc != null) " " + soc.first else "") +
+        // 结果逐行进抽屉终端（与模块安装流程同款）
+        termDrawer = (termDrawer ?: "") + "机型：" + name + " .OK\n"
+        if (brand.isNotBlank()) termDrawer = (termDrawer ?: "") + "品牌：" + brand + " .OK\n"
+        if (soc.isNotBlank()) termDrawer = (termDrawer ?: "") + "芯片：" + soc + " .OK\n"
+        val fp = o.optString("fingerprint")
+        if (fp.isNotBlank()) termDrawer = (termDrawer ?: "") + "指纹：" + o.optString("build_id") + " .OK\n"
+        termDrawer = (termDrawer ?: "") + "写入 /data/adb/xy_zy/" + pkg + ".json " + (if (ok) ".OK" else ".NO") + "\n"
+        writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc.isNotBlank()) " " + soc else "") +
             " | " + (if (ok) "配置已写入" else "写入失败"))
-        android.widget.Toast.makeText(ctx,
-            if (ok) "已设置：" + name + "\n仅对 " + label + " 生效" + (if (soc != null) "\n芯片 " + soc.first else "")
-            else "写入失败，请检查 root",
-            android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
-/** 机型名 → (芯片型号, 芯片厂商)，尽力匹配现有表 */
-internal fun socForBrand(name: String): Pair<String, String>? {
-    val guess = when {
-        name.contains("OnePlus 15") -> "PLK110"
-        name.contains("iQOO 15 Ultra") -> "V2546A"
-        name.contains("Find X9 Ultra") -> "PMA120"
-        name.contains("X300 Ultra") -> "V2547DA"
-        name.contains("Magic 8 Pro") -> "BKQ-AN90"
-        name.contains("MatePad 11.5") -> "SLG-W50"
-        name.contains("K Pad 2") -> "26048RP6AC"
-        else -> ""
-    }
-    return socFor(guess)
-}
 
 // 安装 OhMyKeymint（内置 zip → ksud install，模块列表不显示）
 
@@ -9752,48 +9546,6 @@ internal fun repoInstallZip(ctx: android.content.Context, zip: java.io.File, onL
     } catch (t: Throwable) {
         onLine("[FAIL] 安装异常: " + (t.message ?: t.javaClass.simpleName))
         false
-    }
-}
-
-internal fun restoreDeviceModel(ctx: android.content.Context) {
-    try {
-        val sp = ctx.getSharedPreferences("settings", 0)
-        val om = sp.getString("orig_model", "") ?: ""
-        val ob = sp.getString("orig_brand", "") ?: ""
-        // 备份来源：优先 /data/adb/xy_orig.prop（重装 App 也不丢），其次 SP。
-        // 这份备份只会在第一次改机型时采集，之后永远复用，不会混入伪装值。
-        val backupFile = "/data/adb/xy_orig.prop"
-        val fileBackup = runCatching {
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat $backupFile 2>/dev/null"))
-            val s = pr.inputStream.bufferedReader().readText()
-            pr.waitFor()
-            s
-        }.getOrDefault("")
-        val spBackup = sp.getString("orig_props", "") ?: ""
-        val all = if (fileBackup.lines().count { it.contains("=") && it.substringAfter("=").isNotBlank() } >= 3)
-            fileBackup else spBackup
-        val pairs = all.lines().filter { it.contains("=") && it.substringAfter("=").isNotBlank() }
-        val restoreCmd = if (pairs.isNotEmpty()) {
-            pairs.joinToString("; ") {
-                val k = it.substringBefore("=")
-                val v = it.substringAfter("=")
-                // ro.* 是只读属性，必须 -n 直写属性区，否则 property_service 会拒绝
-                "resetprop -n " + k + " " + shq(v) + " 2>/dev/null"
-            }
-        } else {
-            (if (om.isNotEmpty()) "resetprop -n ro.product.model " + shq(om) + "; " else "") +
-                (if (ob.isNotEmpty()) "resetprop -n ro.product.brand " + shq(ob) + "; resetprop -n ro.product.manufacturer " + shq(ob) + "; " else "")
-        }
-        // 删模块 + 清掉旧版本遗留的持久脚本（老实现写在 post-fs-data.d，必须一起删）
-        val cmd = "rm -rf /data/adb/modules/xy_spoof; " +
-                "rm -f /data/adb/post-fs-data.d/xy_spoof.sh /data/adb/service.d/xy_spoof.sh /data/adb/service.d/xy_model.sh; " +
-                restoreCmd + "; true"
-        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-        pr.waitFor()
-        writeOpLog(ctx, "恢复机型 → " + om + " | " + ob)
-        android.widget.Toast.makeText(ctx, "已移除机型伪装（重启后彻底还原）", android.widget.Toast.LENGTH_LONG).show()
-    } catch (t: Throwable) {
-        android.widget.Toast.makeText(ctx, "恢复失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -10151,6 +9903,10 @@ internal fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri
 
 
 // 执行「改机/清理」的核心逻辑（不依赖列表：重置直接调它）
+// 重置（游戏清理）：只动这个应用自己，不碰真机全局。
+// 1) 停应用 → 清应用自己的 obb/data/私有目录（>3GB 的资源保留）
+// 2) 清这个游戏留下的临时标记
+// 3) 用内置 DoppId（Zygisk）只给这个应用换设备标识（android id / 广告 id 等），不动真机全局
 internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null) {
     try {
         val pkg = apps.firstOrNull { it.label == label }?.pkg
@@ -10160,6 +9916,9 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                     .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
             }.getOrNull() ?: label
         sink?.invoke("包名：" + pkg)
+        // 先停应用，避免边写边删把数据写坏
+        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() }
+        sink?.invoke("停止应用 .OK")
         val dirs = listOf(
             "/storage/emulated/0/Android/obb/" + pkg,
             "/storage/emulated/0/Android/data/" + pkg,
@@ -10177,82 +9936,43 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "done; " +
             "echo \"清空 \$D .OK\"; " +
             "else echo \"跳过 \$D（不存在）\"; fi; done; " +
-            "for F in /data/local/tmp/ace_*.mark /data/local/tmp/*.ban /data/local/tmp/magisk* /data/local/tmp/ksud*; do " +
+            // 只清这个游戏留下的临时标记（不碰 magisk/ksud 这类工具文件）
+            "for F in /data/local/tmp/ace_*.mark /data/local/tmp/*.ban; do " +
             "[ -e \"\$F\" ] || continue; " +
             "rm -f \"\$F\" 2>/dev/null; " +
             "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
             "done; " +
-            "for F in /data/local/tmp/tp* /data/local/tmp/*tencent* /data/local/tmp/*tmgp* /storage/emulated/0/Android/data/com.tencent.gcloud.ace; do " +
-            "[ -e \"\$F\" ] || continue; " +
-            "rm -rf \"\$F\" 2>/dev/null; " +
-            "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
-            "done; " +
-            "for F in /storage/emulated/0/Download/*; do " +
-            "[ -e \"\$F\" ] || continue; " +
-            "rm -rf \"\$F\" 2>/dev/null; " +
-            "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
-            "done; " +
-            // SSAID：只删这个游戏的条目（别的应用不动），改前备份
-            "SS=/data/system/users/0/settings_ssaid.xml; " +
-            "if [ -f \"\$SS\" ]; then " +
-            "cp -f \"\$SS\" /data/adb/xy_ssaid.bak 2>/dev/null; " +
-            "grep -vF 'name=\"" + pkg + "\"' \"\$SS\" > \"\$SS.tmp\" 2>/dev/null && mv -f \"\$SS.tmp\" \"\$SS\" 2>/dev/null; " +
-            "echo '清理该游戏 SSAID .OK'; else echo 'SSAID 文件不存在，跳过'; fi; " +
-            // Android ID：随机 16 位 hex，写完回读校验
-            "OLD_ID=\$(settings get secure android_id 2>/dev/null); " +
-            "NEW_ID=\$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \\n'); " +
-            "settings put secure android_id \"\$NEW_ID\" 2>/dev/null; " +
-            "NOW_ID=\$(settings get secure android_id 2>/dev/null); " +
-            "if [ \"\$NOW_ID\" = \"\$NEW_ID\" ]; then echo \"Android ID：\$OLD_ID -> \$NOW_ID .OK\"; " +
-            "else echo \"Android ID 写入被拒（仍为 \$NOW_ID） .NO\"; fi; " +
-            // 系统日志
-            "logcat -c 2>/dev/null; rm -rf /data/system/dropbox/* /data/log/* 2>/dev/null; echo '清理系统日志 .OK'"
+            "echo '仅清理该应用数据 .OK'"
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
         pr.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr.waitFor()
-        // Android ID：内置脚本直接改 settings_ssaid.xml（无模块，重启生效）
-        val newId = buildString { repeat(16) { append("0123456789abcdef"[java.util.Random().nextInt(16)]) } }
-        val sdir = java.io.File(ctx.filesDir, "idtools")
-        sdir.mkdirs()
-        try {
-            for (nm in listOf("ssaid.sh", "files.sh", "values.sh")) {
-                ctx.assets.open(nm).use { i -> java.io.File(sdir, nm).outputStream().use { o -> i.copyTo(o) } }
-            }
-        } catch (t: Throwable) { sink?.invoke("内置 ID 脚本解压 .NO") }
-        val cmd2 = "DOPP_DIR=/data/local/tmp/xy_id; " +
-            ". " + shq(sdir.absolutePath + "/values.sh") + "; " +
-            ". " + shq(sdir.absolutePath + "/files.sh") + "; " +
-            ". " + shq(sdir.absolutePath + "/ssaid.sh") + "; " +
-            "dopp_ssaid_apply " + shq(pkg) + " " + newId + " 2>&1; " +
-            "echo \"Android ID：" + newId + " .OK\""
-        val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
-        pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
-        pr2.waitFor()
-        sink?.invoke("Android ID：内置脚本（重启生效） .OK")
-        // 广告 ID：删掉让 GMS 重新生成
-        try {
-            val adCmd = "settings delete secure advertising_id 2>/dev/null; " +
-                "settings delete secure limit_ad_tracking 2>/dev/null; echo AD-ok"
-            val pr3 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", adCmd))
-            val adOut = pr3.inputStream.bufferedReader().readText().trim()
-            pr3.waitFor()
-            sink?.invoke(if (adOut.contains("AD-ok")) "广告 ID 重置 .OK" else "广告 ID 重置 .NO")
-        } catch (t: Throwable) { sink?.invoke("广告 ID 重置 .NO") }
-        // 指纹：改成模拟器样式（北海 bh_clean 的做法）
-        try {
-            val fpCmd = "NEW_FP=\"google/sdk_gphone_x86/generic_x86:9/PSR1.180720.012/\$(date +%s):user/release-keys\"; " +
-                "resetprop -f -n ro.build.fingerprint \"\$NEW_FP\" 2>/dev/null; " +
-                "echo \"指纹：\$(getprop ro.build.fingerprint)\""
-            val pr4 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", fpCmd))
-            val fpOut = pr4.inputStream.bufferedReader().readText().trim()
-            pr4.waitFor()
-            sink?.invoke(if (fpOut.contains("sdk_gphone")) fpOut + " .OK" else "指纹替换 .NO")
-        } catch (t: Throwable) { sink?.invoke("指纹替换 .NO") }
-        sink?.invoke("清理完成 .OK")
+        // 设备标识由同一份内置模块（fakedevice 里的 DoppId 引擎）按应用更换，不动真机全局
+        val modOk = runCatching { installBundledModule(ctx, "fakedevice.zip", "fakedevice") }.getOrDefault(false)
+        if (!modOk) {
+            sink?.invoke("内置模块安装 .NO（设备标识未更换）")
+        } else {
+            val adId = java.util.UUID.randomUUID().toString().lowercase()
+            val cmd2 = "CLI=\$(ls /data/adb/modules/fakedevice/cli /data/adb/modules_update/fakedevice/cli 2>/dev/null | head -1); " +
+                "[ -n \"\$CLI\" ] || { echo '模块 cli 未找到 .NO'; exit 0; }; " +
+                "sh \"\$CLI\" enable " + shq(pkg) + " 2>&1; " +
+                "sh \"\$CLI\" renew " + shq(pkg) + " 2>&1; " +
+                "sh \"\$CLI\" set advertising_id=" + adId + " 2>&1; " +
+                "sh \"\$CLI\" show " + shq(pkg) + " 2>&1; " +
+                "true"
+            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
+            pr2.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
+            pr2.waitFor()
+            sink?.invoke("该应用设备标识已更换 .OK")
+        }
+        // 改完 force-stop 一次，下次启动读新值
+        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() }
+        sink?.invoke("只对该应用生效 .OK")
+        sink?.invoke("清理完成 .OK（Android ID 重启后生效）")
     } catch (t: Throwable) {
         sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
     }
 }
+
 internal fun queryRealPath(ctx: android.content.Context, uri: android.net.Uri): String? {
     try {
         if (uri.scheme == "file") return uri.path
