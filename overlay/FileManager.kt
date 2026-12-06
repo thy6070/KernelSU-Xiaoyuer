@@ -4647,6 +4647,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // 双指缩放字号（Compose 手势被 AndroidView 拦截，这里用原生检测）
                             // 缩放：过程中只做 scaleX/scaleY 视觉预览（GPU 变换，不触发重新布局），
                             // 松手才真正改 textSize —— 大文件下每帧改字号会卡死
+                            // 用 lambda 而不是局部函数：匿名 ScaleGestureDetector 里捕获不到局部函数
+                            val rebuildGutter: () -> Unit = {
+                                // 每行都编号（含空行）：之前空行只补空格不编号，
+                                // 文件空行一多行号就"少一截"，而且和正文对不齐
+                                val lines = text?.toString()?.split('\n') ?: emptyList()
+                                val sb = StringBuilder()
+                                lines.take(99999).forEachIndexed { idx, _ ->
+                                    if (idx > 0) sb.append('\n')
+                                    sb.append(idx + 1)
+                                }
+                                gutter.text = sb
+                            }
                             var tmpScale = 1f
                             val selfEdit = this   // EditText 自身，下面匿名类里要用
                             val sg = android.view.ScaleGestureDetector(vctx,
@@ -4685,18 +4697,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
                             // 行号：行数变化就重建（最多 9999 行，避免超大文件卡）
-                            // 用 lambda 而不是局部函数：匿名 ScaleGestureDetector 里捕获不到局部函数
-                            val rebuildGutter: () -> Unit = {
-                                // 每行都编号（含空行）：之前空行只补空格不编号，
-                                // 文件空行一多行号就"少一截"，而且和正文对不齐
-                                val lines = text?.toString()?.split('\n') ?: emptyList()
-                                val sb = StringBuilder()
-                                lines.take(99999).forEachIndexed { idx, _ ->
-                                    if (idx > 0) sb.append('\n')
-                                    sb.append(idx + 1)
-                                }
-                                gutter.text = sb
-                            }
                             addTextChangedListener(object : android.text.TextWatcher {
                                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { rebuildGutter() }
