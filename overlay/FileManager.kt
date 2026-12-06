@@ -7205,7 +7205,6 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
             }
             ModeButton(Icons.Rounded.DarkMode, "FPS+", subtitle = "根据帧率调节频率")
             ModeButton(Icons.Rounded.AcUnit, "禁用温控", subtitle = "小米/OPPO禁用温控")
-            ModeButton(Icons.Filled.Refresh, "锁刷新率", subtitle = "固定当前刷新率，防掉 60")
             ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path3", onRun = {
                 onDismiss()
                 onRunExec(it)
@@ -7333,43 +7332,6 @@ private fun ModeButton(
     var modeFirstRun by remember { mutableStateOf(true) }
     LaunchedEffect(title, clickTick) {
         if (clickTick == 0) return@LaunchedEffect
-        if (title == "锁刷新率") {
-            val enabling = on
-            latencyMsg = "处理中…"
-            scope2.launch {
-                val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val hz = try {
-                            val dm = ctx3.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
-                            val disp = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                            disp.supportedModes.maxOfOrNull { it.refreshRate }?.toInt() ?: 120
-                        } catch (t: Throwable) { 120 }
-                        fun su(c: String): String {
-                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", c))
-                            val o = pr.inputStream.bufferedReader().readText()
-                            pr.waitFor()
-                            return o
-                        }
-                        try {
-                            val result: String
-                            if (enabling) {
-                                su("settings put system peak_refresh_rate " + hz + "; settings put system min_refresh_rate " + hz)
-                                val back = su("settings get system peak_refresh_rate").trim()
-                                writeFpsLog(ctx3, "锁刷新率 开 -> " + hz + "Hz 回读=" + back)
-                                result = if (back == hz.toString())
-                                    "已锁定 " + hz + "Hz（切一次应用生效）"
-                                else "写入后回读为 " + back + "，可能被系统覆盖"
-                            } else {
-                                su("settings delete system peak_refresh_rate; settings delete system min_refresh_rate")
-                                writeFpsLog(ctx3, "锁刷新率 关 -> 恢复自动")
-                                result = "已恢复自动刷新率"
-                            }
-                            result
-                        } catch (t: Throwable) { "失败: " + (t.message ?: "") }
-                }
-                latencyMsg = msg
-            }
-            return@LaunchedEffect
-        }
         if (title == "FPS+") {
             val enabling = on
             writeFpsLog(ctx3, "点击: FPS+ " + if (enabling) "开" else "关")
