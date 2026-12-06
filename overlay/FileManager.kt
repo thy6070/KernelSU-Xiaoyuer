@@ -2686,7 +2686,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     },
                     "改机型" to {
                         appMenuPkg = null
-                        changeDeviceModel(appCtx, amPkg, appMenuLabel)
+                        changeDeviceModel(appCtx, amPkg, appMenuLabel) { line ->
+                            termDrawer = (termDrawer ?: "") + line + "\n"
+                        }
                     },
                     "提取" to { appMenuPkg = null; appMenuExtract(amPkg, appMenuLabel) },
                     "普通目录" to {
@@ -3543,7 +3545,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         uiPicker = null
                                         uiPickerIcons = null
                                         termDrawer = null
-                                        termDrawerTitle = null
+                                        termDrawerTitle = "终端输出"
                                         // 重启该应用，让伪装立即撤销
                                         val p = zyModelPkg
                                         if (p != null) {
@@ -3617,7 +3619,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                     }
                                                                 }
                                                                 termDrawer = null
-                                                                termDrawerTitle = null
+                                                                termDrawerTitle = "终端输出"
                                                                 pickCancelClosesDrawer = false
                                                             }
                                                         }
@@ -9268,7 +9270,7 @@ var zyModelPkg by androidx.compose.runtime.mutableStateOf<String?>(null)
 // 机型表来自 assets/df_models.json（品牌/型号/CPU/指纹/构建号/安全补丁全量字段），
 // 写进 /data/adb/xy_zy/<pkg>.json，由内置 fakedevice 模块在目标进程里展开伪装。
 // 不写系统属性、不动其他应用，所以不需要重启整机。
-internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label: String) {
+internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label: String, log: (String) -> Unit = {}) {
     ensureFakedevice(ctx)
     zyModelApp = label
     zyModelPkg = pkg
@@ -9300,7 +9302,7 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         }
         val o = arr.optJSONObject(models.indexOf(sel) - 1)
         if (o == null) {
-            termDrawer = (termDrawer ?: "") + "机型数据缺失 .NO\n"
+            log("机型数据缺失 .NO")
             return@pick
         }
         // 全量字段：机型 + CPU/SoC + 指纹 + 构建号 + 安全补丁（模块按应用展开成属性 + Build 字段）
@@ -9335,12 +9337,12 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             c.contains(pkg)
         }.getOrDefault(false)
         // 结果逐行进抽屉终端（与模块安装流程同款）
-        termDrawer = (termDrawer ?: "") + "机型：" + name + " .OK\n"
-        if (brand.isNotBlank()) termDrawer = (termDrawer ?: "") + "品牌：" + brand + " .OK\n"
-        if (soc.isNotBlank()) termDrawer = (termDrawer ?: "") + "芯片：" + soc + " .OK\n"
+        log("机型：" + name + " .OK")
+        if (brand.isNotBlank()) log("品牌：" + brand + " .OK")
+        if (soc.isNotBlank()) log("芯片：" + soc + " .OK")
         val fp = o.optString("fingerprint")
-        if (fp.isNotBlank()) termDrawer = (termDrawer ?: "") + "指纹：" + o.optString("build_id") + " .OK\n"
-        termDrawer = (termDrawer ?: "") + "写入 /data/adb/xy_zy/" + pkg + ".json " + (if (ok) ".OK" else ".NO") + "\n"
+        if (fp.isNotBlank()) log("指纹：" + o.optString("build_id") + " .OK")
+        log("写入 /data/adb/xy_zy/" + pkg + ".json " + (if (ok) ".OK" else ".NO"))
         writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc.isNotBlank()) " " + soc else "") +
             " | " + (if (ok) "配置已写入" else "写入失败"))
     }
