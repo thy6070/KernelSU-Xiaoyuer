@@ -10690,16 +10690,29 @@ class FpsOverlayService : Service() {
     private var gfxAt = 0L
     private var gfxLastCallAt = 0L
     private var gfxCachedFps = -1.0
+    private var lastGfxDiagAt = 0L
     private fun readGfxinfoFps(): Double? {
         val now0 = System.currentTimeMillis()
         // 2 秒采样一次（dumpsys 较贵），窗口内复用缓存
         if (now0 - gfxLastCallAt < 2000L) return gfxCachedFps.takeIf { it > 0 }
         gfxLastCallAt = now0
         val pkg = currentForegroundPkg()
-        if (pkg.isEmpty()) return null
+        if (pkg.isEmpty()) {
+            if (now0 - lastGfxDiagAt > 10000L) { lastGfxDiagAt = now0; logLine("gfxinfo: 前台包名为空，跳过") }
+            gfxCachedFps = -1.0
+            return null
+        }
         val out = sh("dumpsys gfxinfo " + pkg + " framestats 2>/dev/null | grep -m1 'Total frames rendered'", 5L)
         val frames = Regex("Total frames rendered:\\s*(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull()
-        if (frames == null) { gfxCachedFps = -1.0; return null }
+        if (frames == null) {
+            if (now0 - lastGfxDiagAt > 10000L) {
+                lastGfxDiagAt = now0
+                val raw = sh("dumpsys gfxinfo " + pkg + " 2>/dev/null | head -12", 5L)
+                logLine("gfxinfo 未命中 pkg=" + pkg + " out=" + out.trim().take(60) + " raw=" + raw.replace("\n", " | ").take(150))
+            }
+            gfxCachedFps = -1.0
+            return null
+        }
         val now = System.currentTimeMillis()
         val fps = if (pkg == gfxPkg && gfxFrames >= 0 && now > gfxAt) {
             (frames - gfxFrames).toDouble() * 1000.0 / (now - gfxAt)
@@ -11031,18 +11044,18 @@ class FpsOverlayService : Service() {
             refreshPanelHz()   // 保证 panelHz 是真实刷新率（不用帧间隔推算）
             refreshFpsgoFile() // root 拉一次 fpsgo 缓存（fpsbinder2 不稳定时兜底）
             // 四级降级：measured_fps → timestats → native daemon(fpsbinder2) → 无
+            // 只保留可信数据源：内核实测 / fpsgo / gfxinfo(按应用) / 逐帧时间戳
+            // 不再用 timestats：它是全局平均，会把别的图层掺进来，给的是假数
             val mFps = readMeasuredFps()
-            val fFps = if (mFps == null) readFpsgoFps() else null       // 莫言花：MTK fpsgo，内核侧实时
-            val gFps = if (mFps == null && fFps == null) readGfxinfoFps() else null  // SceneBox：按应用累计差
+            val fFps = if (mFps == null) readFpsgoFps() else null
+            val gFps = if (mFps == null && fFps == null) readGfxinfoFps() else null
             val dFps = if (mFps == null && fFps == null && gFps == null) readDaemonFps() else null
-            val tFps = if (mFps == null && fFps == null && gFps == null && dFps == null) readTimestatsFps() else null
-            val fpsRaw0 = mFps ?: fFps ?: gFps ?: dFps ?: tFps
+            val fpsRaw0 = mFps ?: fFps ?: gFps ?: dFps
             val srcNow = when {
                 mFps != null -> "measured_fps"
                 fFps != null -> "fpsgo(内核)"
                 gFps != null -> "gfxinfo(按应用)"
                 dFps != null -> "daemon(逐帧)"
-                tFps != null -> "timestats(全局平均)"
                 else -> "none"
             }
             // gfxinfo 稳定可用时，停掉 native daemon 省电
