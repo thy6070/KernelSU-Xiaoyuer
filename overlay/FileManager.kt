@@ -7995,15 +7995,20 @@ private fun BrowserPane(
     }
     var multiMode by remember { mutableStateOf(false) }
     var pullDy by remember { mutableStateOf(0f) }
-    // 列表状态跟着目录重建：初始位置直接用「离开时记下的位置」，
-    // 这样返回上级第一帧就在目标位置，不会先渲染在顶部再跳过去
-    val startPos = (dirScroll[path] ?: 0).coerceAtLeast(0)
-    val startOff = (dirScrollOff[path] ?: 0).coerceAtLeast(0)
-    val listState = remember(path) {
-        androidx.compose.foundation.lazy.LazyListState(startPos, startOff)
+    // 列表状态与目录解耦：目录内容异步加载，挂 path 的初始 index 在首帧空列表时会被夹到 0，
+    // 所以改回「数据到齐后 scrollToItem 恢复」（11-30 的做法），offset 也一起还原
+    val listState = rememberLazyListState()
+    var restoredPath by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(entries) {
+        if (entries.isNotEmpty() && restoredPath != path) {
+            val idx = (dirScroll[path] ?: 0).coerceAtLeast(0)
+            val off = (dirScrollOff[path] ?: 0).coerceAtLeast(0)
+            listState.scrollToItem(idx.coerceIn(0, maxOf(0, entries.size - 1)), off)
+            restoredPath = path
+        }
     }
     // 动画基准：滚动恢复落地后的「屏幕可见第一行」，行动画延迟 32ms 再读它
-    var animBaseState by remember(path) { androidx.compose.runtime.mutableIntStateOf(startPos) }
+    var animBaseState by remember(path) { androidx.compose.runtime.mutableIntStateOf((dirScroll[path] ?: 0).coerceAtLeast(0)) }
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
