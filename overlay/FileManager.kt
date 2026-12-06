@@ -4685,7 +4685,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
                             // 行号：行数变化就重建（最多 9999 行，避免超大文件卡）
-                            fun rebuildGutter() {
+                            // 用 lambda 而不是局部函数：匿名 ScaleGestureDetector 里捕获不到局部函数
+                            val rebuildGutter: () -> Unit = {
                                 // 每行都编号（含空行）：之前空行只补空格不编号，
                                 // 文件空行一多行号就"少一截"，而且和正文对不齐
                                 val lines = text?.toString()?.split('\n') ?: emptyList()
