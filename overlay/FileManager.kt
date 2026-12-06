@@ -3607,26 +3607,42 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                             try { setAct?.invoke(sel) } catch (t: Throwable) {}
                                                         }
                                                         termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
-                                                        // 完成 → 弹「已生效 · 重启该应用」
+                                                        // 完成 → 弹「已生效 · 重启该应用」，点「打开」结束进程再用 root 拉起
                                                         val askDone: () -> Unit = {
                                                             runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
-                                                            pickConfirmOk = "确定"
+                                                            pickConfirmOk = "打开"
                                                             pickConfirmAccentWord = null
                                                             pickConfirmAccentColor = 0xFF007AFF
                                                             pickConfirm = "已生效 · 重启该应用" to {
                                                                 val p = zyModelPkg
+                                                                termDrawer = null
+                                                                termDrawerTitle = "终端输出"
+                                                                pickCancelClosesDrawer = false
                                                                 if (p != null) {
                                                                     uiScope.launch {
+                                                                        // 先结束进程：不结束的话直接拉起可能还是旧进程、新配置不生效
                                                                         withContext(Dispatchers.IO) {
                                                                             runCatching {
                                                                                 Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + p)).waitFor()
                                                                             }
                                                                         }
+                                                                        kotlinx.coroutines.delay(300)
+                                                                        // 签名同款打开：root am start，失败再普通 startActivity
+                                                                        val done = withContext(Dispatchers.IO) {
+                                                                            runCatching {
+                                                                                val li = appCtx.packageManager.getLaunchIntentForPackage(p)
+                                                                                val comp = li?.component ?: return@runCatching false
+                                                                                Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                                                    "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
+                                                                                true
+                                                                            }.getOrDefault(false)
+                                                                        }
+                                                                        if (!done) runCatching {
+                                                                            val it2 = appCtx.packageManager.getLaunchIntentForPackage(p)
+                                                                            if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                                        }
                                                                     }
                                                                 }
-                                                                termDrawer = null
-                                                                termDrawerTitle = "终端输出"
-                                                                pickCancelClosesDrawer = false
                                                             }
                                                         }
                                                         termDrawerConfirm = {
