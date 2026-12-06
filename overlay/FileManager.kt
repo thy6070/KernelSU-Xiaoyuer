@@ -5741,19 +5741,17 @@ private fun ProMaxIsland(
             AnimatedVisibility(
                 visible = (navMode || navTarget != null) && !navClosing,
                 enter = expandVertically(
-                    // 从胶囊底部向下长出来，带弹性过冲
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 210f),
-                    expandFrom = Alignment.Top
-                ) + fadeIn(tween(200)),
-                // 收回胶囊里，收得快一点更利落
+                    animationSpec = tween(260, easing = zyEase),
+                    expandFrom = Alignment.Bottom
+                ) + fadeIn(tween(160)),
                 exit = shrinkVertically(
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 240f),
-                    shrinkTowards = Alignment.Top
-                ) + fadeOut(tween(180))
+                    animationSpec = tween(260, easing = zyEase),
+                    shrinkTowards = Alignment.Bottom
+                ) + fadeOut(tween(40))
             ) {
                 // 内容：从 0.92 放大到 1（顶部为原点），配合高度弹性，像从胶囊里长出来
                 val panelScale by transition.animateFloat(
-                    transitionSpec = { androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 210f) },
+                    transitionSpec = { tween(260, easing = zyEase) },
                     label = "panelScale"
                 ) { state -> if (state == androidx.compose.animation.EnterExitState.Visible) 1f else 0.92f }
                 Column(
@@ -5764,7 +5762,7 @@ private fun ProMaxIsland(
                             scaleY = panelScale
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                         }
-                        .animateContentSize(animationSpec = tween(320, easing = zyEase))
+                        .animateContentSize(animationSpec = tween(260, easing = zyEase))
                 ) {
 
                 if (navTarget == null && pendingUndo == null) Row(
