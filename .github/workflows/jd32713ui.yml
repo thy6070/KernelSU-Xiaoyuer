@@ -107,26 +107,6 @@ jobs:
       - name: Clone old UI repo
         run: git clone -q --depth 1 https://github.com/thy6070/KernelSU-Official.git old
 
-      - uses: nttld/setup-ndk@v1
-        id: ndk_fd
-        with:
-          ndk-version: r29
-
-      - name: Build fakedevice zygisk module
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk_fd.outputs.ndk-path }}
-        run: |
-          cd modules/fakedevice
-          "$ANDROID_NDK_HOME/ndk-build" NDK_APPLICATION_MK=jni/Application.mk
-          ls -l libs/arm64-v8a/
-          mkdir -p dist/zygisk
-          cp libs/arm64-v8a/libzygisk.so dist/zygisk/arm64-v8a.so
-          cp module.prop customize.sh uninstall.sh action.sh cli ssaid.sh values.sh files.sh dist/
-          chmod 755 dist/cli dist/action.sh dist/uninstall.sh dist/customize.sh
-          ( cd dist && zip -qr ../fakedevice.zip . )
-          cp fakedevice.zip ../../overlay/assets/
-          ls -l ../../overlay/assets/fakedevice.zip
-
       - name: Overlay old UI files
         run: |
           U=old/manager/app/src/main/java/me/weishu/kernelsu

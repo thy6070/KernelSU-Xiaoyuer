@@ -9196,49 +9196,15 @@ esac
 echo done
 """.trimIndent().replace("§", "$")
 
-// 内置模块安装（只有一个 fakedevice：机型伪装 + 设备标识，内部含 DoppId 引擎）
-internal fun bundledModuleInstalled(id: String): Boolean = runCatching {
-    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-        "{ [ -f /data/adb/modules/" + id + "/module.prop ] || [ -f /data/adb/modules_update/" + id + "/module.prop ]; } && echo BM_YES"))
-    val o = pr.inputStream.bufferedReader().readText()
-    pr.waitFor()
-    o.contains("BM_YES")
-}.getOrDefault(false)
-
-internal fun installBundledModule(ctx: android.content.Context, asset: String, id: String): Boolean = runCatching {
-    if (bundledModuleInstalled(id)) return@runCatching true
-    val zip = java.io.File(ctx.cacheDir, asset)
-    if (!zip.exists() || zip.length() < 1000) {
-        ctx.assets.open(asset).use { i -> zip.outputStream().use { o -> i.copyTo(o) } }
-    }
-    val cmd = "export HOME=/data/local/tmp; export TMPDIR=/data/local/tmp; " +
-        "\"/data/adb/ksud\" module install '" + zip.absolutePath + "' 2>&1"
-    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-    pr.inputStream.bufferedReader().readText()
-    pr.waitFor()
-    bundledModuleInstalled(id)
-}.getOrDefault(false)
-
-// 首次改机型时自动装 fakedevice（后台，不阻塞界面）
-internal fun ensureFakedevice(ctx: android.content.Context) {
-    Thread {
-        val ok = installBundledModule(ctx, "fakedevice.zip", "fakedevice")
-        if (ok) {
-            writeOpLog(ctx, "内置机型伪装模块已就绪（fakedevice）")
-        }
-    }.start()
-}
-
 // ZY 改机型当前目标（抽屉流程显示 / 完成后重启应用用）
 var zyModelApp by androidx.compose.runtime.mutableStateOf<String?>(null)
 var zyModelPkg by androidx.compose.runtime.mutableStateOf<String?>(null)
 
 // ZY 改机型（按应用）：只对选中的应用生效。
 // 机型表来自 assets/df_models.json（品牌/型号/CPU/指纹/构建号/安全补丁全量字段），
-// 写进 /data/adb/xy_zy/<pkg>.json，由内置 fakedevice 模块在目标进程里展开伪装。
+// 写进 /data/adb/xy_zy/<pkg>.json，由 fakedevice 模块（用户自行安装）在目标进程里展开伪装。
 // 不写系统属性、不动其他应用，所以不需要重启整机。
 internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label: String, log: (String) -> Unit = {}) {
-    ensureFakedevice(ctx)
     zyModelApp = label
     zyModelPkg = pkg
     val arr = runCatching {
@@ -9947,10 +9913,16 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
         pr.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
         pr.waitFor()
-        // 设备标识由同一份内置模块（fakedevice 里的 DoppId 引擎）按应用更换，不动真机全局
-        val modOk = runCatching { installBundledModule(ctx, "fakedevice.zip", "fakedevice") }.getOrDefault(false)
-        if (!modOk) {
-            sink?.invoke("内置模块安装 .NO（设备标识未更换）")
+        // 设备标识由外部模块（fakedevice 里的 DoppId 引擎）按应用更换，不动真机全局
+        val cliExists = runCatching {
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                "ls /data/adb/modules/fakedevice/cli /data/adb/modules_update/fakedevice/cli 2>/dev/null | head -1"))
+            val o = pr.inputStream.bufferedReader().readText().trim()
+            pr.waitFor()
+            o.isNotEmpty()
+        }.getOrDefault(false)
+        if (!cliExists) {
+            sink?.invoke("未检测到设备标识模块，跳过标识更换 .NO")
         } else {
             val adId = java.util.UUID.randomUUID().toString().lowercase()
             val cmd2 = "CLI=\$(ls /data/adb/modules/fakedevice/cli /data/adb/modules_update/fakedevice/cli 2>/dev/null | head -1); " +
