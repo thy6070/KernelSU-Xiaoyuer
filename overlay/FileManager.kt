@@ -9214,10 +9214,11 @@ internal fun fakedeviceInstalled(): Boolean = runCatching {
 // 「失败 / 没有安装必要模块」单按钮弹窗（和确认弹窗同款样式，蓝色「好」）
 internal fun showMissingModuleDialog() {
     pickConfirmOk = "好"
-    pickConfirmAccentWord = null
-    pickConfirmAccentColor = 0xFF007AFF
+    // 标题里的「失败」标红
+    pickConfirmAccentWord = "失败"
+    pickConfirmAccentColor = 0xFFFF3B30
     pickConfirmSingle = true
-    pickConfirm = "失败 没有安装必要模块" to {
+    pickConfirm = "失败没有安装必要模块" to {
         pickConfirmSingle = false
         pickConfirm = null
     }
