@@ -3828,8 +3828,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                 android.os.Handler(android.os.Looper.getMainLooper()).post { log2(msg) }
                                                             })
                                                         }
-                                                        termDrawer = baseLog
+                                                        // 保留最后一次进度（100%），别抹掉
                                                         if (!dl.ok) {
+                                                            termDrawer = baseLog
                                                             log2("下载失败 .NO（" + dl.err + "）")
                                                             pickConfirmOk = "重试"
                                                             pickConfirmAccentWord = null
@@ -3837,7 +3838,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                             return@launch
                                                         }
                                                         zipFile = dest
-                                                        log2("下载完成 " + info.asset + " " + (dl.bytes / 1024) + " KB .OK")
+                                                        log2("下载完成 " + info.asset + " " + (dl.bytes / 1024) + " KB [100%] .OK")
                                                         val prop = withContext(Dispatchers.IO) { repoReadModuleProp(dest) }
                                                         if (prop != null) {
                                                             displayName = prop.first
