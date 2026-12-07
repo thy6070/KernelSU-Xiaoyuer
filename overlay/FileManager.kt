@@ -5170,6 +5170,27 @@ private fun ProMaxIsland(
                     emptyList()
                 }
             }
+            // ksud module list 的 JSON 不含 updateJson（它在 module.prop 里）→ 补一次，
+            // 否则 checkModuleUpdateOnce 会因为 updateJson 空直接跳过，永远不提示更新
+            if (modules.isNotEmpty() && modules.any { it.updateJson.isBlank() }) {
+                val updMap = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = Shell.cmd(
+                            "for d in /data/adb/modules/*/; do " +
+                                "id=\${d%/}; id=\${id##*/}; " +
+                                "u=\$(grep -m1 '^updateJson=' \"\$d/module.prop\" 2>/dev/null | cut -d= -f2-); " +
+                                "[ -n \"\$u\" ] && echo \"@@@\$id@@@\$u\"; done"
+                        ).exec().out
+                        out.filter { it.startsWith("@@@") }.mapNotNull { line ->
+                            val pp = line.split("@@@")
+                            if (pp.size >= 3) pp[1].trim() to pp[2].trim() else null
+                        }.toMap()
+                    }.getOrDefault(emptyMap())
+                }
+                modules = modules.map { m ->
+                    if (m.updateJson.isBlank()) updMap[m.id]?.let { u -> m.copy(updateJson = u) } ?: m else m
+                }
+            }
             // 进模块列表自动检查云更新（对齐官方：进列表即检查）
             val snapshot = modules
             if (snapshot.isNotEmpty()) {
