@@ -793,7 +793,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 termText = termText + "写入失败: " + (t.message ?: "") + "\n"
             }
         } else {
-            termText = termText + "\n$ " + cmd + "\n"
+            termText = termText + "\n" + cmd + "\n"
             // 新命令优先真 PTY；不可用再退回 libsu
             if (PtyExec.isAvailable()) {
                 uiScope.launch {
@@ -1414,7 +1414,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             val n = PtyExec.read(ptyFd, pbuf)
                                             if (n > 0) {
                                                 idleMs = 0L
-                                                val chunk = String(pbuf, 0, n)
+                                                var chunk = String(pbuf, 0, n)
+                                                // PTY 首帧会带出 shell 提示符（root 是 #，普通是 $），去掉它
+                                                if (termText.isEmpty()) {
+                                                    chunk = chunk.trimStart('\n', '\r', ' ')
+                                                    chunk = chunk.replaceFirst(Regex("^[#$] ?"), "")
+                                                }
                                                 withContext(Dispatchers.Main) { termText = termText + chunk }
                                             } else if (n == 0) {
                                                 break
@@ -2161,7 +2166,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         termText = termText + "写入失败: " + (t.message ?: "") + "\n"
                     }
                 } else {
-                    termText = termText + "\n$ " + cmd + "\n"
+                    termText = termText + "\n" + cmd + "\n"
                     uiScope.launch {
                         val out = withContext(Dispatchers.IO) { Shell.cmd(cmd).exec() }
                         termText = termText + out.out.joinToString("\n") + out.err.joinToString("\n") + "\n"
