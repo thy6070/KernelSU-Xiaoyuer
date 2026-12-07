@@ -7986,8 +7986,6 @@ private fun BrowserPane(
             restoredPath = path
         }
     }
-    // 动画基准：滚动恢复落地后的「屏幕可见第一行」，行动画延迟 32ms 再读它
-    var animBaseState by remember(path) { androidx.compose.runtime.mutableIntStateOf((dirScroll[path] ?: 0).coerceAtLeast(0)) }
     val refreshRef = androidx.compose.runtime.rememberUpdatedState(onRefresh)
     var pullRefreshing by remember { mutableStateOf(false) }
     var lastPullRefreshAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -8202,7 +8200,8 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行出现都播；进目录/返回用长波，滚动用短波
-                animBase = { animBaseState },
+                // 基准固定 0：进入文件夹/返回上级都从文件管理器列表顶部开始，一行行往下铺到尾部
+                animBase = { 0 },
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
