@@ -40,7 +40,7 @@ const CONFIG_PATH: &str = "/data/adb/YH/YHGames/config/spoof.json";
 #[cfg(target_os = "android")]
 pub mod alog {
     use std::ffi::CString;
-    extern "C" {
+    unsafe extern "C" {
         fn __android_log_print(prio: i32, tag: *const std::ffi::c_char, fmt: *const std::ffi::c_char, ...) -> i32;
     }
     pub fn log(msg: &str) {
