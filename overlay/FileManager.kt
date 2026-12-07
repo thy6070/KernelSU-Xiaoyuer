@@ -5114,7 +5114,7 @@ private fun ProMaxIsland(
                 } catch (t: Throwable) {
                     emptyList()
                 }
-            }.filter { it.id != "fakedevice" && it.id != "doppid" }   // 内置模块由 App 自管，不在模块列表露出
+            }
             // 进模块列表自动检查云更新（对齐官方：进列表即检查）
             val snapshot = modules
             if (snapshot.isNotEmpty()) {
