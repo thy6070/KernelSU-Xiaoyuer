@@ -659,6 +659,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     // 开始前检测必要模块，没有就弹「失败 / 没有安装必要模块」
                     val installed = withContext(Dispatchers.IO) { fakedeviceInstalled() }
                     if (!installed) {
+                        termDrawerConfirm = null
                         showMissingModuleDialog()
                         return@launch
                     }
@@ -9299,6 +9300,9 @@ internal fun fakedeviceInstalled(): Boolean = runCatching {
 
 // 「失败 / 没有安装必要模块」单按钮弹窗（和确认弹窗同款样式，蓝色「好」）
 internal fun showMissingModuleDialog() {
+    // 模块缺失 = 流程终止：清掉待执行的「重启/已完成」确认，避免跟着再弹一个
+    termDrawerConfirm = null
+    pickCancelClosesDrawer = false
     pickConfirmOk = "好"
     // 标题里的「失败」标红
     pickConfirmAccentWord = "失败"
