@@ -10723,6 +10723,7 @@ class FpsOverlayService : Service() {
     private var uprobeTidAt = 0L
     private var uprobeTids = ""
     private var uprobeLastRead = 0L
+    private var uprobeLogAt = 0L
 
     // 解析 libgui 里 queueBuffer 的文件偏移（ELF 段换算，ROM 变了也能自动算）
     private fun libguiSlotOffset(): Long {
@@ -10747,6 +10748,8 @@ class FpsOverlayService : Service() {
             "i=\$((i+1)); " +
             "done; echo \$F", 8L).trim()
         uprobeOff = out.toLongOrNull() ?: -1L
+        if (uprobeOff < 0) logLine("uprobe: 解析 libgui queueBuffer 偏移失败（readelf 没找到符号）")
+        else logLine("uprobe: libgui queueBuffer 偏移=0x" + java.lang.Long.toHexString(uprobeOff))
         return uprobeOff
     }
 
@@ -10778,6 +10781,12 @@ class FpsOverlayService : Service() {
             uprobeTids = sh("ls /proc/" + pid + "/task 2>/dev/null | tr '\\n' ' '", 2L).trim()
             uprobePkg = pkg
             uprobeTidAt = now
+            if (uprobeTids.isNotBlank()) {
+                val cnt = uprobeTids.split(" ").count { it.isNotBlank() }
+                logLine("uprobe: 目标 " + pkg + " pid=" + pid + " 线程=" + cnt)
+            } else {
+                logLine("uprobe: " + pkg + " 没读到线程列表")
+            }
         }
         if (uprobeTids.isEmpty()) return null
         val out = sh("cd /sys/kernel/tracing; " +
@@ -10786,8 +10795,17 @@ class FpsOverlayService : Service() {
             "echo 1 > events/uprobes/xyfps/enable 2>/dev/null; " +
             "echo 1 > tracing_on; sleep 0.35; echo 0 > tracing_on; " +
             "grep -c xyfps trace", 4L)
-        val n = out.trim().toIntOrNull() ?: return null
-        return n / 0.35
+        val n = out.trim().toIntOrNull() ?: run {
+            logLine("uprobe: 计数为空（trace 读取失败）")
+            return null
+        }
+        val fps = n / 0.35
+        val tn = System.currentTimeMillis()
+        if (tn - uprobeLogAt > 5000L) {
+            uprobeLogAt = tn
+            logLine("uprobe: 0.35s 内 " + n + " 帧 => " + String.format("%.1f", fps) + " fps")
+        }
+        return fps
     }
 
     private fun readDaemonFps(): Double? {
