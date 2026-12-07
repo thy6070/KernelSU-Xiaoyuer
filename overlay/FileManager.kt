@@ -9343,16 +9343,23 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         for ((k, v) in fields) {
             log(if (v.isNotBlank()) "$k：" + v + " .OK" else "$k：未提供，跳过")
         }
-        log("写入 /data/adb/xy_zy/" + pkg + ".json " + (if (ok) ".OK" else ".NO"))
+        log("写入配置 " + (if (ok) ".OK" else ".NO"))
         val ls = runCatching {
             val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "ls -l '/data/adb/xy_zy/" + pkg + ".json' 2>/dev/null"))
             val l = pr2.inputStream.bufferedReader().readText().trim()
             pr2.waitFor()
             l
         }.getOrDefault("")
-        log(if (ls.isNotEmpty()) "校验配置：" + ls + " .OK" else "校验配置：文件不存在 .NO")
-        log("效果：仅对该应用生效，重启该应用即可 .OK")
-        log("已完成 " + (if (ok) ".OK" else ".NO"))
+        log(if (ls.isNotEmpty()) "配置校验：" + ls + " .OK" else "配置校验：文件不存在 .NO")
+        // 配置写成功 ≠ 伪装生效：模块没装/没加载（没重启）都不会生效，这里如实标出来
+        val modIn = fakedeviceInstalled()
+        log(if (modIn) "模块已安装 .OK（每次启动应用时读取配置）" else "模块未安装 .NO（配置不会生效）")
+        if (modIn) {
+            log("生效条件：重启手机一次后，启动该应用 .OK")
+        } else {
+            log("生效条件：先安装模块并重启手机 .NO")
+        }
+        log("结果：配置" + (if (ok) "已保存" else "保存失败") + "，是否生效以模块加载为准 .OK")
         writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc.isNotBlank()) " " + soc else "") +
             " | " + (if (ok) "配置已写入" else "写入失败"))
     }
