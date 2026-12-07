@@ -4,4 +4,4 @@ version=v1.5
 versionCode=1500
 author=Emperor
 description=按应用伪装机型与系统属性，含 getprop 子进程代理
-updateJson=https://raw.githubusercontent.com/thy6070/Emperor-Module/main/update.json
+updateJson=https://gh-proxy.org/https://raw.githubusercontent.com/thy6070/Emperor-Module/main/update.json
