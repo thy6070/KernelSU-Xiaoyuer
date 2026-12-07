@@ -1320,11 +1320,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     if (p.startsWith("/storage") || p.startsWith("/sdcard")) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
                                             "chmod 777 /data/local/tmp/xy_exec.so 2>/dev/null ; " + env +
+                                            "nice -n 19 /data/local/tmp/xy_exec.so --sf-stop >/dev/null 2>&1 ; " +
                                             "nice -n 19 /data/local/tmp/xy_exec.so" + kArg + " 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
                                         "cd " + shq(dir) + " 2>/dev/null ; " + env +
                                             "chmod 777 " + shq(p) + " 2>/dev/null ; " +
+                                            "nice -n 19 " + shq(p) + " --sf-stop >/dev/null 2>&1 ; " +
                                             "nice -n 19 " + shq(p) + kArg + " 2>&1"
                                     }
                                 }
