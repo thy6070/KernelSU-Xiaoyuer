@@ -3724,7 +3724,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             val idx0 = uiPicker?.indexOf(sel) ?: -1
                                             val repo0 = repoRepos.getOrNull(idx0)
                                             val name0 = sel.substringBefore("  ·  ").ifBlank { repo0 ?: "模块" }
-                                            val desc0 = sel.substringAfter("  ·  ", "").trim()
+                                            val desc0 = sel.substringAfterLast("  ·  ", "").trim()
                                             if (repo0 != null) {
                                                 // 和改机型同一套：抽屉终端 + 逐级确认弹窗，成功 .OK / 失败 .NO（带原因）
                                                 pickCancelClosesDrawer = false
@@ -9505,18 +9505,34 @@ internal fun repoOpenPicker(ctx: android.content.Context) {
     val arr = try {
         org.json.JSONArray(ctx.assets.open("repo.json").bufferedReader().readText())
     } catch (t: Throwable) { org.json.JSONArray() }
-    val names = ArrayList<String>()
+    val baseNames = ArrayList<String>()
+    val descs = ArrayList<String>()
     val repos = ArrayList<String>()
     for (i in 0 until arr.length()) {
         val o = arr.getJSONObject(i)
-        names.add(o.optString("name") + "  ·  " + o.optString("desc"))
+        baseNames.add(o.optString("name"))
+        descs.add(o.optString("desc"))
         repos.add(o.optString("repo"))
+    }
+    fun build(vers: List<String>): List<String> = repos.indices.map { i ->
+        val v = vers.getOrNull(i)?.takeIf { it.isNotBlank() }
+        baseNames[i] + (if (v != null) "  ·  " + v else "") + "  ·  " + descs[i]
     }
     repoRepos = repos
     uiPickerTitle = "模块仓库"
     uiPickerIcons = null
-    uiPicker = names
+    uiPicker = build(List(repos.size) { "" })
     uiPickerAction = null
+    // 异步查每个仓库的最新 release tag，补到列表里（先显示名字，查到版本再刷新）
+    Thread {
+        val vers = repos.map { r -> runCatching { repoLatestZip(r).tag }.getOrDefault("") }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            // 用户已经离开这个列表就别刷了（避免把别的下拉列表覆盖掉）
+            if (repoRepos == repos && uiPickerTitle == "模块仓库") {
+                uiPicker = build(vers)
+            }
+        }
+    }.apply { isDaemon = true }.start()
 }
 
 // 模块仓库：取最新 release 的 zip 地址（带失败原因，供终端显示 .OK/.NO）
