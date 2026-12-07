@@ -7965,6 +7965,9 @@ private fun BrowserPane(
     val dirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
     var entries by remember(path) { mutableStateOf(dirCache.value[path] ?: emptyList()) }
     // 刚进目录时播「行进入动画」，滚动时不播（窗口 1600ms）
+    // 目录切换（进入文件夹/返回上级）时 +1，强制所有行重播入场波浪
+    var enterTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(path) { enterTick += 1 }
     var rowAnimWindow by remember { mutableStateOf(true) }
     LaunchedEffect(path, entries.size) {
         if (entries.isEmpty()) return@LaunchedEffect
@@ -8228,6 +8231,7 @@ private fun BrowserPane(
                 // 用「离开该目录时记录的第一行」当基准：同步可取，
                 // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
                 realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
+                enterTick = enterTick,
                 onClick = {
                     // 进子目录前先记住当前滚动位置（返回上级时按它恢复）
                     if (entry.isDir) {
@@ -8475,13 +8479,14 @@ private fun FsRow(
     alignRight: Boolean = false,
     scrolling: Boolean = false,
     realtimeBase: () -> Int = { 0 },
+    enterTick: Int = 0,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
 
     // 波浪式进入：从屏幕顶部往下逐行铺开
     // 用 animateFloatAsState：即使被打断也一定会落到 1f/0f，不会卡在透明
-    var rowVisible by remember { mutableStateOf(!animateIn) }
+    var rowVisible by remember(enterTick) { mutableStateOf(!animateIn) }
     // 波浪曲线：快起慢收（iOS 那种"荡开"的手感）
     // 丝滑缓动：慢起 → 加速 → 柔收（不用"快起"曲线，避免突兀）
     val waveEase = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
@@ -8496,7 +8501,7 @@ private fun FsRow(
         animationSpec = tween(520, easing = waveEase),
         label = "rowScale"
     )
-    LaunchedEffect(fullPath) {
+    LaunchedEffect(fullPath, enterTick) {
         if (animateIn && !rowVisible) {
             // 先等滚动恢复落地，再取「屏幕可见第一行」作为基准，否则基准会停在 0 → 从列表顶部铺
             kotlinx.coroutines.delay(64)
