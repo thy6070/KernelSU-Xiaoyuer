@@ -1401,12 +1401,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 // 会读不了源文件、写不了 /data/local/tmp（日志里 kworker: Permission denied 就是这个）
                                 // 用 base64 把整条命令传进 root shell：避免引号/$/反斜杠在 su -c 那层被转义吃掉
                                 val cmdB64 = android.util.Base64.encodeToString(cmd.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-                                val suCmd = suBin() + " -c \"echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh\""
-                                val ptyFd = PtyExec.open(suCmd)
+                                // 关键：直接开交互式 su（不带 -c）。带 -c 时脚本的 stdin 不通，
+                                // read/[y/n] 这类交互全部失效（输入会被当成新命令执行）
+                                val ptyFd = PtyExec.open(suBin())
                                 xlog("PTY open 结果 fd=" + ptyFd)
                                 if (ptyFd >= 0) {
                                     activePtyFd = ptyFd
                                     try {
+                                        // 等 root shell 起来，再把命令写进去（脚本的 stdin 就是 PTY）
+                                        kotlinx.coroutines.delay(300)
+                                        PtyExec.write(ptyFd, "echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh\n")
                                         val pbuf = ByteArray(4096)
                                         // 只要子进程还活着就一直等；退出才结束（不再用 4s 静止超时）
                                         var idleMs = 0L
