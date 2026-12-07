@@ -153,6 +153,7 @@ impl MyModule {
     ) -> anyhow::Result<()> {
         alog::log("pre_app_specialize entered");
         let result = self.do_handle_app_specialize(api, env, args);
+        alog::log(&format!("do_handle result={:?}", result.as_ref().map(|_| "ok")));
 
         if let Err(e) = flush_log_buffer_to_companion(api) {
             // 这里不能用 error!，否则会产生新的日志又无法 flush。
@@ -170,9 +171,11 @@ impl MyModule {
         args: &mut <V4 as ZygiskRaw>::AppSpecializeArgs,
     ) -> anyhow::Result<()> {
         if !INTEGRITY_OK.get().copied().unwrap_or(false) {
+            alog::log("integrity check failed");
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
             return Ok(());
         }
+        alog::log("integrity ok");
 
         let package_name = Self::extract_package_name(env, args)?;
         alog::log(&format!("package={package_name}"));
@@ -186,10 +189,12 @@ impl MyModule {
                 content
             }
             Ok(None) => {
+                alog::log("config file missing");
                 api.set_option(ZygiskOption::DlCloseModuleLibrary);
                 return Ok(());
             }
             Err(err) => {
+                alog::log(&format!("config read error: {err:#}"));
                 error!("Failed to load config: {err:#}");
                 api.set_option(ZygiskOption::DlCloseModuleLibrary);
                 return Ok(());
@@ -197,14 +202,16 @@ impl MyModule {
         };
 
         if !Config::may_target_package(&config_content, &package_name) {
+            alog::log(&format!("{package_name} prefilter rejected"));
             configure_log_level(false);
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
             return Ok(());
         }
 
         let config = match Config::from_json(&config_content) {
-            Ok(config) => config,
+            Ok(config) => { alog::log("config parsed ok"); config }
             Err(err) => {
+                alog::log(&format!("config parse error: {err:#}"));
                 error!("Failed to parse full config for {package_name}: {err:#}");
                 api.set_option(ZygiskOption::DlCloseModuleLibrary);
                 return Ok(());
@@ -232,6 +239,7 @@ impl MyModule {
         };
 
         let prop_map = Config::build_merged_property_map(&merged);
+        alog::log(&format!("prop_map has {} entries, companion_resetprop={}", prop_map.len(), merged.companion_resetprop));
         let wants_property_bridge = !merged.companion_resetprop
             && merged.subprocess_prop_bridge
             && !prop_map.is_empty();
@@ -239,6 +247,7 @@ impl MyModule {
             match namespace::isolate_current_mount_namespace() {
                 Ok(()) => true,
                 Err(err) => {
+                    alog::log(&format!("namespace isolate error: {err:#}"));
                     error!(
                         "Failed to isolate mount namespace for {package_name}: {err:#}; getprop bridge disabled"
                     );
@@ -289,8 +298,12 @@ impl MyModule {
         } else {
             // 严格进程内模式：只允许 COW，不得把失败项自动降级为全局 resetprop。
             let report = match cow_props::apply_cow_spoof(&prop_map) {
-                Ok(report) => report,
+                Ok(report) => {
+                    alog::log(&format!("COW ok, patched {} keys", report.patched_keys.len()));
+                    report
+                }
                 Err(e) => {
+                    alog::log(&format!("COW failed: {e:#}"));
                     error!(
                         "Strict COW initialization failed for {package_name}: {e:#}; no global properties were changed"
                     );
