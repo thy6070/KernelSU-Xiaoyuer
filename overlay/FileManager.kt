@@ -3594,6 +3594,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             val selKeep = sel
                                             val appName = zyModelApp ?: ""
                                             termDrawerTitle = stripBrand(selKeep)
+                                            // 抽屉第一行补上应用图标（之前只有标题没有图标）
+                                            termDrawerIcon = runCatching {
+                                                val mp = zyModelPkg
+                                                if (mp.isNullOrEmpty()) null else {
+                                                    val dd = appCtx.packageManager.getApplicationIcon(mp)
+                                                    val ww = dd.intrinsicWidth.coerceAtLeast(48)
+                                                    val hh = dd.intrinsicHeight.coerceAtLeast(48)
+                                                    val bb = android.graphics.Bitmap.createBitmap(ww, hh, android.graphics.Bitmap.Config.ARGB_8888)
+                                                    val cc = android.graphics.Canvas(bb)
+                                                    dd.setBounds(0, 0, ww, hh); dd.draw(cc)
+                                                    bb.asImageBitmap()
+                                                }
+                                            }.getOrNull()
                                             termDrawer = "目标机型：" + stripBrand(selKeep) + "\n" +
                                                 (if (appName.isNotEmpty()) "应用：" + appName + "\n" else "")
                                             val askConfirmModel: () -> Unit = {
