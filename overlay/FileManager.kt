@@ -796,7 +796,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 新命令优先真 PTY；不可用再退回 libsu
             if (PtyExec.isAvailable()) {
                 uiScope.launch {
-                    val fd = PtyExec.open(cmd)
+                    // 终端命令必须走 root：app 身份跑读不了 /data、改不了系统
+                    val qc = "'" + cmd.replace("'", "'\\''") + "'"
+                    val fd = PtyExec.open(suBin() + " -c " + qc)
                     if (fd >= 0) {
                         activePtyFd = fd
                         withContext(Dispatchers.IO) {
@@ -3797,7 +3799,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                 val pct = if (total > 0) (done * 100 / total).toInt() else 0
                                                                 val fill = (pct / 5).coerceIn(0, 20)
                                                                 val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " +
-                                                                    pct + "%  " + (done / 1024) + " KB"
+                                                                    pct + "%  " + (done / 1024) + " KB" +
+                                                                    (if (total > 0) " / " + (total / 1024) + " KB" else "")
                                                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                                                                     termDrawer = baseLog + bar + "\n"
                                                                 }
@@ -9561,7 +9564,7 @@ internal fun repoDownload(url: String, dest: java.io.File, onProgress: (Long, Lo
                         out.write(buf, 0, n)
                         done += n
                         val now = System.currentTimeMillis()
-                        if (now - last > 200L) { last = now; onProgress(done, total) }
+                        if (now - last > 100L) { last = now; onProgress(done, total) }
                     }
                     onProgress(done, total)
                 }
