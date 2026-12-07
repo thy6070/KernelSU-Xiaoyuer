@@ -1339,6 +1339,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         java.io.FileInputStream(dst2).bufferedReader().use { it.readLine() ?: "" }
                                     }.getOrDefault("")
                                     val shebang = if (firstLine.startsWith("#!")) firstLine.removePrefix("#!").trim() else ""
+                                    // 内容是文本吗：ELF/shebang 都不匹配时，纯二进制不该丢给 sh 乱跑
+                                    val looksText = runCatching {
+                                        val b = ByteArray(512)
+                                        val n = java.io.FileInputStream(dst2).use { it.read(b) }
+                                        if (n <= 0) false else {
+                                            var printable = 0
+                                            for (i in 0 until n) {
+                                                val c = b[i].toInt() and 0xff
+                                                if (c == 9 || c == 10 || c == 13 || (c in 32..126) || c >= 128) printable++
+                                            }
+                                            printable.toDouble() / n > 0.85
+                                        }
+                                    }.getOrDefault(false)
                                     if (elfMagic) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
                                             "chmod 755 /data/local/tmp/xy_exec.so 2>/dev/null ; " +
@@ -1349,6 +1362,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " + shebang + " /data/local/tmp/xy_exec.sh 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.sh"
+                                    } else if (!looksText) {
+                                        // 非 ELF、无 shebang、又不是文本 → 明确提示，不要当 sh 跑出一堆乱码
+                                        "echo '不是可执行文件（不是 ELF，也没有 #! 解释器声明）' ; " +
+                                            "echo '文件头：' ; head -c 32 " + shq(p) + " 2>/dev/null | od -An -tx1 | head -2"
                                     } else {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
