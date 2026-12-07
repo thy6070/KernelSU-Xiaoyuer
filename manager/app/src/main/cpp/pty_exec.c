@@ -116,7 +116,14 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeWrite(JNIEnv *env, jclass clazz,
                                                    jint fd, jbyteArray buf) {
     jsize len = (*env)->GetArrayLength(env, buf);
     jbyte *b = (*env)->GetByteArrayElements(env, buf, NULL);
-    ssize_t n = write(fd, b, (size_t) len);
+    // master fd 是 O_NONBLOCK：脚本正忙时 write 会 EAGAIN，之前直接返回 -1 就把输入丢了
+    ssize_t n = -1;
+    for (int i = 0; i < 50; i++) {
+        n = write(fd, b, (size_t) len);
+        if (n >= 0) break;
+        if (errno != EAGAIN && errno != EINTR) break;
+        usleep(10000);
+    }
     (*env)->ReleaseByteArrayElements(env, buf, b, 0);
     if (n < 0) return -1;
     return (jint) n;
