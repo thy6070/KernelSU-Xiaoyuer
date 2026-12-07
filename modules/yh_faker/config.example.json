@@ -1,0 +1,22 @@
+{
+  "default_subprocess_prop_bridge": true,
+  "default_companion_resetprop": false,
+  "debug": false,
+  "default_hide_maps": [],
+  "templates": {
+    "example_phone": {
+      "packages": [
+        "com.example.game"
+      ],
+      "manufacturer": "OnePlus",
+      "brand": "OnePlus",
+      "marketname": "Example Phone",
+      "model": "EXAMPLE100",
+      "fingerprint": "OnePlus/EXAMPLE100/EXAMPLE100:15/AP3A.240617.008/12345678:user/release-keys",
+      "android_version": "15",
+      "sdk_int": 35,
+      "custom_props": {}
+    }
+  },
+  "apps": []
+}

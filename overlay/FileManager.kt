@@ -9240,7 +9240,7 @@ echo done
 // 必要模块（fakedevice：机型 + 设备标识）是否已安装
 internal fun fakedeviceInstalled(): Boolean = runCatching {
     val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-        "ls /data/adb/modules/fakedevice/module.prop /data/adb/modules_update/fakedevice/module.prop 2>/dev/null | head -1"))
+        "ls /data/adb/modules/yh_faker/module.prop /data/adb/modules_update/yh_faker/module.prop 2>/dev/null | head -1"))
     val o = pr.inputStream.bufferedReader().readText()
     pr.waitFor()
     o.isNotBlank()
@@ -9291,12 +9291,29 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         }
         if (sel == "恢复原样") {
             try {
+                val cfgPath0 = "/data/adb/YH/YHGames/config/spoof.json"
+                val raw0 = runCatching {
+                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat " + cfgPath0 + " 2>/dev/null"))
+                    val s = pr.inputStream.bufferedReader().readText(); pr.waitFor(); s
+                }.getOrDefault("")
+                val cfg0 = runCatching { if (raw0.isBlank()) org.json.JSONObject() else org.json.JSONObject(raw0) }.getOrDefault(org.json.JSONObject())
+                val apps0 = cfg0.optJSONArray("apps") ?: org.json.JSONArray()
+                val keep0 = org.json.JSONArray()
+                for (i in 0 until apps0.length()) {
+                    val a = apps0.optJSONObject(i) ?: continue
+                    if (a.optString("package") == pkg) continue
+                    keep0.put(a)
+                }
+                cfg0.put("apps", keep0)
+                if (!cfg0.has("templates")) cfg0.put("templates", org.json.JSONObject())
+                val b640 = android.util.Base64.encodeToString(cfg0.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
                 Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                    "rm -f '/data/adb/xy_zy/" + pkg + ".json'; true")).waitFor()
+                    "mkdir -p /data/adb/YH/YHGames/config; " +
+                    "printf '%s' '" + b640 + "' | base64 -d > " + cfgPath0 + "; chmod 644 " + cfgPath0 + "; true")).waitFor()
                 writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = 恢复原样")
                 android.widget.Toast.makeText(ctx, "已恢复：" + label + "\n重启该应用生效", android.widget.Toast.LENGTH_LONG).show()
             } catch (t: Throwable) {
-                android.widget.Toast.makeText(ctx, "删除失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(ctx, "恢复失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
             }
             return@pick
         }
@@ -9305,40 +9322,62 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             log("机型数据缺失 .NO")
             return@pick
         }
-        // 全量字段：机型 + CPU/SoC + 指纹 + 构建号 + 安全补丁（模块按应用展开成属性 + Build 字段）
+        // YH 引擎的 AppConfig 字段：model/brand/manufacturer/device/product/name/
+        // fingerprint/build_id/android_version/marketname + sdk_int(数字)
+        // 其余硬件/构建字段走 custom_props（属性直写）
         val json = org.json.JSONObject()
+        json.put("package", pkg)
         for (k in listOf(
             "model", "brand", "manufacturer", "device", "product", "name",
-            "board", "soc_model", "soc_manufacturer",
-            "fingerprint", "build_id", "display_id", "incremental",
-            "android_version", "sdk_int", "security_patch", "marketname"
+            "fingerprint", "build_id", "android_version", "marketname"
         )) {
             val v = o.optString(k)
             if (v.isNotBlank()) json.put(k, v)
         }
-        // MSA OAID：只给 Binder 层替换用（属性层不做，序列号不做）
-        json.put("oaid", java.util.UUID.randomUUID().toString().lowercase())
+        val sdkN = o.optInt("sdk_int", 0)
+        if (sdkN > 0) json.put("sdk_int", sdkN)
+        val cprops = org.json.JSONObject()
+        fun putProp(k: String, v: String) { if (v.isNotBlank()) cprops.put(k, v) }
+        putProp("ro.product.board", o.optString("board"))
+        putProp("ro.soc.model", o.optString("soc_model"))
+        putProp("ro.soc.manufacturer", o.optString("soc_manufacturer"))
+        putProp("ro.build.display.id", o.optString("display_id"))
+        putProp("ro.build.version.incremental", o.optString("incremental"))
+        putProp("ro.build.version.security_patch", o.optString("security_patch"))
+        if (cprops.length() > 0) json.put("custom_props", cprops)
         val name = o.optString("name").ifBlank { sel }
         val brand = o.optString("brand")
         val soc = o.optString("soc_model")
-        val b64 = android.util.Base64.encodeToString(
-            json.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-        val cmd = "mkdir -p /data/adb/xy_zy; " +
-            "printf '%s' '" + b64 + "' | base64 -d > '/data/adb/xy_zy/" + pkg + ".json'; " +
-            "chmod 644 '/data/adb/xy_zy/" + pkg + ".json'; " +
-            "true"
+        val cfgPath = "/data/adb/YH/YHGames/config/spoof.json"
         val ok = runCatching {
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
+            val raw = (runCatching {
+                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "cat " + cfgPath + " 2>/dev/null"))
+                val s = pr.inputStream.bufferedReader().readText(); pr.waitFor(); s
+            }.getOrDefault(""))
+            val cfg = runCatching { if (raw.isBlank()) org.json.JSONObject() else org.json.JSONObject(raw) }.getOrDefault(org.json.JSONObject())
+            if (!cfg.has("templates")) cfg.put("templates", org.json.JSONObject())
+            val apps = cfg.optJSONArray("apps") ?: org.json.JSONArray()
+            val next = org.json.JSONArray()
+            for (i in 0 until apps.length()) {
+                val a = apps.optJSONObject(i) ?: continue
+                if (a.optString("package") == pkg) continue
+                next.put(a)
+            }
+            next.put(json)
+            cfg.put("apps", next)
+            val b64 = android.util.Base64.encodeToString(cfg.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                "mkdir -p /data/adb/YH/YHGames/config; " +
+                "printf '%s' '" + b64 + "' | base64 -d > " + cfgPath + "; chmod 644 " + cfgPath + "; true"))
             pr.inputStream.bufferedReader().readText()
             pr.waitFor()
-            val chk = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                "ls -l '/data/adb/xy_zy/" + pkg + ".json' 2>/dev/null"))
-            val c = chk.inputStream.bufferedReader().readText(); chk.waitFor()
-            c.contains(pkg)
+            val chk = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "grep -c '\"' + pkg + '\"' " + cfgPath + " 2>/dev/null"))
+            val c = chk.inputStream.bufferedReader().readText().trim(); chk.waitFor()
+            (c.toIntOrNull() ?: 0) > 0
         }.getOrDefault(false)
         // 逐字段展开（与签名同款：每行结尾 .OK/.NO）
         log("目标应用：" + label + "  " + pkg)
-        val oaidNow = json.optString("oaid")
+        val oaidNow = ""
         val fields = listOf(
             "型号 model" to o.optString("model"),
             "品牌 brand" to o.optString("brand"),
@@ -9357,14 +9396,13 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             "SDK sdk_int" to o.optString("sdk_int"),
             "安全补丁 security_patch" to o.optString("security_patch"),
             "市场名 marketname" to o.optString("marketname"),
-            "OAID" to oaidNow
         )
         for ((k, v) in fields) {
             log(if (v.isNotBlank()) "$k：" + v + " .OK" else "$k：未提供，跳过")
         }
-        log("写入配置 " + (if (ok) ".OK" else ".NO"))
+        log("写入 /data/adb/YH/YHGames/config/spoof.json " + (if (ok) ".OK" else ".NO"))
         val ls = runCatching {
-            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "ls -l '/data/adb/xy_zy/" + pkg + ".json' 2>/dev/null"))
+            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "ls -l " + cfgPath + " 2>/dev/null"))
             val l = pr2.inputStream.bufferedReader().readText().trim()
             pr2.waitFor()
             l
