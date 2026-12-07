@@ -1314,12 +1314,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "echo \"[OK] \$ZID installed\" ; else echo \"[FAIL] \$ZID incomplete\" ; fi"
                                 }
                                 lower.endsWith(".so") -> {
+                                    // /data 下就地执行；/sdcard 是 noexec，只能先拷到 /data/local/tmp
                                     val key = soKey.trim()
-                                    "cp -f \"$p\" /data/local/tmp/xy_exec.so 2>/dev/null ; " +
-                                        "chmod 755 /data/local/tmp/xy_exec.so 2>/dev/null ; " +
-                                        "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; " +
-                                        (if (key.isEmpty()) "/data/local/tmp/xy_exec.so" else "/data/local/tmp/xy_exec.so -k \"$key\"") +
-                                        " 2>&1 ; rm -f /data/local/tmp/xy_exec.so"
+                                    val kArg = if (key.isEmpty()) "" else " -k " + shq(key)
+                                    val env = "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; "
+                                    if (p.startsWith("/storage") || p.startsWith("/sdcard")) {
+                                        "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
+                                            "chmod 755 /data/local/tmp/xy_exec.so 2>/dev/null ; " + env +
+                                            "nice -n 19 /data/local/tmp/xy_exec.so" + kArg + " 2>&1 ; " +
+                                            "rm -f /data/local/tmp/xy_exec.so"
+                                    } else {
+                                        "cd " + shq(dir) + " 2>/dev/null ; " + env +
+                                            "chmod 755 " + shq(p) + " 2>/dev/null ; " +
+                                            "nice -n 19 " + shq(p) + kArg + " 2>&1"
+                                    }
                                 }
                                 else -> {
                                     // /data 等 app 读不到 → 先 root 复制到缓存，检测副本是否 ELF
