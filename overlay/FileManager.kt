@@ -6828,15 +6828,19 @@ private fun ProMaxIsland(
                                                     withContext(Dispatchers.IO) {
                                                         try {
                                                             val base = if (fromRight) rightPath.trimEnd('/') + "/" else leftPath.trimEnd('/') + "/"
+                                                            // 单引号转义：文件名里有空格/$/引号也不会坏
+                                                            val full = base + nm
+                                                            val q = "'" + full.replace("'", "'\\''") + "'"
                                                             if (createIsDir) {
-                                                                Shell.cmd("mkdir -p \"$base$nm\"").exec()
+                                                                Shell.cmd("mkdir -p " + q).exec()
                                                             } else {
-                                                                Shell.cmd("touch \"$base$nm\"").exec()
+                                                                Shell.cmd("touch " + q).exec()
                                                             }
                                                         } catch (t: Throwable) {
                                                         }
                                                     }
-                                                    if (fromRight) onGoRight(rightPath.trimEnd('/') + "/") else onGoLeft(leftPath.trimEnd('/') + "/")
+                                                    // 目录没变，onGoXxx 不会触发重载 → 直接刷列表
+                                                    refreshTick += 1
                                                     closeIsland()
                                                 }
                                             }
