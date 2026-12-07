@@ -1357,7 +1357,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("执行策略: 小核亲和(cpu_capacity) + nice 19 + background cgroup，ELF 优先")
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
-                            if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
+                            // .sh/.rc 走普通管道（PTY 里再套 su 偶发输出为 0，脚本执行用管道更稳）
+                            if (!lower.endsWith(".zip") && !isApk(p) && !lower.endsWith(".sh") && !lower.endsWith(".rc") && PtyExec.isAvailable()) {
                                 // 关键：PTY 里必须再套一层 su！execv 直接起 sh 是 App 身份（uid 10xxx），
                                 // 会读不了源文件、写不了 /data/local/tmp（日志里 kworker: Permission denied 就是这个）
                                 val suCmd = suBin() + " -c \"" + cmd.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
