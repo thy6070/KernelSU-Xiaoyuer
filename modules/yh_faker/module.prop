@@ -1,6 +1,6 @@
 id=yh_faker
-name=XY 机型伪装（YH 引擎）
+name=Emperor 附属模块
 version=v1.3.0
 versionCode=1300
-author=Seyud / YH
+author=Emperor
 description=按应用伪装机型与系统属性，含 getprop 子进程代理
