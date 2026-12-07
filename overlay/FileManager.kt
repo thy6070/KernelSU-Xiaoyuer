@@ -10944,8 +10944,8 @@ class FpsOverlayService : Service() {
             return null
         }
         if (fps <= 0.5) return null
-        // 1 秒窗口仍然会有 ±1 帧边界误差，再做一次 EMA 平滑（慢变化不受影响）
-        uprobeCached = if (uprobeCached > 0) uprobeCached * 0.5 + fps * 0.5 else fps
+        // 不做平滑：显示的就是这一秒内的实测帧率（平滑会滞后，和实际对不上）
+        uprobeCached = fps
         val tn = System.currentTimeMillis()
         if (tn - uprobeLogAt > 5000L) {
             uprobeLogAt = tn
