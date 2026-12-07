@@ -10716,15 +10716,85 @@ class FpsOverlayService : Service() {
         return null
     }
 
+    // ── uprobe 帧率：libgui BufferQueueProducer::queueBuffer（应用提交帧，和 Scene 同口径）──
+    private var uprobeHooked = false
+    private var uprobeOff = -1L
+    private var uprobePkg = ""
+    private var uprobeTidAt = 0L
+    private var uprobeTids = ""
+    private var uprobeLastRead = 0L
+
+    // 解析 libgui 里 queueBuffer 的文件偏移（ELF 段换算，ROM 变了也能自动算）
+    private fun libguiSlotOffset(): Long {
+        if (uprobeOff >= 0) return uprobeOff
+        val sym = "_ZN7android19BufferQueueProducer11queueBufferEiRKNS_22IGraphicBufferProducer16QueueBufferInputEPNS1_17QueueBufferOutputE"
+        val out = sh(
+            "LIB=/system/lib64/libgui.so; " +
+            "A=\$(readelf -Ws \$LIB 2>/dev/null | awk '\$8==\"" + sym + "\" {print \$2; exit}'); " +
+            "[ -z \"\$A\" ] && { echo -1; exit 0; }; " +
+            "V=\$((16#\$A)); " +
+            "PO=\$(od -An -tu8 -j32 -N8 \$LIB | tr -d ' \\n'); " +
+            "PN=\$(od -An -tu2 -j56 -N2 \$LIB | tr -d ' \\n'); " +
+            "PE=\$(od -An -tu2 -j54 -N2 \$LIB | tr -d ' \\n'); " +
+            "i=0; F=-1; " +
+            "while [ \$i -lt \$PN ]; do " +
+            "B=\$((PO + i * PE)); " +
+            "T=\$(od -An -tu4 -j\$B -N4 \$LIB | tr -d ' \\n'); " +
+            "O=\$(od -An -tu8 -j\$((B+8)) -N8 \$LIB | tr -d ' \\n'); " +
+            "R=\$(od -An -tu8 -j\$((B+16)) -N8 \$LIB | tr -d ' \\n'); " +
+            "Z=\$(od -An -tu8 -j\$((B+32)) -N8 \$LIB | tr -d ' \\n'); " +
+            "if [ \"\$T\" = 1 ] && [ \$V -ge \$R ] && [ \$V -lt \$((R+Z)) ]; then F=\$((O + V - R)); break; fi; " +
+            "i=\$((i+1)); " +
+            "done; echo \$F", 8L).trim()
+        uprobeOff = out.toLongOrNull() ?: -1L
+        return uprobeOff
+    }
+
+    // 挂 uprobe（只挂一次，libgui 是全局的；换应用只改 set_event_pid）
+    private fun ensureUprobe(): Boolean {
+        if (uprobeHooked) return true
+        val off = libguiSlotOffset()
+        if (off < 0) return false
+        val hex = "0x" + java.lang.Long.toHexString(off)
+        sh("mount -t tracefs tracefs /sys/kernel/tracing 2>/dev/null; cd /sys/kernel/tracing || exit 0; " +
+            "echo 0 > tracing_on 2>/dev/null; echo > uprobe_events 2>/dev/null; " +
+            "echo 'p:xyfps /system/lib64/libgui.so:" + hex + "' > uprobe_events", 5L)
+        val chk = sh("cat /sys/kernel/tracing/uprobe_events 2>/dev/null", 2L)
+        uprobeHooked = chk.contains("xyfps")
+        if (uprobeHooked) logLine("uprobe 挂载 OK " + hex) else logLine("uprobe 挂载失败")
+        return uprobeHooked
+    }
+
+    // 0.35s 窗口内数 queueBuffer 次数 → FPS
+    private fun readUprobeFps(): Double? {
+        val pkg = activePkg
+        if (pkg.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        if (now - uprobeLastRead < 700L) return null
+        uprobeLastRead = now
+        if (!ensureUprobe()) return null
+        if (pkg != uprobePkg || now - uprobeTidAt > 3000L) {
+            val pid = sh("pidof " + pkg + " 2>/dev/null", 2L).trim().split(" ").firstOrNull() ?: return null
+            uprobeTids = sh("ls /proc/" + pid + "/task 2>/dev/null | tr '\\n' ' '", 2L).trim()
+            uprobePkg = pkg
+            uprobeTidAt = now
+        }
+        if (uprobeTids.isEmpty()) return null
+        val out = sh("cd /sys/kernel/tracing; " +
+            "echo 0 > tracing_on; echo > trace; " +
+            "echo \"" + uprobeTids + "\" > set_event_pid 2>/dev/null; " +
+            "echo 1 > events/uprobes/xyfps/enable 2>/dev/null; " +
+            "echo 1 > tracing_on; sleep 0.35; echo 0 > tracing_on; " +
+            "grep -c xyfps trace", 4L)
+        val n = out.trim().toIntOrNull() ?: return null
+        return n / 0.35
+    }
+
     private fun readDaemonFps(): Double? {
-        // 数据源优先级（按准度排）：
-        //   ① SurfaceFlinger --latency：真实呈现帧，60/120 不会错
-        //   ② MTK fpsgo：滑动平均，有滞后（兜底）
-        //   ③ fpsbinder2 / dumpsys：全品牌兜底
+        // 兜底：SurfaceFlinger --latency（真实呈现帧）→ fpsbinder2 → dumpsys
+        // 不用 fpsgo（MTK 滑动平均，数值发死，已从数据源里删掉）
         val sf = readSfLatencyFps()
         if (sf != null && sf > 0.5) return sf
-        val go = readFpsgoFps()
-        if (go != null && go > 0.5) return go
         val raw = readRawFps()
         if (raw != null && raw > 0.5) return raw
 
@@ -11100,30 +11170,23 @@ class FpsOverlayService : Service() {
                 }
             } catch (t: Throwable) {}
             refreshPanelHz()   // 保证 panelHz 是真实刷新率（不用帧间隔推算）
-            refreshFpsgoFile() // root 拉一次 fpsgo 缓存（fpsbinder2 不稳定时兜底）
-            // 四级降级：measured_fps → timestats → native daemon(fpsbinder2) → 无
-            // 只保留可信数据源：内核实测 / fpsgo / gfxinfo(按应用) / 逐帧时间戳
-            // 不再用 timestats：它是全局平均，会把别的图层掺进来，给的是假数
-            // 优先级：measured_fps（内核）→ native daemon（SurfaceFlinger 逐帧 present，真实呈现帧）
-            //        → fpsgo（MTK 滑动平均，容易读到系统层、数值发死，只兜底）→ gfxinfo → dumpsys 兜底
-            val mFps = readMeasuredFps()
-            val bFps = if (mFps == null) readRawFps() else null
-            val fFps = if (mFps == null && bFps == null) readFpsgoFps() else null
-            val gFps = if (mFps == null && bFps == null && fFps == null) readGfxinfoFps() else null
-            val dFps = if (mFps == null && bFps == null && fFps == null && gFps == null) readDaemonFps() else null
-            val fpsRaw0 = mFps ?: bFps ?: fFps ?: gFps ?: dFps
+            // 帧率数据源（按准度）：
+            //   ① uprobe：libgui queueBuffer，应用提交帧（和 Scene 同口径，最准）
+            //   ② measured_fps：内核节点（部分高通）
+            //   ③ daemon/fpsbinder2：SurfaceFlinger 逐帧 present
+            //   ④ dumpsys latency 兜底
+            // fpsgo（MTK 滑动平均、数值发死）/ timestats（全局平均）/ gfxinfo（SurfaceView 无数据）已删除
+            val uFps = readUprobeFps()
+            val mFps = if (uFps == null) readMeasuredFps() else null
+            val bFps = if (uFps == null && mFps == null) readRawFps() else null
+            val dFps = if (uFps == null && mFps == null && bFps == null) readDaemonFps() else null
+            val fpsRaw0 = uFps ?: mFps ?: bFps ?: dFps
             val srcNow = when {
+                uFps != null -> "uprobe(应用提交帧)"
                 mFps != null -> "measured_fps"
                 bFps != null -> "daemon(fpsbinder2 逐帧)"
-                fFps != null -> "fpsgo(内核)"
-                gFps != null -> "gfxinfo(按应用)"
                 dFps != null -> "dumpsys latency"
                 else -> "none"
-            }
-            // gfxinfo 稳定可用时，停掉 native daemon 省电
-            if (gFps != null && daemonLayer != null) {
-                stopDaemon()
-                logLine("gfxinfo 可用，已停止 native daemon")
             }
             if (srcNow != lastFpsSrc) {
                 lastFpsSrc = srcNow
