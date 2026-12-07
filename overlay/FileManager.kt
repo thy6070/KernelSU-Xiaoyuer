@@ -797,13 +797,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 新命令优先真 PTY；不可用再退回 libsu
             if (PtyExec.isAvailable()) {
                 uiScope.launch {
-                    // 终端命令必须走 root：app 身份跑读不了 /data、改不了系统
-                    val qc = "'" + cmd.replace("'", "'\\''") + "'"
-                    val fd = PtyExec.open(suBin() + " -c " + qc)
+                    // 交互式 su（不带 -c）：命令写进 PTY，输出不会被 su -c 那层吞掉；
+                    // 之后输入框里继续发的命令也写进同一个 root shell
+                    val fd = PtyExec.open(suBin())
                     if (fd >= 0) {
                         activePtyFd = fd
                         withContext(Dispatchers.IO) {
                             try {
+                                kotlinx.coroutines.delay(250)
+                                PtyExec.write(fd, cmd + "\n")
                                 val b = ByteArray(4096)
                                 var idleMs = 0L
                                 while (true) {
