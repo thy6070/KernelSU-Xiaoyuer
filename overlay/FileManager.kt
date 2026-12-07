@@ -5109,7 +5109,9 @@ private fun ProMaxIsland(
                     val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                     val json = Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
                     val arr = runCatching { org.json.JSONArray(json.ifBlank { "[]" }) }.getOrNull()
-                    if (arr != null) {
+                    // 注意：ksud 不存在/输出空时 json 为空 → arr 是空数组而不是 null，
+                    // 之前只判 arr != null 会直接返回空列表、永远不走下面的 shell 兜底
+                    if (arr != null && arr.length() > 0) {
                         (0 until arr.length()).mapNotNull { i ->
                             val o = arr.optJSONObject(i) ?: return@mapNotNull null
                             val id = o.optString("id")
