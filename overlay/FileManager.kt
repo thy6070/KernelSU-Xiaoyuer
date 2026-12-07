@@ -8019,7 +8019,11 @@ private fun BrowserPane(
     // 刚进目录时播「行进入动画」，滚动时不播（窗口 1600ms）
     // 目录切换（进入文件夹/返回上级）时 +1，强制所有行重播入场波浪
     var enterTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(path) { enterTick += 1 }
+    var dirEnterAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(path) {
+        enterTick += 1
+        dirEnterAt = System.currentTimeMillis()
+    }
     var rowAnimWindow by remember { mutableStateOf(true) }
     LaunchedEffect(path, entries.size) {
         if (entries.isEmpty()) return@LaunchedEffect
@@ -8285,6 +8289,7 @@ private fun BrowserPane(
                 // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
                 realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
                 enterTick = enterTick,
+                dirEnterAt = dirEnterAt,
                 onClick = {
                     // 进子目录前先记住当前滚动位置（返回上级时按它恢复）
                     if (entry.isDir) {
@@ -8533,6 +8538,7 @@ private fun FsRow(
     scrolling: Boolean = false,
     realtimeBase: () -> Int = { 0 },
     enterTick: Int = 0,
+    dirEnterAt: Long = 0L,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -8559,11 +8565,10 @@ private fun FsRow(
             // 先等滚动恢复落地，再取「屏幕可见第一行」作为基准，否则基准会停在 0 → 从列表顶部铺
             kotlinx.coroutines.delay(64)
             val rel = (index - animBase()).coerceAtLeast(0)
-            val d = if (!scrolling) {
-                rel * 32L
-            } else {
-                rel.coerceIn(0, 3) * 8L
-            }
+            // 进入/返回之后的 1.5 秒内：所有行按行号完整错开（波浪铺到尾）
+            // 只有之后的滚动中新滚出来的行才压扁，不拖沓
+            val justEntered = System.currentTimeMillis() - dirEnterAt < 1500L
+            val d = if (justEntered) rel * 32L else rel.coerceIn(0, 3) * 8L
             kotlinx.coroutines.delay(d)
             rowVisible = true
         }
