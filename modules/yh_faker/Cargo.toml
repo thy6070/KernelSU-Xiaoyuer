@@ -31,3 +31,6 @@ opt-level = 3
 strip = true
 codegen-units = 1
 overflow-checks = false
+
+# 独立于主仓库根 workspace，避免被当成成员
+[workspace]
