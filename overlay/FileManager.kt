@@ -1292,8 +1292,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "taskset -p \$(printf '0x%x' \$ELM) \$\$ >/dev/null 2>&1; " +
                                         "echo \"[exec] 绑核=\$EL nice=19 cgroup=background\" >> " + shq(appCtx.filesDir.absolutePath + "/执行日志.txt") + " 2>/dev/null ; " +
                                         "[ -d /dev/cpuctl/background ] && echo \$\$ > /dev/cpuctl/background/cgroup.procs 2>/dev/null ; " +
+                                        // 和 MT 一致：ELF 直接跑；有 shebang 用声明的解释器；纯文本才 sh
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
                                         "chmod 755 " + shq(p) + " 2>/dev/null ; nice -n 19 " + shq(p) + " 2>&1 ; " +
+                                        "elif head -c 2 " + shq(p) + " 2>/dev/null | grep -q '#!' ; then " +
+                                        "SHEB=\$(head -1 " + shq(p) + " | sed 's/^#!//;s/^[ ]*//') ; nice -n 19 \$SHEB " + shq(p) + " 2>&1 ; " +
                                         "else nice -n 19 sh " + shq(p) + " 2>&1 ; fi"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
@@ -1331,13 +1334,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         java.io.FileInputStream(dst2).use { it.read(b) }
                                         b[0] == 0x7F.toByte() && b[1] == 'E'.code.toByte() && b[2] == 'L'.code.toByte() && b[3] == 'F'.code.toByte()
                                     } catch (e: Throwable) { false }
+                                    // 顺带读首行 shebang（python/perl 之类的脚本用声明的解释器）
+                                    val firstLine = runCatching {
+                                        java.io.FileInputStream(dst2).bufferedReader().use { it.readLine() ?: "" }
+                                    }.getOrDefault("")
+                                    val shebang = if (firstLine.startsWith("#!")) firstLine.removePrefix("#!").trim() else ""
                                     if (elfMagic) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
                                             "chmod 755 /data/local/tmp/xy_exec.so 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
+                                    } else if (shebang.isNotEmpty()) {
+                                        "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "export TERM=xterm-256color ; " + shebang + " /data/local/tmp/xy_exec.sh 2>&1 ; " +
+                                            "rm -f /data/local/tmp/xy_exec.sh"
                                     } else {
-                                        // 完全按 #1320 原样（那版实测能执行）
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
@@ -5397,7 +5409,13 @@ private fun ProMaxIsland(
         lowerSel.endsWith(".sh") || lowerSel.endsWith(".rc") -> "执行"
         lowerSel.endsWith(".zip") || lowerSel.endsWith(".tar") || lowerSel.endsWith(".gz") ||
             lowerSel.endsWith(".7z") || lowerSel.endsWith(".rar") || lowerSel.endsWith(".xz") -> "更多"
-        else -> "编辑"
+        else -> {
+            // 无扩展名 / .bin / .elf 等：和 MT 一样按可执行文件处理（点击后执行器会再按内容判断 ELF/shebang）
+            val ext = selName.substringAfterLast('.', "")
+            val noExt = !selName.contains('.')
+            val binExt = ext in listOf("bin", "elf", "run", "out", "shx", "dex", "so.64")
+            if (noExt || binExt) "执行" else "编辑"
+        }
     }
     val actionColor = Color(0xFF0A84FF)
 
