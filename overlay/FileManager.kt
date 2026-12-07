@@ -10798,6 +10798,7 @@ class FpsOverlayService : Service() {
     private var uprobeTids = ""
     private var uprobeLastRead = 0L
     private var uprobeLogAt = 0L
+    private var uprobeCached = -1.0
 
     // 解析 libgui 里 queueBuffer 的文件偏移（ELF 段换算，ROM 变了也能自动算）
     private fun libguiSlotOffset(): Long {
@@ -10847,7 +10848,7 @@ class FpsOverlayService : Service() {
         val pkg = activePkg
         if (pkg.isEmpty()) return null
         val now = System.currentTimeMillis()
-        if (now - uprobeLastRead < 700L) return null
+        if (now - uprobeLastRead < 700L) return uprobeCached.takeIf { it > 0 }
         uprobeLastRead = now
         if (!ensureUprobe()) return null
         if (pkg != uprobePkg || now - uprobeTidAt > 3000L) {
@@ -10863,17 +10864,19 @@ class FpsOverlayService : Service() {
             }
         }
         if (uprobeTids.isEmpty()) return null
+        // 用 trace 行里的时间戳（首帧→末帧）算，不用固定窗口除，避免 ±1 帧就 ±3fps 的误差
         val out = sh("cd /sys/kernel/tracing; " +
             "echo 0 > tracing_on; echo > trace; " +
             "echo \"" + uprobeTids + "\" > set_event_pid 2>/dev/null; " +
             "echo 1 > events/uprobes/xyfps/enable 2>/dev/null; " +
-            "echo 1 > tracing_on; sleep 0.35; echo 0 > tracing_on; " +
-            "grep -c xyfps trace", 4L)
-        val n = out.trim().toIntOrNull() ?: run {
+            "echo 1 > tracing_on; sleep 0.6; echo 0 > tracing_on; " +
+            "awk '/xyfps/ {t=\$4; sub(\":\",\"\",t); if(n==0)t0=t; t1=t; n++} END {if(n>1 && t1>t0) printf \"%.2f\", (n-1)/(t1-t0); else print 0}' trace", 4L)
+        val fps = out.trim().toDoubleOrNull() ?: run {
             logLine("uprobe: 计数为空（trace 读取失败）")
             return null
         }
-        val fps = n / 0.35
+        if (fps <= 0.5) return null
+        uprobeCached = fps
         val tn = System.currentTimeMillis()
         if (tn - uprobeLogAt > 5000L) {
             uprobeLogAt = tn
