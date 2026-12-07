@@ -9255,7 +9255,6 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         org.json.JSONArray(ctx.assets.open("df_models.json").bufferedReader().readText())
     }.getOrDefault(org.json.JSONArray())
     val models = ArrayList<String>()
-    models.add("恢复原样")
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
         val nm = o.optString("name")
@@ -9282,7 +9281,7 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             }
             return@pick
         }
-        val o = arr.optJSONObject(models.indexOf(sel) - 1)
+        val o = arr.optJSONObject(models.indexOf(sel))
         if (o == null) {
             log("机型数据缺失 .NO")
             return@pick
