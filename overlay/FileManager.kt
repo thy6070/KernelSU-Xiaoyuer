@@ -10915,7 +10915,7 @@ class FpsOverlayService : Service() {
             } catch (t: Throwable) {}
         }
         // 都没有效值：保留 0（真静止）或 null
-        return raw ?: go
+        return raw
     }
 
     private fun readRawFps(): Double? {
