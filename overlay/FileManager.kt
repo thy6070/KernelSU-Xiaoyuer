@@ -5319,7 +5319,7 @@ private fun ProMaxIsland(
     val bounce = remember { Animatable(0f) }
     LaunchedEffect(expanded, selectedFile, swayTick) {
         bounce.snapTo(0f)
-        bounce.animateTo(1f, tween(1000))
+        bounce.animateTo(1f, tween(1300))
     }
     val bt = bounce.value
     val bump = 1f + 0.088f * sin(bt * PI.toFloat())
@@ -5771,17 +5771,17 @@ private fun ProMaxIsland(
             AnimatedVisibility(
                 visible = (navMode || navTarget != null) && !navClosing,
                 enter = expandVertically(
-                    animationSpec = tween(260, easing = zyEase),
+                    animationSpec = tween(340, easing = zyEase),
                     expandFrom = Alignment.Bottom
-                ) + fadeIn(tween(160)),
+                ) + fadeIn(tween(200)),
                 exit = shrinkVertically(
-                    animationSpec = tween(260, easing = zyEase),
+                    animationSpec = tween(340, easing = zyEase),
                     shrinkTowards = Alignment.Bottom
-                ) + fadeOut(tween(40))
+                ) + fadeOut(tween(60))
             ) {
                 // 内容：从 0.92 放大到 1（顶部为原点），配合高度弹性，像从胶囊里长出来
                 val panelScale by transition.animateFloat(
-                    transitionSpec = { tween(260, easing = zyEase) },
+                    transitionSpec = { tween(340, easing = zyEase) },
                     label = "panelScale"
                 ) { state -> if (state == androidx.compose.animation.EnterExitState.Visible) 1f else 0.92f }
                 Column(
@@ -5792,7 +5792,7 @@ private fun ProMaxIsland(
                             scaleY = panelScale
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                         }
-                        .animateContentSize(animationSpec = tween(260, easing = zyEase))
+                        .animateContentSize(animationSpec = tween(340, easing = zyEase))
                 ) {
 
                 if (navTarget == null && pendingUndo == null) Row(
