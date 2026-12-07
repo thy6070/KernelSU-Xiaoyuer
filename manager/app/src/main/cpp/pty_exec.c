@@ -84,40 +84,6 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
         setenv("HOME", "/", 1);
         setenv("TMPDIR", "/data/local/tmp", 1);
         chdir("/");
-        // CPU 亲和：按 cpuinfo_max_freq 找最低频那档当小核，绑上去（把大核让给前台游戏）
-        // 用系统调用而非 taskset —— 跨 ROM/工具版本都一致，也不会因格式不兼容失败
-        {
-            int ncpu = (int) sysconf(_SC_NPROCESSORS_ONLN);
-            long freqs[32];
-            long minf = -1;
-            for (int c = 0; c < ncpu && c < 32; c++) {
-                char p[128];
-                long f = 0;
-                snprintf(p, sizeof(p), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
-                FILE *fp = fopen(p, "r");
-                if (fp) { if (fscanf(fp, "%ld", &f) != 1) f = 0; fclose(fp); }
-                if (f <= 0) {
-                    snprintf(p, sizeof(p), "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_max_freq", c);
-                    fp = fopen(p, "r");
-                    if (fp) { if (fscanf(fp, "%ld", &f) != 1) f = 0; fclose(fp); }
-                }
-                freqs[c] = f;
-                if (f > 0 && (minf < 0 || f < minf)) minf = f;
-            }
-            cpu_set_t cset;
-            CPU_ZERO(&cset);
-            int bound = 0;
-            if (minf > 0) {
-                for (int c = 0; c < ncpu && c < 32; c++) {
-                    if (freqs[c] == minf) { CPU_SET(c, &cset); bound = 1; }
-                }
-            }
-            if (!bound) {   // 读不到频率：兜底前一半核
-                int last = (ncpu >= 8) ? 3 : (ncpu >= 4 ? ncpu / 2 - 1 : 0);
-                for (int c = 0; c <= last; c++) CPU_SET(c, &cset);
-            }
-            sched_setaffinity(0, sizeof(cset), &cset);
-        }
         // argv[0] 也伪装（exec 后进程名会取 argv[0]，ps 里看不到 sh/bash）
         char *argv[] = { kname, "-c", (char *) cmd, NULL };
         execv("/system/bin/sh", argv);

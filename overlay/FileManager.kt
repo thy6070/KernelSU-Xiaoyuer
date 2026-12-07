@@ -1281,23 +1281,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 ; " +
                                         "rm -f /data/local/tmp/xy_install.apk"
                                 lower.endsWith(".sh") || lower.endsWith(".rc") ->
-                                    // 和 MT 管理器一致：ELF 直接执行，文本脚本才用 sh
-                                    // 绑小核 + 最低 nice + background cgroup，避免抢游戏 CPU
+                                    // 和 MT 管理器一致：不绑核、只切目录 + 按内容执行
+                                    // ELF 直接跑；有 shebang 用声明的解释器；纯文本才 sh
                                     "cd " + shq(dir) + " 2>/dev/null ; " +
                                         "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; " +
-                                        "EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpu_capacity\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
-                                        "[ -z \"\$EL\" ] && EL=\$(for _c in /sys/devices/system/cpu/cpu[0-9]*; do _f=\$(cat \"\$_c/cpufreq/cpuinfo_max_freq\" 2>/dev/null); [ -n \"\$_f\" ] && echo \"\$_f,\${_c##*/}\"; done | sort -t, -n | awk -F, 'NR==1{m=\$1} \$1==m{printf \"%s,\",\$2}' | sed 's/,\$//') ; " +
-                                        "[ -z \"\$EL\" ] && EL=0,1,2,3 ; " +
-                                        "ELM=0; for _n in \$(echo \"\$EL\" | tr ',' ' '); do ELM=\$((ELM | (1 << _n))); done; " +
-                                        "taskset -p \$(printf '0x%x' \$ELM) \$\$ >/dev/null 2>&1; " +
-                                        "echo \"[exec] 绑核=\$EL nice=19 cgroup=background\" >> " + shq(appCtx.filesDir.absolutePath + "/执行日志.txt") + " 2>/dev/null ; " +
-                                        "[ -d /dev/cpuctl/background ] && echo \$\$ > /dev/cpuctl/background/cgroup.procs 2>/dev/null ; " +
-                                        // 和 MT 一致：ELF 直接跑；有 shebang 用声明的解释器；纯文本才 sh
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
-                                        "chmod 755 " + shq(p) + " 2>/dev/null ; nice -n 19 " + shq(p) + " 2>&1 ; " +
+                                        "chmod 755 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1 ; " +
                                         "elif head -c 2 " + shq(p) + " 2>/dev/null | grep -q '#!' ; then " +
-                                        "SHEB=\$(head -1 " + shq(p) + " | sed 's/^#!//;s/^[ ]*//') ; nice -n 19 \$SHEB " + shq(p) + " 2>&1 ; " +
-                                        "else nice -n 19 sh " + shq(p) + " 2>&1 ; fi"
+                                        "SHEB=\$(head -1 " + shq(p) + " | sed 's/^#!//;s/^[ ]*//') ; \$SHEB " + shq(p) + " 2>&1 ; " +
+                                        "else sh " + shq(p) + " 2>&1 ; fi"
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
                                     // 用 shell 判断（root 能查 /data/adb）；app 的 canExecute 会误判
@@ -2970,17 +2962,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         "exec" -> uiScope.launch {
                             withContext(Dispatchers.IO) {
                                 runCatching {
-                                    // 和主入口一致：>2MB 脚本绑小核 + 最低优先级，不抢游戏大核
+                                    // 不绑核、不调 nice，直接执行
                                     val qp = "'" + p.replace("'", "'\\''") + "'"
-                                    val cmd = "SZ=\$(stat -c%s " + qp + " 2>/dev/null || echo 0); " +
-                                        "NC=\$(nproc 2>/dev/null || echo 8); " +
-                                        "if [ \"\$SZ\" -gt 2097152 ]; then " +
-                                        "  LAST=\$(( NC >= 8 ? 3 : (NC >= 4 ? NC/2 - 1 : 0) )); " +
-                                        "  MASK=\$(seq -s, 0 \$LAST); " +
-                                        "  if command -v taskset >/dev/null 2>&1; then nice -n 19 taskset -c \"\$MASK\" sh " + qp + " 2>/dev/null; " +
-                                        "  else nice -n 19 sh " + qp + " 2>/dev/null; fi; " +
-                                        "else sh " + qp + " 2>/dev/null; fi"
-                                    Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", cmd)).waitFor()
+                                    Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", "sh " + qp + " 2>&1")).waitFor()
                                 }
                             }
                         }
