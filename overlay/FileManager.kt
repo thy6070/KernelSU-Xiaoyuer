@@ -1282,12 +1282,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "rm -f /data/local/tmp/xy_install.apk"
                                 lower.endsWith(".sh") || lower.endsWith(".rc") ->
                                     // 和 MT 管理器一致：不绑核、只切目录 + 按内容执行
-                                    // ELF 直接跑；有 shebang 用声明的解释器；纯文本才 sh
+                                    // ELF 直接跑（/sdcard noexec 先拷到 /data/local/tmp）；有 shebang 用解释器；纯文本才 sh
                                     "cd " + shq(dir) + " 2>/dev/null ; " +
                                         "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; " +
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
-                                        "chmod 755 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1 ; " +
-                                        "elif head -c 2 " + shq(p) + " 2>/dev/null | grep -q '#!' ; then " +
+                                        (if (p.startsWith("/storage") || p.startsWith("/sdcard"))
+                                            "cp -f " + shq(p) + " /data/local/tmp/xy_exec.bin 2>/dev/null ; " +
+                                                "chmod 755 /data/local/tmp/xy_exec.bin 2>/dev/null ; " +
+                                                "/data/local/tmp/xy_exec.bin 2>&1 ; rm -f /data/local/tmp/xy_exec.bin"
+                                        else
+                                            "chmod 755 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1") +
+                                        " ; elif head -c 2 " + shq(p) + " 2>/dev/null | grep -q '#!' ; then " +
                                         "SHEB=\$(head -1 " + shq(p) + " | sed 's/^#!//;s/^[ ]*//') ; \$SHEB " + shq(p) + " 2>&1 ; " +
                                         "else sh " + shq(p) + " 2>&1 ; fi"
                                 lower.endsWith(".zip") -> {
