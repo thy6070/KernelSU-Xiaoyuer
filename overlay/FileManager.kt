@@ -9453,9 +9453,11 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
                 "printf '%s' '" + b64 + "' | base64 -d > " + cfgPath + "; chmod 644 " + cfgPath + "; true"))
             pr.inputStream.bufferedReader().readText()
             pr.waitFor()
-            val chk = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "grep -c '\"' + pkg + '\"' " + cfgPath + " 2>/dev/null"))
+            // 校验：文件非空且内容里包含这个包名（grep -c 那层引号在 su -c 里匹配不稳）
+            val chk = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                "[ -s " + cfgPath + " ] && grep -q " + pkg + " " + cfgPath + " && echo YES || echo NO"))
             val c = chk.inputStream.bufferedReader().readText().trim(); chk.waitFor()
-            (c.toIntOrNull() ?: 0) > 0
+            c == "YES"
         }.getOrDefault(false)
         // 逐字段展开（与签名同款：每行结尾 .OK/.NO）
         log("目标应用：" + label + "  " + pkg)
