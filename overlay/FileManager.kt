@@ -1858,9 +1858,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         selectedFile = selectedFile,
         onClearSelection = { selectedFile = null },
         onGoLeft = { pth ->
-            val f = java.io.File(pth)
-            if (f.isFile) {
-                leftPath = f.parent ?: "/"
+            // App 读不到 /data 等路径，isFile 恒为 false；用 su 判断是文件还是目录
+            val pthQ = "'" + pth.replace("'", "'\\''") + "'"
+            val isFile = runCatching {
+                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "test -f " + pthQ + " && echo F || echo D"))
+                val s = pr.inputStream.bufferedReader().readText().trim(); pr.waitFor()
+                s == "F"
+            }.getOrDefault(false)
+            if (isFile) {
+                leftPath = pth.substringBeforeLast('/', "/")
                 leftHighlight = pth
                 refreshTick += 1
             } else {
@@ -1869,9 +1875,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
         },
         onGoRight = { pth ->
-            val f = java.io.File(pth)
-            if (f.isFile) {
-                rightPath = f.parent ?: "/"
+            val pthQ = "'" + pth.replace("'", "'\\''") + "'"
+            val isFile = runCatching {
+                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "test -f " + pthQ + " && echo F || echo D"))
+                val s = pr.inputStream.bufferedReader().readText().trim(); pr.waitFor()
+                s == "F"
+            }.getOrDefault(false)
+            if (isFile) {
+                rightPath = pth.substringBeforeLast('/', "/")
                 rightHighlight = pth
                 refreshTick += 1
             } else {
