@@ -1288,10 +1288,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         "if head -c 4 " + shq(p) + " 2>/dev/null | grep -q ELF ; then " +
                                         (if (p.startsWith("/storage") || p.startsWith("/sdcard"))
                                             "cp -f " + shq(p) + " /data/local/tmp/xy_exec.bin 2>/dev/null ; " +
-                                                "chmod 755 /data/local/tmp/xy_exec.bin 2>/dev/null ; " +
+                                                "chmod 777 /data/local/tmp/xy_exec.bin 2>/dev/null ; " +
                                                 "/data/local/tmp/xy_exec.bin 2>&1 ; rm -f /data/local/tmp/xy_exec.bin"
                                         else
-                                            "chmod 755 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1") +
+                                            "chmod 777 " + shq(p) + " 2>/dev/null ; " + shq(p) + " 2>&1") +
                                         " ; elif head -c 2 " + shq(p) + " 2>/dev/null | grep -q '#!' ; then " +
                                         "SHEB=\$(head -1 " + shq(p) + " | sed 's/^#!//;s/^[ ]*//') ; \$SHEB " + shq(p) + " 2>&1 ; " +
                                         "else sh " + shq(p) + " 2>&1 ; fi"
@@ -1317,12 +1317,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     val env = "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; export TERM=xterm-256color ; "
                                     if (p.startsWith("/storage") || p.startsWith("/sdcard")) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
-                                            "chmod 755 /data/local/tmp/xy_exec.so 2>/dev/null ; " + env +
+                                            "chmod 777 /data/local/tmp/xy_exec.so 2>/dev/null ; " + env +
                                             "nice -n 19 /data/local/tmp/xy_exec.so" + kArg + " 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
                                         "cd " + shq(dir) + " 2>/dev/null ; " + env +
-                                            "chmod 755 " + shq(p) + " 2>/dev/null ; " +
+                                            "chmod 777 " + shq(p) + " 2>/dev/null ; " +
                                             "nice -n 19 " + shq(p) + kArg + " 2>&1"
                                     }
                                 }
@@ -1359,12 +1359,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     }.getOrDefault(false)
                                     if (elfMagic) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
-                                            "chmod 755 /data/local/tmp/xy_exec.so 2>/dev/null ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.so 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; /data/local/tmp/xy_exec.so 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else if (shebang.isNotEmpty()) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "chmod 755 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " + shebang + " /data/local/tmp/xy_exec.sh 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.sh"
                                     } else if (!looksText) {
@@ -1373,7 +1373,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "echo '文件头：' ; head -c 32 " + shq(p) + " 2>/dev/null | od -An -tx1 | head -2"
                                     } else {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "chmod 755 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.sh"
                                     }
