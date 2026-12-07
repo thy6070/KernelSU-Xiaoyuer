@@ -1364,7 +1364,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else if (shebang.isNotEmpty()) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 755 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; " + shebang + " /data/local/tmp/xy_exec.sh 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.sh"
                                     } else if (!looksText) {
@@ -1373,7 +1373,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "echo '文件头：' ; head -c 32 " + shq(p) + " 2>/dev/null | od -An -tx1 | head -2"
                                     } else {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
-                                            "chmod 777 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
+                                            "chmod 755 /data/local/tmp/xy_exec.sh 2>/dev/null ; " +
                                             "export TERM=xterm-256color ; sh /data/local/tmp/xy_exec.sh 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.sh"
                                     }
