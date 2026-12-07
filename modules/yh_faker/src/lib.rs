@@ -35,6 +35,27 @@ use zygisk_api::{
 };
 
 const CONFIG_PATH: &str = "/data/adb/YH/YHGames/config/spoof.json";
+
+// 直接写 logcat（不经 log crate，避免被文件 logger 吞掉），排查用
+#[cfg(target_os = "android")]
+pub mod alog {
+    use std::ffi::CString;
+    extern "C" {
+        fn __android_log_print(prio: i32, tag: *const std::ffi::c_char, fmt: *const std::ffi::c_char, ...) -> i32;
+    }
+    pub fn log(msg: &str) {
+        let tag = CString::new("yh_faker").unwrap_or_default();
+        let fmt = CString::new("%s").unwrap_or_default();
+        let m = CString::new(msg.replace('\0', " ")).unwrap_or_default();
+        unsafe {
+            __android_log_print(4, tag.as_ptr(), fmt.as_ptr(), m.as_ptr());
+        }
+    }
+}
+#[cfg(not(target_os = "android"))]
+pub mod alog {
+    pub fn log(_msg: &str) {}
+}
 static INTEGRITY_OK: OnceLock<bool> = OnceLock::new();
 static PENDING_GETPROP_BRIDGE: Mutex<Option<PendingGetpropBridge>> =
     Mutex::new(None);
@@ -130,6 +151,7 @@ impl MyModule {
         env: &mut EnvUnowned,
         args: &mut <V4 as ZygiskRaw>::AppSpecializeArgs,
     ) -> anyhow::Result<()> {
+        alog::log("pre_app_specialize entered");
         let result = self.do_handle_app_specialize(api, env, args);
 
         if let Err(e) = flush_log_buffer_to_companion(api) {
@@ -153,12 +175,16 @@ impl MyModule {
         }
 
         let package_name = Self::extract_package_name(env, args)?;
+        alog::log(&format!("package={package_name}"));
 
         // companion 侧现在自己管理会话状态和恢复逻辑；
         // Zygisk 模块侧不再需要跨应用恢复（ACTIVE_RESET_SESSION 已移除）。
 
         let config_content = match load_config_content() {
-            Ok(Some(content)) => content,
+            Ok(Some(content)) => {
+                alog::log("config read ok");
+                content
+            }
             Ok(None) => {
                 api.set_option(ZygiskOption::DlCloseModuleLibrary);
                 return Ok(());
@@ -197,6 +223,7 @@ impl MyModule {
         let merged = config.get_merged_config(&package_name);
 
         let Some(merged) = merged else {
+            alog::log(&format!("{package_name} not in config"));
             if config.debug {
                 info!("App {package_name} not in config, unloading module");
             }
@@ -224,7 +251,9 @@ impl MyModule {
 
         // ── 统一执行流（按需调度）──────────────────────────────────────────
         // ① JNI 字段覆写（始终执行）
+        alog::log(&format!("hooking build fields for {package_name}"));
         hook_build_fields(env, &merged)?;
+        alog::log("build fields hooked");
         if config.debug {
             info!("Build fields faked successfully");
         }
