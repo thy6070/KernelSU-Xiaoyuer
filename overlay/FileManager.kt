@@ -8253,8 +8253,9 @@ private fun BrowserPane(
             FsRow(
                 index = idx,
                 animateIn = true,   // 每行出现都播；进目录/返回用长波，滚动用短波
-                // 基准固定 0：进入文件夹/返回上级都从文件管理器列表顶部开始，一行行往下铺到尾部
-                animBase = { 0 },
+                // 基准 = 这个目录记录的滚动位置（scrollToItem 恢复到的第一行）：
+                // 同步可取，滚动到中间再返回也从「看得见的顶部」逐行错开铺到尾
+                animBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
                 enterFrom = enterFromDir,
                 name = entry.name,
                 isDir = entry.isDir,
