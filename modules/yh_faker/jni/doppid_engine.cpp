@@ -829,6 +829,10 @@ class DoppIdEngine {
         }
     }
 
+    // env_ 由 Rust 侧在 apply 前设置
+public:
+    void set_env(JNIEnv *env) { env_ = env; }
+private:
     JNIEnv *env_ = nullptr;
 };
 
@@ -843,6 +847,6 @@ extern "C" void doppid_set_config(const char *config) {
 }
 
 extern "C" void doppid_apply(JNIEnv *env, const char *process) {
-    gDoppIdEngine.env_ = env;
+    gDoppIdEngine.set_env(env);
     gDoppIdEngine.preAppSpecialize(process);
 }
