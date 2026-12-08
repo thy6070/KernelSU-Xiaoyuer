@@ -6470,6 +6470,7 @@ private fun ProMaxIsland(
                                                                             withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载中…\n") }
                                                                             val dst = java.io.File(navCtx.cacheDir, m.id + "_update.zip")
                                                                             var lastPct = -1
+                                                                            var updLog = head
                                                                             val dl = withContext(Dispatchers.IO) {
                                                                                 repoDownload(m.updateZip, dst, { done, total ->
                                                                                     val pct = if (total > 0) (done * 100 / total).toInt() else 0
@@ -6477,8 +6478,9 @@ private fun ProMaxIsland(
                                                                                         lastPct = pct
                                                                                         val fill = (pct / 5).coerceIn(0, 20)
                                                                                         val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " + pct + "%  " + (done / 1024) + " KB"
+                                                                                        updLog += bar + "\n"
                                                                                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                                                            onShowTermDrawer((termDrawer ?: head) + bar + "\n")
+                                                                                            onShowTermDrawer(updLog)
                                                                                         }
                                                                                     }
                                                                                 })
