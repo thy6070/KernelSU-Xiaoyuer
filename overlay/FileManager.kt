@@ -1426,9 +1426,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     try {
                                         // 等 root shell 起来，再把命令写进去（脚本的 stdin 就是 PTY）
                                         kotlinx.coroutines.delay(300)
-                                        // 交互 shell 启动后会重置 termios，先让它自己关回显，免得 base64 命令被回显成乱码
+                                        // 先发 stty -echo（这一行会被回显，无所谓），等 shell 真正执行完再发命令，
+                                        // 否则命令里的 base64 会整行回显成乱码
                                         PtyExec.write(ptyFd, "stty -echo 2>/dev/null\n")
-                                        kotlinx.coroutines.delay(120)
+                                        kotlinx.coroutines.delay(500)
                                         PtyExec.write(ptyFd, "echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh; echo __XY_EXIT__\n")
                                         val pbuf = ByteArray(4096)
                                         // 只要子进程还活着就一直等；退出才结束（不再用 4s 静止超时）
@@ -1438,8 +1439,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             if (n > 0) {
                                                 idleMs = 0L
                                                 val chunk = String(pbuf, 0, n)
-                                                // 结束标记不显示到终端里
-                                                val shown = chunk.replace("__XY_EXIT__", "")
+                                                // 结束标记不显示；base64 命令回显、stty 那行也都过滤掉
+                                                val shown = chunk.lineSequence()
+                                                    .map { it.replace("__XY_EXIT__", "") }
+                                                    .filterNot { l ->
+                                                        l.contains("base64 -d > /data/local/tmp/xy_pty_cmd.sh") ||
+                                                            l.contains("stty -echo")
+                                                    }
+                                                    .joinToString("\n")
                                                 withContext(Dispatchers.Main) { termText = termText + shown }
                                                 // 脚本结束标记：su shell 还在，PTY 不会 EOF，靠它收尾
                                                 if (chunk.contains("__XY_EXIT__")) break
