@@ -9467,8 +9467,12 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
                 Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
                     "mkdir -p /data/adb/YH/YHGames/config; " +
                     "printf '%s' '" + b640 + "' | base64 -d > " + cfgPath0 + "; chmod 644 " + cfgPath0 + "; true")).waitFor()
-                writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = 恢复原样")
-                android.widget.Toast.makeText(ctx, "已恢复：" + label + "\n重启该应用生效", android.widget.Toast.LENGTH_LONG).show()
+                // 旧进程里的 Build 字段已经改过、不会自己回滚，必须强停让它下次重启读新配置
+                runCatching {
+                    Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor()
+                }
+                writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = 恢复原样（已强停）")
+                android.widget.Toast.makeText(ctx, "已恢复：" + label + "\n已强制停止，重新打开即为真机", android.widget.Toast.LENGTH_LONG).show()
             } catch (t: Throwable) {
                 android.widget.Toast.makeText(ctx, "恢复失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
             }
