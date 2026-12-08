@@ -5120,6 +5120,7 @@ private fun ProMaxIsland(
 
     // 云更新确认弹窗（模块页是独立页面，用自己的 Dialog，样式同文件页弹窗）
     var pendingUpdate by remember { mutableStateOf<ModItem?>(null) }
+    var pendingRestart by remember { mutableStateOf(false) }
     val doUpdate: (ModItem) -> Unit = { um ->
         pendingUpdate = null
         val m = um
@@ -5161,7 +5162,10 @@ navScope.launch {
                                                                             sb.append("方式：/data/adb/ksud module install（root）\n")
                                                                             outText.split("\n").filter { it.isNotBlank() }.forEach { sb.append(it).append("\n") }
                                                                             sb.append("更新完成 .OK\n已完成 .OK\n")
-                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(sb.toString()) }
+                                                                            withContext(Dispatchers.Main) {
+                                                                                onShowTermDrawer(sb.toString())
+                                                                                pendingRestart = true
+                                                                            }
                                                                         }
     }
     pendingUpdate?.let { pm ->
@@ -5171,6 +5175,23 @@ navScope.launch {
             okText = "确定",
             onDismiss = { pendingUpdate = null },
             onOk = { doUpdate(pm) }
+        )
+    }
+
+    if (pendingRestart) {
+        AppAlertDialog(
+            title = "重启完全生效",
+            body = "模块更新完成，重启手机后生效",
+            okText = "重启",
+            onDismiss = { pendingRestart = false },
+            onOk = {
+                pendingRestart = false
+                navScope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                    }
+                }
+            }
         )
     }
 
