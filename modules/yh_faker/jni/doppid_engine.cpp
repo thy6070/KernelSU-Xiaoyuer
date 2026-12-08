@@ -28,6 +28,7 @@
 //                      companion whether the package is a target and, if so, for
 //                      its values. The hooks are installed right there.
 
+#include <jni.h>
 #include <android/log.h>
 
 #include <fcntl.h>
