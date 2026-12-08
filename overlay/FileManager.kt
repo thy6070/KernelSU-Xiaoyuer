@@ -5173,8 +5173,8 @@ updScope.launch {
     }
     pendingUpdate?.let { pm ->
         AppAlertDialog(
-            title = "更新模块",
-            body = "更新 " + pm.name + " ？",
+            title = "更新 " + pm.name + " ？",
+            body = "",
             okText = "确定",
             onDismiss = { pendingUpdate = null },
             onOk = { doUpdate(pm) }
@@ -5184,7 +5184,7 @@ updScope.launch {
     if (pendingRestart) {
         AppAlertDialog(
             title = "重启完全生效",
-            body = "模块更新完成，重启手机后生效",
+            body = "",
             okText = "重启",
             onDismiss = { pendingRestart = false },
             onOk = {
@@ -12290,14 +12290,16 @@ fun AppAlertDialog(
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Text(
-                    text = body,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    fontSize = 14.sp,
-                    color = Color(0xFF1C1C1E),
-                    textAlign = TextAlign.Center
-                )
+                if (body.isNotEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                    Text(
+                        text = body,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                        fontSize = 14.sp,
+                        color = Color(0xFF1C1C1E),
+                        textAlign = TextAlign.Center
+                    )
+                }
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier.fillMaxWidth().height(44.dp)
