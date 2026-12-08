@@ -43,12 +43,12 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
         return -1;
     }
     set_winsize(master, rows, cols);
-    // 关掉终端回显：执行脚本时写进去的 base64 命令不会被回显成一堆乱码
+    // 关掉终端回显：termios 要设在 slave（pts）上，设在 master 无效
     {
         struct termios tio;
-        if (tcgetattr(master, &tio) == 0) {
-            tio.c_lflag &= ~(ECHO | ECHONL);
-            tcsetattr(master, TCSANOW, &tio);
+        if (tcgetattr(slave, &tio) == 0) {
+            tio.c_lflag &= ~(ECHO | ECHONL | ECHOE | ECHOK);
+            tcsetattr(slave, TCSANOW, &tio);
         }
     }
 
