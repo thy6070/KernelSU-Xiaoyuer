@@ -5117,6 +5117,9 @@ private fun ProMaxIsland(
     }
 
     var modules by remember { mutableStateOf<List<ModItem>>(emptyList()) }
+    // 模块页自己的协程作用域/上下文（ProMaxIsland 没有 navScope/navCtx 参数）
+    val updScope = androidx.compose.runtime.rememberCoroutineScope()
+    val updCtx = androidx.compose.ui.platform.LocalContext.current
 
     // 云更新确认弹窗（模块页是独立页面，用自己的 Dialog，样式同文件页弹窗）
     var pendingUpdate by remember { mutableStateOf<ModItem?>(null) }
@@ -5124,10 +5127,10 @@ private fun ProMaxIsland(
     val doUpdate: (ModItem) -> Unit = { um ->
         pendingUpdate = null
         val m = um
-navScope.launch {
+updScope.launch {
                                                                             val head = "模块：" + m.name + "\n版本：" + m.version + " → v" + m.updateVer + "\n"
                                                                             withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载中…\n") }
-                                                                            val dst = java.io.File(navCtx.cacheDir, m.id + "_update.zip")
+                                                                            val dst = java.io.File(updCtx.cacheDir, m.id + "_update.zip")
                                                                             var lastPct = -1
                                                                             var updLog = head
                                                                             val dl = withContext(Dispatchers.IO) {
@@ -5186,7 +5189,7 @@ navScope.launch {
             onDismiss = { pendingRestart = false },
             onOk = {
                 pendingRestart = false
-                navScope.launch {
+                updScope.launch {
                     withContext(Dispatchers.IO) {
                         runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
                     }
