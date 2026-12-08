@@ -292,9 +292,11 @@ impl MyModule {
         let wants_property_bridge = !merged.companion_resetprop
             && merged.subprocess_prop_bridge
             && !prop_map.is_empty();
-        // cpuinfo 挂载也需要 namespace watcher，即使 getprop bridge 关着
-        let has_cpuinfo =
-            !companion_read_file(api, "/data/adb/YH/YHGames/cpuinfo.spoof").is_empty();
+        // cpuinfo 挂载需要 namespace watcher；但 companion 读文件在部分环境下会卡住
+        // preAppSpecialize，导致机型伪装整体失效 → 先用模块目录直读（读不到就当没有）
+        let has_cpuinfo = std::fs::read_to_string("/data/adb/modules/yh_faker/cpuinfo.spoof")
+            .map(|s| !s.is_empty())
+            .unwrap_or(false);
         let wants_ns = wants_property_bridge || has_cpuinfo;
         let namespace_isolated = if wants_ns {
             match namespace::isolate_current_mount_namespace() {
