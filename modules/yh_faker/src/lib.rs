@@ -66,7 +66,8 @@ fn doppid_hook(api: &mut ZygiskApi<V4>, env: &mut EnvUnowned, process: &str) -> 
     env.with_env(|jenv| -> Result<(), jni::errors::Error> {
         unsafe { doppid_apply(jenv.get_raw(), proc_c.as_ptr()); }
         Ok(())
-    })?;
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
     alog::log(&format!("doppid hooked for {pkg}"));
     Ok(())
 }
