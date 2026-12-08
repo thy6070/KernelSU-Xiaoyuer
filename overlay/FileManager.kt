@@ -9487,8 +9487,6 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         putProp("ro.build.display.id", o.optString("display_id"))
         putProp("ro.build.version.incremental", o.optString("incremental"))
         putProp("ro.build.version.security_patch", o.optString("security_patch"))
-        putProp("ro.sf.lcd_density", o.optString("density"))
-        putProp("ro.sf.lcd_density_scale", o.optString("density"))
         if (cprops.length() > 0) json.put("custom_props", cprops)
         val name = o.optString("name").ifBlank { sel }
         val brand = o.optString("brand")
