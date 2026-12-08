@@ -815,6 +815,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         withContext(Dispatchers.IO) {
                             try {
                                 kotlinx.coroutines.delay(250)
+                                PtyExec.write(fd, "stty -echo 2>/dev/null\n")
+                                kotlinx.coroutines.delay(80)
                                 PtyExec.write(fd, cmd + "\n")
                                 val b = ByteArray(4096)
                                 var idleMs = 0L
@@ -1424,6 +1426,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     try {
                                         // 等 root shell 起来，再把命令写进去（脚本的 stdin 就是 PTY）
                                         kotlinx.coroutines.delay(300)
+                                        // 交互 shell 启动后会重置 termios，先让它自己关回显，免得 base64 命令被回显成乱码
+                                        PtyExec.write(ptyFd, "stty -echo 2>/dev/null\n")
+                                        kotlinx.coroutines.delay(120)
                                         PtyExec.write(ptyFd, "echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh\n")
                                         val pbuf = ByteArray(4096)
                                         // 只要子进程还活着就一直等；退出才结束（不再用 4s 静止超时）
