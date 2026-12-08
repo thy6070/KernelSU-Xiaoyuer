@@ -43,6 +43,14 @@ Java_com_tencent_THY_ui_screen_PtyExec_nativeOpenPty(JNIEnv *env, jclass clazz,
         return -1;
     }
     set_winsize(master, rows, cols);
+    // 关掉终端回显：执行脚本时写进去的 base64 命令不会被回显成一堆乱码
+    {
+        struct termios tio;
+        if (tcgetattr(master, &tio) == 0) {
+            tio.c_lflag &= ~(ECHO | ECHONL);
+            tcsetattr(master, TCSANOW, &tio);
+        }
+    }
 
     pid_t pid = fork();
     if (pid < 0) {
