@@ -95,6 +95,8 @@ pub mod alog {
 static INTEGRITY_OK: OnceLock<bool> = OnceLock::new();
 static PENDING_GETPROP_BRIDGE: Mutex<Option<PendingGetpropBridge>> =
     Mutex::new(None);
+// cpuinfo 挂载的 watcher 也需要 post 阶段改名 signal（不依赖 bridge）
+static PENDING_CPUINFO_SIGNAL: Mutex<Option<String>> = Mutex::new(None);
 
 struct PendingGetpropBridge {
     package_name: String,
@@ -135,6 +137,17 @@ impl ZygiskModule for MyModule {
         _env: EnvUnowned,
         _args: &<V4 as ZygiskRaw>::AppSpecializeArgs,
     ) {
+        // cpuinfo watcher（无 bridge）也要 signal
+        let cpu_signal = PENDING_CPUINFO_SIGNAL
+            .lock()
+            .ok()
+            .and_then(|mut p| p.take());
+        if let Some(sig) = cpu_signal {
+            if let Err(e) = namespace::signal_post_specialize(&sig) {
+                error!("Failed to signal cpuinfo namespace: {e:#}");
+            }
+        }
+
         let pending = PENDING_GETPROP_BRIDGE
             .lock()
             .ok()
@@ -279,7 +292,11 @@ impl MyModule {
         let wants_property_bridge = !merged.companion_resetprop
             && merged.subprocess_prop_bridge
             && !prop_map.is_empty();
-        let namespace_isolated = if wants_property_bridge {
+        // cpuinfo 挂载也需要 namespace watcher，即使 getprop bridge 关着
+        let has_cpuinfo =
+            !companion_read_file(api, "/data/adb/YH/YHGames/cpuinfo.spoof").is_empty();
+        let wants_ns = wants_property_bridge || has_cpuinfo;
+        let namespace_isolated = if wants_ns {
             match namespace::isolate_current_mount_namespace() {
                 Ok(()) => true,
                 Err(err) => {
@@ -421,9 +438,35 @@ impl MyModule {
         } else {
             false
         };
+        if namespace_isolated && has_cpuinfo && !bridge_getprop {
+            let request = namespace::AppNamespaceRequest {
+                pid: std::process::id(),
+                parent_pid: unsafe { libc::getppid() } as u32,
+                target_uid: *args.uid,
+                post_signal: namespace::make_post_signal(std::process::id()),
+                package_name: package_name.clone(),
+                bridge_getprop: false,
+                debug: config.debug,
+            };
+            let cpu_signal = request.post_signal.clone();
+            match namespace::schedule_app_namespace(api, request) {
+                Ok(()) => {
+                    if let Ok(mut p) = PENDING_CPUINFO_SIGNAL.lock() {
+                        *p = Some(cpu_signal);
+                    }
+                    if config.debug {
+                        info!("cpuinfo namespace scheduled for {package_name}");
+                    }
+                }
+                Err(err) => {
+                    alog::log(&format!("cpuinfo namespace schedule failed: {err:#}"));
+                    error!("Failed to schedule cpuinfo namespace for {package_name}: {err:#}");
+                }
+            }
+        }
         if config.debug {
             info!(
-                "Namespace actions for {package_name}: isolated={namespace_isolated}, getprop_bridge_scheduled={bridge_getprop}"
+                "Namespace actions for {package_name}: isolated={namespace_isolated}, getprop_bridge_scheduled={bridge_getprop}, cpuinfo={has_cpuinfo}"
             );
         }
 
