@@ -815,8 +815,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         withContext(Dispatchers.IO) {
                             try {
                                 kotlinx.coroutines.delay(250)
-                                PtyExec.write(fd, "stty -echo 2>/dev/null\n")
-                                kotlinx.coroutines.delay(80)
                                 PtyExec.write(fd, cmd + "\n")
                                 val b = ByteArray(4096)
                                 var idleMs = 0L
@@ -1411,53 +1409,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
                             if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
-                                // 关键：PTY 里必须再套一层 su！execv 直接起 sh 是 App 身份（uid 10xxx），
-                                // 会读不了源文件、写不了 /data/local/tmp（日志里 kworker: Permission denied 就是这个）
-                                // 用 base64 把整条命令传进 root shell：避免引号/$/反斜杠在 su -c 那层被转义吃掉
-                                val cmdB64 = android.util.Base64.encodeToString(cmd.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-                                // 关键：直接开交互式 su（不带 -c）。带 -c 时脚本的 stdin 不通，
-                                // read/[y/n] 这类交互全部失效（输入会被当成新命令执行）
-                                val ptyFd = PtyExec.open(suBin())
-                                xlog("PTY open 结果 fd=" + ptyFd)
+                                // 照 MT 的做法：forkpty 直接执行 `su -c "脚本命令"`。
+                                // 脚本自己就是终端前台进程 → 没有"shell 写命令"的回显，read/[y/n] 直接从 PTY 读输入
+                                val suCmd = "su -c " + shq(cmd)
+                                val ptyFd = PtyExec.open(suCmd)
+                                xlog("PTY open 结果 fd=" + ptyFd + " 方式=su -c 直接执行")
                                 if (ptyFd >= 0) {
                                     activePtyFd = ptyFd
                                     ExecSession.ptyFd = ptyFd
                                     ExecSession.alive = true
                                     try {
-                                        // 等 root shell 起来，再把命令写进去（脚本的 stdin 就是 PTY）
-                                        kotlinx.coroutines.delay(300)
-                                        // 先发 stty -echo（这一行会被回显，无所谓），等 shell 真正执行完再发命令，
-                                        // 否则命令里的 base64 会整行回显成乱码
-                                        PtyExec.write(ptyFd, "stty -echo 2>/dev/null\n")
-                                        kotlinx.coroutines.delay(500)
-                                        PtyExec.write(ptyFd, "echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh; echo __XY_EXIT__\n")
                                         val pbuf = ByteArray(4096)
-                                        // 只要子进程还活着就一直等；退出才结束（不再用 4s 静止超时）
                                         var idleMs = 0L
                                         while (true) {
                                             val n = PtyExec.read(ptyFd, pbuf)
                                             if (n > 0) {
                                                 idleMs = 0L
                                                 val chunk = String(pbuf, 0, n)
-                                                // 结束标记不显示；base64 命令回显、stty 那行也都过滤掉
-                                                val shown = chunk.lineSequence()
-                                                    .map { it.replace("__XY_EXIT__", "") }
-                                                    .filterNot { l ->
-                                                        // 放宽：chunk 边界会把回显行切断，只匹配完整命令会漏
-                                                        l.contains("base64") || l.contains("stty") ||
-                                                            l.contains("xy_pty_cmd")
-                                                    }
-                                                    .joinToString("\n")
-                                                withContext(Dispatchers.Main) { termText = termText + shown }
-                                                // 脚本结束标记：su shell 还在，PTY 不会 EOF，靠它收尾
-                                                if (chunk.contains("__XY_EXIT__")) break
+                                                withContext(Dispatchers.Main) { termText = termText + chunk }
                                             } else if (n == 0) {
+                                                // su -c 执行完 su 退出 → slave 关闭 → EOF，直接收尾
                                                 break
                                             } else {
                                                 kotlinx.coroutines.delay(30)
                                                 idleMs += 30
-                                                // 交互式 su 会 fork shell 后自己退出，isAlive 误判会杀掉 PTY →
-                                                // 这里只等真正的 EOF（n==0）或 5 分钟超时，不再看 isAlive
                                                 if (idleMs > 300000L) break
                                             }
                                         }
@@ -1468,10 +1443,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         PtyExec.close(ptyFd)
                                     }
                                     xlog("PTY 读取结束，输出长度=" + termText.length)
-                                    // 把实际输出前 500 字也记下来（定位脚本为什么秒退）
                                     xlog("输出内容=" + termText.take(500).replace("\n", " ⏎ "))
                                     refreshTick += 1
-                                    // 已用 PTY 跑完，跳过下面的 ProcessBuilder 分支
                                 } else {
                             xlog("走 ProcessBuilder: suBin=" + suBin())
                             val pb = if (lower.endsWith(".sh") || lower.endsWith(".rc"))
