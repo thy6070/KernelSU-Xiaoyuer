@@ -2200,6 +2200,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         onTermClose = {
             // 岛内终端关闭：岛收起 + 摇摆（expanded 在这个作用域不可见，用 swayTick 驱动）
             showTerminal = false
+            termDrawer = null
             termHideTick += 1
             swayTick += 1
         },
@@ -3763,7 +3764,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 termDrawer = baseLog
                                                 var zipFile: java.io.File? = null
                                                 var displayName = name0
-                                                fun log2(s: String) { baseLog += s + "\n"; termDrawer = baseLog }
+                                                fun log2(s: String) { baseLog += s + "\n"; if (termDrawer != null) termDrawer = baseLog }
 
                                                 fun askRestart() {
                                                     pickConfirmOk = "重启"
@@ -3832,7 +3833,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                     pct + "%  " + (done / 1024) + " KB" +
                                                                     (if (total > 0) " / " + (total / 1024) + " KB" else "")
                                                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                                    termDrawer = baseLog + bar + "\n"
+                                                                    // 抽屉被收起后不再重开
+                                                                    if (termDrawer != null) termDrawer = baseLog + bar + "\n"
                                                                 }
                                                             }, { _n, msg ->
                                                                 android.os.Handler(android.os.Looper.getMainLooper()).post { log2(msg) }
