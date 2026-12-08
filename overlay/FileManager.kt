@@ -5128,14 +5128,45 @@ private fun ProMaxIsland(
         if (navTarget == "module") {
             modules = withContext(Dispatchers.IO) {
                 try {
-                    // 官方做法：一次 `ksud module list`，输出 JSON（含 enabled/web/action 等）
-                    // 之前 per-module 跑 3 次 su，模块一多就容易有个别超时 → prop 为空 → 模块不显示
+                    // 先直接读每个模块的 module.prop（字段最全，name/version/author 不会空）；
+                    // ksud module list 的 JSON 字段在不同版本里对不上，只作为兜底
+                    val dump = runCatching {
+                        Shell.cmd(
+                            "for d in /data/adb/modules/*/; do " +
+                                "id=\${d%/}; id=\${id##*/}; " +
+                                "dis=0; [ -e \"\$d/disable\" ] && dis=1; " +
+                                "p=\$(cat \"\$d/module.prop\" 2>/dev/null | tr '\\n' '\\001'); " +
+                                "echo \"@@@\$id@@@\$dis@@@\$p\"; done"
+                        ).exec().out
+                    }.getOrDefault(emptyList())
+                    if (dump.any { it.startsWith("@@@") }) {
+                        dump.filter { it.startsWith("@@@") }.mapNotNull { line ->
+                            val parts = line.split("@@@")
+                            if (parts.size < 4) return@mapNotNull null
+                            val id = parts[1].trim()
+                            if (id.isEmpty()) return@mapNotNull null
+                            val disabled = parts[2].trim() == "1"
+                            val prop = parts[3].replace('\u0001', '\n')
+                            val map = prop.lines().mapNotNull { l ->
+                                val i = l.indexOf('=')
+                                if (i > 0) l.substring(0, i).trim() to l.substring(i + 1).trim() else null
+                            }.toMap()
+                            ModItem(
+                                id = id,
+                                name = map["name"] ?: id,
+                                version = map["version"] ?: "",
+                                desc = map["description"] ?: "",
+                                disabled = disabled,
+                                author = map["author"] ?: "",
+                                updateJson = map["updateJson"] ?: "",
+                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0
+                            )
+                        }
+                    } else {
                     val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
                     val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                     val json = Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
                     val arr = runCatching { org.json.JSONArray(json.ifBlank { "[]" }) }.getOrNull()
-                    // 注意：ksud 不存在/输出空时 json 为空 → arr 是空数组而不是 null，
-                    // 之前只判 arr != null 会直接返回空列表、永远不走下面的 shell 兜底
                     if (arr != null && arr.length() > 0) {
                         (0 until arr.length()).mapNotNull { i ->
                             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -5183,6 +5214,7 @@ private fun ProMaxIsland(
                                 versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0
                             )
                         }
+                    }
                     }
                 } catch (t: Throwable) {
                     emptyList()
