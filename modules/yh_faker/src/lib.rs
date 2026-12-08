@@ -183,7 +183,7 @@ impl MyModule {
         // companion 侧现在自己管理会话状态和恢复逻辑；
         // Zygisk 模块侧不再需要跨应用恢复（ACTIVE_RESET_SESSION 已移除）。
 
-        let config_content = match load_config_content() {
+        let config_content = match load_config_content(api) {
             Ok(Some(content)) => {
                 alog::log("config read ok");
                 content
@@ -457,14 +457,20 @@ fn schedule_getprop_bridge(
     Ok(())
 }
 
-fn load_config_content() -> anyhow::Result<Option<String>> {
-    if !Path::new(CONFIG_PATH).exists() {
+fn load_config_content(api: &mut ZygiskApi<V4>) -> anyhow::Result<Option<String>> {
+    // Zygisk Next 1.5.3 起 sepolicy 调整，应用进程读不到 /data/adb → 交给 companion(root) 读
+    let response = companion::send_companion_command(api, &companion::CompanionRequest::ReadConfig)?;
+    if response.status != 0 {
+        alog::log("companion read config failed");
         return Ok(None);
     }
-
-    let config_content = fs::read_to_string(CONFIG_PATH)
-        .with_context(|| format!("Failed to read config at {CONFIG_PATH}"))?;
-    Ok(Some(config_content))
+    let content = response.content.filter(|c| !c.trim().is_empty());
+    if content.is_some() {
+        alog::log("config read via companion");
+    } else {
+        alog::log("config empty via companion");
+    }
+    Ok(content)
 }
 
 fn configure_log_level(debug_enabled: bool) {

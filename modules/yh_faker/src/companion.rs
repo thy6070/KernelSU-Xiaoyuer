@@ -217,6 +217,18 @@ pub fn handle_companion_request(stream: &mut UnixStream) {
                 warn!("Failed to write companion response: {e}");
             }
         }
+        CompanionRequest::ReadConfig => {
+            let response = match std::fs::read_to_string(crate::CONFIG_PATH) {
+                Ok(text) => CompanionResponse::ok_with_content(text),
+                Err(err) => {
+                    error!("Companion failed to read config: {err}");
+                    CompanionResponse::err(err.to_string())
+                }
+            };
+            if let Err(e) = write_companion_response(stream, &response) {
+                warn!("Failed to write companion response: {e}");
+            }
+        }
         CompanionRequest::ScheduleNamespace(request) => {
             let response = match spawn_namespace_watcher(
                 request,
@@ -821,6 +833,8 @@ pub enum CompanionRequest {
     WriteLog(WriteLogRequest),
     ReportStatus(ZygiskStatusRequest),
     ScheduleNamespace(AppNamespaceRequest),
+    /// 由 companion（root）读配置并回传内容：ZN 1.5.3 之后应用进程读不到 /data/adb
+    ReadConfig,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -828,6 +842,8 @@ pub struct CompanionResponse {
     pub status: i32,
     pub message: Option<String>,
     pub backups: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub content: Option<String>,
 }
 
 impl CompanionResponse {
@@ -836,6 +852,7 @@ impl CompanionResponse {
             status: 0,
             message: None,
             backups: None,
+            content: None,
         }
     }
 
@@ -844,6 +861,7 @@ impl CompanionResponse {
             status: -1,
             message: Some(msg.into()),
             backups: None,
+            content: None,
         }
     }
 
@@ -852,6 +870,16 @@ impl CompanionResponse {
             status: 0,
             message: None,
             backups: Some(backups),
+            content: None,
+        }
+    }
+
+    pub fn ok_with_content(content: String) -> Self {
+        Self {
+            status: 0,
+            message: None,
+            backups: None,
+            content: Some(content),
         }
     }
 }
