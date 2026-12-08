@@ -3830,15 +3830,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                         log2("最新版 " + info.tag + " .OK")
                                                         val dest = java.io.File(appCtx.cacheDir, info.asset.ifBlank { "repo_download" })
                                                         val dl = withContext(Dispatchers.IO) {
+                                                            var lastPct = -1
                                                             repoDownload(info.url, dest, { done, total ->
                                                                 val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                                                                val fill = (pct / 5).coerceIn(0, 20)
-                                                                val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " +
-                                                                    pct + "%  " + (done / 1024) + " KB" +
-                                                                    (if (total > 0) " / " + (total / 1024) + " KB" else "")
-                                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                                    // 抽屉被收起后不再重开
-                                                                    if (termDrawer != null) termDrawer = baseLog + bar + "\n"
+                                                                if (pct != lastPct) {
+                                                                    lastPct = pct
+                                                                    val fill = (pct / 5).coerceIn(0, 20)
+                                                                    val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " +
+                                                                        pct + "%  " + (done / 1024) + " KB" +
+                                                                        (if (total > 0) " / " + (total / 1024) + " KB" else "")
+                                                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                                        // 每次百分比变化追加一行（1%、2%…），不原地刷新
+                                                                        if (termDrawer != null) termDrawer = (termDrawer ?: "") + bar + "\n"
+                                                                    }
                                                                 }
                                                             }, { _n, msg ->
                                                                 android.os.Handler(android.os.Looper.getMainLooper()).post { log2(msg) }
@@ -6465,13 +6469,17 @@ private fun ProMaxIsland(
                                                                             val head = "模块：" + m.name + "\n版本：" + m.version + " → v" + m.updateVer + "\n"
                                                                             withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载中…\n") }
                                                                             val dst = java.io.File(navCtx.cacheDir, m.id + "_update.zip")
+                                                                            var lastPct = -1
                                                                             val dl = withContext(Dispatchers.IO) {
                                                                                 repoDownload(m.updateZip, dst, { done, total ->
                                                                                     val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                                                                                    val fill = (pct / 5).coerceIn(0, 20)
-                                                                                    val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " + pct + "%  " + (done / 1024) + " KB"
-                                                                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                                                        onShowTermDrawer(head + bar + "\n")
+                                                                                    if (pct != lastPct) {
+                                                                                        lastPct = pct
+                                                                                        val fill = (pct / 5).coerceIn(0, 20)
+                                                                                        val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " + pct + "%  " + (done / 1024) + " KB"
+                                                                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                                                            onShowTermDrawer((termDrawer ?: head) + bar + "\n")
+                                                                                        }
                                                                                     }
                                                                                 })
                                                                             }
