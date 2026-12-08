@@ -6453,46 +6453,43 @@ private fun ProMaxIsland(
                                                                 .clip(RoundedCornerShape(percent = 50))
                                                                 .background(Color(0xFF0D0D10))
                                                                 .clickable {
-                                                                    navScope.launch {
-                                                                        withContext(Dispatchers.Main) {
-                                                                            onShowTermDrawer("模块：${m.id}\n下载更新：v${m.updateVer}\n")
-                                                                        }
-                                                                        val zipPath = withContext(Dispatchers.IO) {
-                                                                            runCatching {
-                                                                                val dst = java.io.File(navCtx.cacheDir, "${m.id}_update.zip")
-                                                                                val c = java.net.URL(m.updateZip).openConnection() as java.net.HttpURLConnection
-                                                                                c.connectTimeout = 10000
-                                                                                c.readTimeout = 20000
-                                                                                c.instanceFollowRedirects = true
-                                                                                c.inputStream.use { ins -> dst.outputStream().use { outs -> ins.copyTo(outs) } }
-                                                                                dst.absolutePath
-                                                                            }.getOrNull()
-                                                                        }
-                                                                        if (zipPath == null) {
-                                                                            withContext(Dispatchers.Main) {
-                                                                                onShowTermDrawer("模块：${m.id}\n下载更新：v${m.updateVer}\n下载失败 .NO\n已完成 .NO\n")
+                                                                    // 先弹确认（模块名 + 取消/确定），确定后再下载（带进度条）
+                                                                    pickConfirmOk = "确定"
+                                                                    pickConfirmAccentWord = null
+                                                                    pickConfirm = "更新 " + m.name + " ？" to {
+                                                                        navScope.launch {
+                                                                            val head = "模块：" + m.name + "\n版本：" + m.version + " → v" + m.updateVer + "\n"
+                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载中…\n") }
+                                                                            val dst = java.io.File(navCtx.cacheDir, m.id + "_update.zip")
+                                                                            val dl = withContext(Dispatchers.IO) {
+                                                                                repoDownload(m.updateZip, dst, { done, total ->
+                                                                                    val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                                                                                    val fill = (pct / 5).coerceIn(0, 20)
+                                                                                    val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " + pct + "%  " + (done / 1024) + " KB"
+                                                                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                                                        onShowTermDrawer(head + bar + "\n")
+                                                                                    }
+                                                                                })
                                                                             }
-                                                                        } else {
+                                                                            if (!dl.ok) {
+                                                                                withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载失败 .NO（" + dl.err + "）\n") }
+                                                                                return@launch
+                                                                            }
                                                                             val outText = withContext(Dispatchers.IO) {
                                                                                 runCatching {
                                                                                     val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                                        "/data/adb/ksud module install '" + zipPath + "' 2>&1 ; rm -f '" + zipPath + "'"))
+                                                                                        "/data/adb/ksud module install '" + dst.absolutePath + "' 2>&1 ; rm -f '" + dst.absolutePath + "'"))
                                                                                     val out = pr.inputStream.bufferedReader().readText()
                                                                                     pr.waitFor()
                                                                                     out
                                                                                 }.getOrDefault("")
                                                                             }
                                                                             val sb = StringBuilder()
-                                                                            sb.append("模块：").append(m.id).append("\n")
-                                                                            sb.append("下载地址：").append(m.updateZip).append("\n")
-                                                                            sb.append("版本：").append(m.version).append(" → v").append(m.updateVer).append("\n")
-                                                                            sb.append("目标：").append(zipPath).append("\n")
+                                                                            sb.append(head)
                                                                             sb.append("方式：/data/adb/ksud module install（root）\n")
                                                                             outText.split("\n").filter { it.isNotBlank() }.forEach { sb.append(it).append("\n") }
                                                                             sb.append("更新完成 .OK\n已完成 .OK\n")
-                                                                            withContext(Dispatchers.Main) {
-                                                                                onShowTermDrawer(sb.toString())
-                                                                            }
+                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(sb.toString()) }
                                                                         }
                                                                     }
                                                                 },
@@ -10215,7 +10212,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         // 设备标识由外部模块（fakedevice 里的 DoppId 引擎）按应用更换，不动真机全局
         val cliExists = runCatching {
             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                "ls /data/adb/modules/fakedevice/cli /data/adb/modules_update/fakedevice/cli 2>/dev/null | head -1"))
+                "ls /data/adb/modules/yh_faker/cli /data/adb/modules_update/yh_faker/cli 2>/dev/null | head -1"))
             val o = pr.inputStream.bufferedReader().readText().trim()
             pr.waitFor()
             o.isNotEmpty()
@@ -10224,7 +10221,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             sink?.invoke("未检测到设备标识模块，跳过标识更换 .NO")
         } else {
             val adId = java.util.UUID.randomUUID().toString().lowercase()
-            val cmd2 = "CLI=\$(ls /data/adb/modules/fakedevice/cli /data/adb/modules_update/fakedevice/cli 2>/dev/null | head -1); " +
+            val cmd2 = "CLI=\$(ls /data/adb/modules/yh_faker/cli /data/adb/modules_update/yh_faker/cli 2>/dev/null | head -1); " +
                 "[ -n \"\$CLI\" ] || { echo '模块 cli 未找到 .NO'; exit 0; }; " +
                 "sh \"\$CLI\" enable " + shq(pkg) + " 2>&1; " +
                 "sh \"\$CLI\" renew " + shq(pkg) + " 2>&1; " +
