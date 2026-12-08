@@ -258,7 +258,10 @@ impl MyModule {
         }
 
         let config = match Config::from_json(&config_content) {
-            Ok(config) => { alog::log("config parsed ok"); config }
+            Ok(config) => {
+                alog::log(&format!("config parsed ok: {} apps, {} templates", config.apps.len(), config.templates.len()));
+                config
+            }
             Err(err) => {
                 alog::log(&format!("config parse error: {err:#}"));
                 error!("Failed to parse full config for {package_name}: {err:#}");
@@ -317,7 +320,7 @@ impl MyModule {
         // ① JNI 字段覆写（始终执行）
         alog::log(&format!("hooking build fields for {package_name}"));
         hook_build_fields(env, &merged)?;
-        alog::log("build fields hooked");
+        alog::log(&format!("build fields hooked for {package_name}"));
 
         // 设备标识（广告 ID / app_set_id / widevine），按 /data/adb/doppid/targets 配置
         if let Err(e) = doppid_hook(api, env, &package_name) {
@@ -392,6 +395,10 @@ impl MyModule {
                     "Strict COW cannot delete property '{key}' for {package_name}; enable global property mode explicitly to use __DELETE__"
                 );
             }
+            alog::log(&format!(
+                "COW result for {package_name}: {} applied ({} created), {} failed",
+                report.patched, report.created, report.failures.len()
+            ));
             if config.debug {
                 info!(
                     "Strict COW result for {package_name}: {} properties applied ({} created), {} failed, {} deletes rejected",
