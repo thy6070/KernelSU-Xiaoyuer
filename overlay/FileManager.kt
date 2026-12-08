@@ -1872,7 +1872,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 leftHighlight = pth
                 refreshTick += 1
             } else {
-                leftPath = pth
+                if (leftPath == pth) refreshTick += 1 else leftPath = pth
                 leftHighlight = null
             }
         },
@@ -1888,7 +1888,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 rightHighlight = pth
                 refreshTick += 1
             } else {
-                rightPath = pth
+                if (rightPath == pth) refreshTick += 1 else rightPath = pth
                 rightHighlight = null
             }
         },
@@ -6874,8 +6874,8 @@ private fun ProMaxIsland(
                                                         } catch (t: Throwable) {
                                                         }
                                                     }
-                                                    // 目录没变，onGoXxx 不会触发重载 → 直接刷列表
-                                                    refreshTick += 1
+                                                    // 目录没变 → onGoXxx 里同路径会触发刷新
+                                                    if (fromRight) onGoRight(rightPath.trimEnd('/') + "/") else onGoLeft(leftPath.trimEnd('/') + "/")
                                                     closeIsland()
                                                 }
                                             }
