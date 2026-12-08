@@ -1408,14 +1408,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("执行策略: 不绑核、不调优先级，直接执行（ELF/shebang/sh）")
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
-                            // su -c + PTY 在这台机器上会卡住（无输出、不结束）→ 走 ProcessBuilder
-                            // （stdout 实时读、stdin 可写，交互可用）
-                            if (false && !lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
-                                // 照 MT 的做法：forkpty 直接执行 `su -c "脚本命令"`。
-                                // 脚本自己就是终端前台进程 → 没有"shell 写命令"的回显，read/[y/n] 直接从 PTY 读输入
-                                val suCmd = "su -c " + shq(cmd)
+                            if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
+                                // 照 MT 的做法：forkpty 直接执行脚本（真终端，无命令回显）。
+                                // 命令先落成 app 缓存里的一个脚本文件，PTY 里只跑 `su -c "sh 文件"`：
+                                // 1) 命令短，不会因为引号/长度让 su -c 解析失败
+                                // 2) 脚本的 stdin 就是 PTY，read/[y/n] 能收到输入
+                                val runFile = java.io.File(appCtx.cacheDir, "xy_run.sh")
+                                runCatching { runFile.writeText(cmd) }
+                                val suCmd = "su -c " + shq("sh " + runFile.absolutePath)
                                 val ptyFd = PtyExec.open(suCmd)
-                                xlog("PTY open 结果 fd=" + ptyFd + " 方式=su -c 直接执行")
+                                xlog("PTY open 结果 fd=" + ptyFd + " 方式=su -c sh 文件(" + runFile.absolutePath + ")")
                                 if (ptyFd >= 0) {
                                     activePtyFd = ptyFd
                                     ExecSession.ptyFd = ptyFd
