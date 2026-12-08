@@ -1443,8 +1443,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 val shown = chunk.lineSequence()
                                                     .map { it.replace("__XY_EXIT__", "") }
                                                     .filterNot { l ->
-                                                        l.contains("base64 -d > /data/local/tmp/xy_pty_cmd.sh") ||
-                                                            l.contains("stty -echo")
+                                                        // 放宽：chunk 边界会把回显行切断，只匹配完整命令会漏
+                                                        l.contains("base64") || l.contains("stty") ||
+                                                            l.contains("xy_pty_cmd")
                                                     }
                                                     .joinToString("\n")
                                                 withContext(Dispatchers.Main) { termText = termText + shown }
