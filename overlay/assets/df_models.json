@@ -15,9 +15,15 @@
   "android_version": "16",
   "sdk_int": 36,
   "security_patch": "2025-10-05",
-  "soc_model": "SM8750",
-  "soc_manufacturer": "Qualcomm",
-  "board": "yili"
+  "soc_model": "MT6993",
+  "soc_manufacturer": "MediaTek",
+  "board": "yili",
+  "hardware": "mt6993",
+  "platform": "mt6993",
+  "hardware_egl": "mali",
+  "hardware_vulkan": "mali",
+  "opengles": "196610",
+  "abilist": "arm64-v8a,armeabi-v7a,armeabi"
  },
  {
   "id": "iqoo_15_ultra",

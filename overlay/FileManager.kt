@@ -9477,6 +9477,13 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         putProp("ro.product.board", o.optString("board"))
         putProp("ro.soc.model", o.optString("soc_model"))
         putProp("ro.soc.manufacturer", o.optString("soc_manufacturer"))
+        // CPU/GPU 相关（游戏判高帧率会读这些）
+        putProp("ro.board.platform", o.optString("platform"))
+        putProp("ro.hardware", o.optString("hardware"))
+        putProp("ro.hardware.egl", o.optString("hardware_egl"))
+        putProp("ro.hardware.vulkan", o.optString("hardware_vulkan"))
+        putProp("ro.opengles.version", o.optString("opengles"))
+        putProp("ro.product.cpu.abilist", o.optString("abilist"))
         putProp("ro.build.display.id", o.optString("display_id"))
         putProp("ro.build.version.incremental", o.optString("incremental"))
         putProp("ro.build.version.security_patch", o.optString("security_patch"))
