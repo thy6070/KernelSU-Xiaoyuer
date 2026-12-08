@@ -335,6 +335,28 @@ pub fn wait_for_getprop_proxy(
 
 /// 当前进程已经是脱离 companion 的短生命周期 worker，可以直接 setns；
 /// 完成挂载后 worker 立即退出，不需要再 fork 一层并通过 pipe 回传结果。
+const CPUINFO_SPOOF: &str = "/data/adb/YH/YHGames/cpuinfo.spoof";
+const CPUINFO_TARGET: &str = "/proc/cpuinfo";
+
+/// 在目标应用命名空间里把假 cpuinfo bind mount 到 /proc/cpuinfo
+fn bind_cpuinfo(source_fd: libc::c_int) -> anyhow::Result<()> {
+    let src = CString::new(format!("/proc/self/fd/{source_fd}"))?;
+    let tgt = CString::new(CPUINFO_TARGET)?;
+    if unsafe {
+        libc::mount(
+            src.as_ptr(),
+            tgt.as_ptr(),
+            std::ptr::null(),
+            libc::MS_BIND as libc::c_ulong,
+            std::ptr::null(),
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error()).context("bind mount cpuinfo failed");
+    }
+    Ok(())
+}
+
 fn prepare_target_namespace(
     request: &AppNamespaceRequest,
 ) -> anyhow::Result<Option<String>> {
@@ -356,6 +378,13 @@ fn prepare_target_namespace(
         .as_ref()
         .map(|proxy| clone_proxy_mount(proxy.fd.as_raw_fd()));
 
+    // cpuinfo 源也必须在 setns 前打开（目标 ns 可能遍历不到 /data/adb）
+    let cpuinfo_fd = {
+        let p = CString::new(CPUINFO_SPOOF)?;
+        let fd = unsafe { libc::open(p.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+        fd
+    };
+
     let namespace_path = format!("/proc/{}/ns/mnt", request.pid);
     let namespace = open_owned(&namespace_path, libc::O_RDONLY | libc::O_CLOEXEC)?;
     ensure_target_namespace_is_private(
@@ -364,6 +393,16 @@ fn prepare_target_namespace(
     )?;
     if unsafe { libc::setns(namespace.as_raw_fd(), libc::CLONE_NEWNS) } != 0 {
         return Err(std::io::Error::last_os_error()).context("setns(target mount namespace) failed");
+    }
+
+    if cpuinfo_fd >= 0 {
+        let r = bind_cpuinfo(cpuinfo_fd);
+        unsafe { libc::close(cpuinfo_fd) };
+        if let Err(e) = r {
+            error!("cpuinfo spoof mount failed: {e:#}");
+        } else {
+            info!("cpuinfo spoof mounted for pid {}", request.pid);
+        }
     }
 
     if let Some(proxy) = proxy {

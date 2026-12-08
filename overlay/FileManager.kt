@@ -9515,9 +9515,23 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             next.put(json)
             cfg.put("apps", next)
             val b64 = android.util.Base64.encodeToString(cfg.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+            // 假 /proc/cpuinfo（游戏判 CPU 会读 Hardware 字段，属性改不到它）
+            val cpuinfo = buildString {
+                val features = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp sve2 sveaes svepmull svebitperm svesha3 svesm4 flagm2 frint svei8mm svebf16 i8mm bf16 dgh bti ecv afp wfxt"
+                for (i in 0 until 8) {
+                    append("processor\t: ").append(i).append("\n")
+                    append("BogoMIPS\t: 26.00\n")
+                    append("Features\t: ").append(features).append("\n")
+                    append("CPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd81\nCPU revision\t: 1\n\n")
+                }
+                append("Hardware\t: ").append(if (soc.isNotBlank()) soc else "MT6993").append("\n")
+                append("Revision\t: 0000\nSerial\t\t: 0000000000000000\n")
+            }
+            val cpuB64 = android.util.Base64.encodeToString(cpuinfo.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
                 "mkdir -p /data/adb/YH/YHGames/config; " +
-                "printf '%s' '" + b64 + "' | base64 -d > " + cfgPath + "; chmod 644 " + cfgPath + "; true"))
+                "printf '%s' '" + b64 + "' | base64 -d > " + cfgPath + "; chmod 644 " + cfgPath + "; " +
+                "printf '%s' '" + cpuB64 + "' | base64 -d > /data/adb/YH/YHGames/cpuinfo.spoof; chmod 644 /data/adb/YH/YHGames/cpuinfo.spoof; true"))
             pr.inputStream.bufferedReader().readText()
             pr.waitFor()
             // 校验：文件非空且内容里包含这个包名（grep -c 那层引号在 su -c 里匹配不稳）
