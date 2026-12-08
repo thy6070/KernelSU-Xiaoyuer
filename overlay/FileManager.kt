@@ -823,7 +823,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     } else if (n == 0) break
                                     else {
                                         kotlinx.coroutines.delay(30); idleMs += 30
-                                        if (!PtyExec.isAlive() && idleMs > 300L) break
+                                        // 同上：不看 isAlive，只等 EOF 或 5 分钟
                                         if (idleMs > 300000L) break
                                     }
                                 }
@@ -1329,14 +1329,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     if (p.startsWith("/storage") || p.startsWith("/sdcard")) {
                                         "cp -f " + shq(p) + " /data/local/tmp/xy_exec.so 2>/dev/null ; " +
                                             "chmod 777 /data/local/tmp/xy_exec.so 2>/dev/null ; " + env +
-                                            "nice -n 19 /data/local/tmp/xy_exec.so --sf-stop >/dev/null 2>&1 ; " +
-                                            "nice -n 19 /data/local/tmp/xy_exec.so" + kArg + " 2>&1 ; " +
+                                            "/data/local/tmp/xy_exec.so --sf-stop >/dev/null 2>&1 ; " +
+                                            "/data/local/tmp/xy_exec.so" + kArg + " 2>&1 ; " +
                                             "rm -f /data/local/tmp/xy_exec.so"
                                     } else {
                                         "cd " + shq(dir) + " 2>/dev/null ; " + env +
                                             "chmod 777 " + shq(p) + " 2>/dev/null ; " +
-                                            "nice -n 19 " + shq(p) + " --sf-stop >/dev/null 2>&1 ; " +
-                                            "nice -n 19 " + shq(p) + kArg + " 2>&1"
+                                            "" + shq(p) + " --sf-stop >/dev/null 2>&1 ; " +
+                                            "" + shq(p) + kArg + " 2>&1"
                                     }
                                 }
                                 else -> {
@@ -1401,7 +1401,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("开始执行: " + p)
                             xlog("PTY库加载=" + PtyExec.libLoaded() + " PTY可用=" + PtyExec.isAvailable() + " isZip=" + lower.endsWith(".zip") + " isApk=" + isApk(p))
                             xlog("cmd长度=" + cmd.length + " cmd=" + cmd.take(300))
-                            xlog("执行策略: 小核亲和(cpu_capacity) + nice 19 + background cgroup，ELF 优先")
+                            xlog("执行策略: 不绑核、不调优先级，直接执行（ELF/shebang/sh）")
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
                             if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
@@ -1433,8 +1433,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             } else {
                                                 kotlinx.coroutines.delay(30)
                                                 idleMs += 30
-                                                // 只有进程已退出或长时间(5min)无任何输出才收尾
-                                                if (!PtyExec.isAlive() && idleMs > 300L) break
+                                                // 交互式 su 会 fork shell 后自己退出，isAlive 误判会杀掉 PTY →
+                                                // 这里只等真正的 EOF（n==0）或 5 分钟超时，不再看 isAlive
                                                 if (idleMs > 300000L) break
                                             }
                                         }
