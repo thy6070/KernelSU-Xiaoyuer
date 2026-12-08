@@ -1438,7 +1438,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             if (n > 0) {
                                                 idleMs = 0L
                                                 val chunk = String(pbuf, 0, n)
-                                                withContext(Dispatchers.Main) { termText = termText + chunk }
+                                                // 结束标记不显示到终端里
+                                                val shown = chunk.replace("__XY_EXIT__", "")
+                                                withContext(Dispatchers.Main) { termText = termText + shown }
                                                 // 脚本结束标记：su shell 还在，PTY 不会 EOF，靠它收尾
                                                 if (chunk.contains("__XY_EXIT__")) break
                                             } else if (n == 0) {
