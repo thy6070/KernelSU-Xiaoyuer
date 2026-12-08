@@ -5164,58 +5164,14 @@ navScope.launch {
                                                                             withContext(Dispatchers.Main) { onShowTermDrawer(sb.toString()) }
                                                                         }
     }
-    // 云更新确认弹窗（苹果风格，与文件页弹窗一致）
     pendingUpdate?.let { pm ->
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { pendingUpdate = null },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(260.dp)
-                    .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x33000000), SmoothCornerShape(20.dp))
-            ) {
-                Text(
-                    text = "更新模块",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1C1C1E),
-                    textAlign = TextAlign.Center
-                )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Text(
-                    text = "更新 " + pm.name + " ？\n\n当前：" + pm.version + "\n最新：v" + pm.updateVer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    fontSize = 14.sp,
-                    color = Color(0xFF1C1C1E),
-                    textAlign = TextAlign.Center
-                )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                            .clickable { pendingUpdate = null },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("取消", fontSize = 16.sp, color = Color(0xFF0A84FF))
-                    }
-                    Box(modifier = Modifier.width(0.33.dp).fillMaxHeight().background(Color(0x33000000)))
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                            .clickable { doUpdate(pm) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("确定", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
-                    }
-                }
-            }
-        }
+        AppAlertDialog(
+            title = "更新模块",
+            body = "更新 " + pm.name + " ？",
+            okText = "确定",
+            onDismiss = { pendingUpdate = null },
+            onOk = { doUpdate(pm) }
+        )
     }
 
     var modSel by remember { mutableStateOf(-1) }
@@ -12269,3 +12225,75 @@ object PtyExec {
     /** 子进程是否还活着（决定 PTY 读取循环何时结束） */
     fun isAlive(): Boolean = runCatching { nativeIsAlive() }.getOrDefault(false)
 }
+
+// 公用 iOS Alert 弹窗：标题 / 分割线 / 内容 / 分割线 / 左红取消 右蓝确定
+// 与文件页 pickConfirm 弹窗同款，供独立页面（模块页）复用
+@androidx.compose.runtime.Composable
+fun AppAlertDialog(
+    title: String,
+    body: String,
+    okText: String = "确定",
+    onDismiss: () -> Unit,
+    onOk: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x66000000)),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color(0xFFF2F2F7))
+                    .border(0.5.dp, Color(0x33000000), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Text(
+                    text = body,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    fontSize = 14.sp,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onDismiss() },
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                    }
+                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onOk() },
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        Text(okText, fontSize = 15.sp, color = Color(0xFF007AFF))
+                    }
+                }
+            }
+        }
+    }
+}
+
