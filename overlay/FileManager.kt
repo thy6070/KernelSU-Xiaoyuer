@@ -777,7 +777,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         val cmd = termInput
         termInput = ""
         // 已有 PTY 在跑：输入写进伪终端（su/vi 交互可用）
-        val pfd = activePtyFd
+        val pfd = if (activePtyFd >= 0) activePtyFd else ExecSession.ptyFd
         if (pfd >= 0) {
             val wr = runCatching { PtyExec.write(pfd, cmd + "\n") }.getOrDefault(-1)
             runCatching { java.io.File(appCtx.filesDir, "执行日志.txt").appendText(
@@ -1415,6 +1415,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 xlog("PTY open 结果 fd=" + ptyFd)
                                 if (ptyFd >= 0) {
                                     activePtyFd = ptyFd
+                                    ExecSession.ptyFd = ptyFd
+                                    ExecSession.alive = true
                                     try {
                                         // 等 root shell 起来，再把命令写进去（脚本的 stdin 就是 PTY）
                                         kotlinx.coroutines.delay(300)
@@ -1440,6 +1442,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         }
                                     } finally {
                                         activePtyFd = -1
+                                        ExecSession.ptyFd = -1
+                                        ExecSession.alive = false
                                         PtyExec.close(ptyFd)
                                     }
                                     xlog("PTY 读取结束，输出长度=" + termText.length)
@@ -10342,6 +10346,12 @@ var uiPickerMarks by androidx.compose.runtime.mutableStateOf<Map<String, String>
 var pickCancelClosesDrawer by androidx.compose.runtime.mutableStateOf(false)
 // 单按钮模式（如「提取完成」只有一个「好」）
 var pickConfirmSingle by androidx.compose.runtime.mutableStateOf(false)
+
+// 执行会话（照 MT 的 TerminalSession：PTY fd 全局持有，输入永远写这里，不依赖 Compose 状态）
+object ExecSession {
+    @Volatile var ptyFd = -1
+    @Volatile var alive = false
+}
 // 请求收起终端抽屉（走 ModalBottomSheet 下滑动画）
 var termHideTick by androidx.compose.runtime.mutableIntStateOf(0)
 // 单独触发灵动岛摇摆（不影响 expanded，用于全屏终端收起等场景）
