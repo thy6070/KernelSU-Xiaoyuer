@@ -776,6 +776,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     fun termRun() {
         val cmd = termInput
         termInput = ""
+        // 入口日志：确认输入有没有走到执行器
+        runCatching { java.io.File(appCtx.filesDir, "执行日志.txt").appendText(
+            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                " termRun 入口 cmd=" + cmd + " activePtyFd=" + activePtyFd + " execPty=" + ExecSession.ptyFd + "\n") }
         // 已有 PTY 在跑：输入写进伪终端（su/vi 交互可用）
         val pfd = if (activePtyFd >= 0) activePtyFd else ExecSession.ptyFd
         if (pfd >= 0) {
@@ -9474,7 +9478,9 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         json.put("package", pkg)
         for (k in listOf(
             "model", "brand", "manufacturer", "device", "product", "name",
-            "fingerprint", "build_id", "android_version", "marketname"
+            "fingerprint", "build_id", "android_version", "marketname",
+            // Build.HARDWARE（AIDA64/游戏读的 CPU 硬件名）—— 引擎有这个字段
+            "hardware"
         )) {
             val v = o.optString(k)
             if (v.isNotBlank()) json.put(k, v)
@@ -9508,6 +9514,8 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             }.getOrDefault(""))
             val cfg = runCatching { if (raw.isBlank()) org.json.JSONObject() else org.json.JSONObject(raw) }.getOrDefault(org.json.JSONObject())
             if (!cfg.has("templates")) cfg.put("templates", org.json.JSONObject())
+            // 属性伪装走 companion resetprop（COW 在部分机型/ZN 版本上会失败）
+            cfg.put("default_companion_resetprop", true)
             val apps = cfg.optJSONArray("apps") ?: org.json.JSONArray()
             val next = org.json.JSONArray()
             for (i in 0 until apps.length()) {
