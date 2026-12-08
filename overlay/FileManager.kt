@@ -1408,7 +1408,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             xlog("执行策略: 不绑核、不调优先级，直接执行（ELF/shebang/sh）")
                             // 脚本优先走真 PTY（openpty，和 MT 同款交互环境）
                             // 脚本执行走普通管道（和 MT 一致）：PTY 的 stdin 行为会和脚本里的 gzip 等命令冲突
-                            if (!lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
+                            // su -c + PTY 在这台机器上会卡住（无输出、不结束）→ 走 ProcessBuilder
+                            // （stdout 实时读、stdin 可写，交互可用）
+                            if (false && !lower.endsWith(".zip") && !isApk(p) && PtyExec.isAvailable()) {
                                 // 照 MT 的做法：forkpty 直接执行 `su -c "脚本命令"`。
                                 // 脚本自己就是终端前台进程 → 没有"shell 写命令"的回显，read/[y/n] 直接从 PTY 读输入
                                 val suCmd = "su -c " + shq(cmd)
