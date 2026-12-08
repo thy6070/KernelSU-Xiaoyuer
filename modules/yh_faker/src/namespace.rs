@@ -395,13 +395,18 @@ fn prepare_target_namespace(
         return Err(std::io::Error::last_os_error()).context("setns(target mount namespace) failed");
     }
 
+    if cpuinfo_fd < 0 {
+        crate::alog::log(&format!("cpuinfo spoof: open source failed for pid {}", request.pid));
+    }
     if cpuinfo_fd >= 0 {
         let r = bind_cpuinfo(cpuinfo_fd);
         unsafe { libc::close(cpuinfo_fd) };
         if let Err(e) = r {
             error!("cpuinfo spoof mount failed: {e:#}");
+            crate::alog::log(&format!("cpuinfo spoof mount failed (pid {}): {e:#}", request.pid));
         } else {
             info!("cpuinfo spoof mounted for pid {}", request.pid);
+            crate::alog::log(&format!("cpuinfo spoof mounted for pid {}", request.pid));
         }
     }
 

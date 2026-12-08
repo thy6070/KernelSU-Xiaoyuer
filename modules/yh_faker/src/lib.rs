@@ -438,6 +438,9 @@ impl MyModule {
         } else {
             false
         };
+        alog::log(&format!(
+            "cpuinfo: ns={namespace_isolated} has={has_cpuinfo} bridge={bridge_getprop} for {package_name}"
+        ));
         if namespace_isolated && has_cpuinfo && !bridge_getprop {
             let request = namespace::AppNamespaceRequest {
                 pid: std::process::id(),
