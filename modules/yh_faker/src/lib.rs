@@ -449,7 +449,7 @@ impl MyModule {
                 debug: config.debug,
             };
             let cpu_signal = request.post_signal.clone();
-            match namespace::schedule_app_namespace(api, request) {
+            match schedule_app_namespace(api, request) {
                 Ok(()) => {
                     if let Ok(mut p) = PENDING_CPUINFO_SIGNAL.lock() {
                         *p = Some(cpu_signal);
