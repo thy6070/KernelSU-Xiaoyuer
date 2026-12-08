@@ -2182,29 +2182,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         termText = termText,
         termInput = termInput,
         onTermInput = { termInput = it },
-        onTermRun = {
-            val cmd = termInput
-            // 允许空输入（发送换行给等待中的脚本）
-            if (true) {
-                termInput = ""
-                val alive = activeProc
-                if (alive != null && alive.isAlive) {
-                    try {
-                        alive.outputStream.write((cmd + "\n").toByteArray())
-                        alive.outputStream.flush()
-                        termText = termText + cmd + "\n"
-                    } catch (t: Throwable) {
-                        termText = termText + "写入失败: " + (t.message ?: "") + "\n"
-                    }
-                } else {
-                    termText = termText + "\n$ " + cmd + "\n"
-                    uiScope.launch {
-                        val out = withContext(Dispatchers.IO) { Shell.cmd(cmd).exec() }
-                        termText = termText + out.out.joinToString("\n") + out.err.joinToString("\n") + "\n"
-                    }
-                }
-            }
-        },
+        onTermRun = { termRun() },
         onAction = doActionFile,
         onTermClose = {
             // 岛内终端关闭：岛收起 + 摇摆（expanded 在这个作用域不可见，用 swayTick 驱动）
@@ -5139,6 +5117,107 @@ private fun ProMaxIsland(
     }
 
     var modules by remember { mutableStateOf<List<ModItem>>(emptyList()) }
+
+    // 云更新确认弹窗（模块页是独立页面，用自己的 Dialog，样式同文件页弹窗）
+    var pendingUpdate by remember { mutableStateOf<ModItem?>(null) }
+    val doUpdate: (ModItem) -> Unit = { um ->
+        pendingUpdate = null
+        val m = um
+navScope.launch {
+                                                                            val head = "模块：" + m.name + "\n版本：" + m.version + " → v" + m.updateVer + "\n"
+                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载中…\n") }
+                                                                            val dst = java.io.File(navCtx.cacheDir, m.id + "_update.zip")
+                                                                            var lastPct = -1
+                                                                            var updLog = head
+                                                                            val dl = withContext(Dispatchers.IO) {
+                                                                                repoDownload(m.updateZip, dst, { done, total ->
+                                                                                    val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                                                                                    if (pct != lastPct) {
+                                                                                        lastPct = pct
+                                                                                        val fill = (pct / 5).coerceIn(0, 20)
+                                                                                        val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " + pct + "%  " + (done / 1024) + " KB"
+                                                                                        updLog += bar + "\n"
+                                                                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                                                            onShowTermDrawer(updLog)
+                                                                                        }
+                                                                                    }
+                                                                                })
+                                                                            }
+                                                                            if (!dl.ok) {
+                                                                                withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载失败 .NO（" + dl.err + "）\n") }
+                                                                                return@launch
+                                                                            }
+                                                                            val outText = withContext(Dispatchers.IO) {
+                                                                                runCatching {
+                                                                                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                                                        "/data/adb/ksud module install '" + dst.absolutePath + "' 2>&1 ; rm -f '" + dst.absolutePath + "'"))
+                                                                                    val out = pr.inputStream.bufferedReader().readText()
+                                                                                    pr.waitFor()
+                                                                                    out
+                                                                                }.getOrDefault("")
+                                                                            }
+                                                                            val sb = StringBuilder()
+                                                                            sb.append(head)
+                                                                            sb.append("方式：/data/adb/ksud module install（root）\n")
+                                                                            outText.split("\n").filter { it.isNotBlank() }.forEach { sb.append(it).append("\n") }
+                                                                            sb.append("更新完成 .OK\n已完成 .OK\n")
+                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(sb.toString()) }
+                                                                        }
+    }
+    // 云更新确认弹窗（苹果风格，与文件页弹窗一致）
+    pendingUpdate?.let { pm ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { pendingUpdate = null },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(260.dp)
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color(0xFFF2F2F7))
+                    .border(0.5.dp, Color(0x33000000), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    text = "更新模块",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Text(
+                    text = "更新 " + pm.name + " ？\n\n当前：" + pm.version + "\n最新：v" + pm.updateVer,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    fontSize = 14.sp,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                            .clickable { pendingUpdate = null },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("取消", fontSize = 16.sp, color = Color(0xFF0A84FF))
+                    }
+                    Box(modifier = Modifier.width(0.33.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                            .clickable { doUpdate(pm) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("确定", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                    }
+                }
+            }
+        }
+    }
+
     var modSel by remember { mutableStateOf(-1) }
     var suApps by remember { mutableStateOf<List<SuApp>>(emptyList()) }
     var revokedPkgs by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -6465,53 +6544,7 @@ private fun ProMaxIsland(
                                                                 .size(30.dp)
                                                                 .clip(RoundedCornerShape(percent = 50))
                                                                 .background(Color(0xFF0D0D10))
-                                                                .clickable {
-                                                                    // 先弹确认（模块名 + 取消/确定），确定后再下载（带进度条）
-                                                                    pickConfirmOk = "确定"
-                                                                    pickConfirmAccentWord = null
-                                                                    pickConfirm = "更新 " + m.name + " ？" to {
-                                                                        navScope.launch {
-                                                                            val head = "模块：" + m.name + "\n版本：" + m.version + " → v" + m.updateVer + "\n"
-                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载中…\n") }
-                                                                            val dst = java.io.File(navCtx.cacheDir, m.id + "_update.zip")
-                                                                            var lastPct = -1
-                                                                            var updLog = head
-                                                                            val dl = withContext(Dispatchers.IO) {
-                                                                                repoDownload(m.updateZip, dst, { done, total ->
-                                                                                    val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                                                                                    if (pct != lastPct) {
-                                                                                        lastPct = pct
-                                                                                        val fill = (pct / 5).coerceIn(0, 20)
-                                                                                        val bar = "下载 [" + "█".repeat(fill) + "░".repeat(20 - fill) + "] " + pct + "%  " + (done / 1024) + " KB"
-                                                                                        updLog += bar + "\n"
-                                                                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                                                            onShowTermDrawer(updLog)
-                                                                                        }
-                                                                                    }
-                                                                                })
-                                                                            }
-                                                                            if (!dl.ok) {
-                                                                                withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载失败 .NO（" + dl.err + "）\n") }
-                                                                                return@launch
-                                                                            }
-                                                                            val outText = withContext(Dispatchers.IO) {
-                                                                                runCatching {
-                                                                                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                                        "/data/adb/ksud module install '" + dst.absolutePath + "' 2>&1 ; rm -f '" + dst.absolutePath + "'"))
-                                                                                    val out = pr.inputStream.bufferedReader().readText()
-                                                                                    pr.waitFor()
-                                                                                    out
-                                                                                }.getOrDefault("")
-                                                                            }
-                                                                            val sb = StringBuilder()
-                                                                            sb.append(head)
-                                                                            sb.append("方式：/data/adb/ksud module install（root）\n")
-                                                                            outText.split("\n").filter { it.isNotBlank() }.forEach { sb.append(it).append("\n") }
-                                                                            sb.append("更新完成 .OK\n已完成 .OK\n")
-                                                                            withContext(Dispatchers.Main) { onShowTermDrawer(sb.toString()) }
-                                                                        }
-                                                                    }
-                                                                },
+                                                                .clickable { pendingUpdate = m },
                                                             contentAlignment = Alignment.Center
                                                         ) {
                                                             Icon(
