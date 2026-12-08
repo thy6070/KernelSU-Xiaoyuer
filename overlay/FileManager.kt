@@ -1429,7 +1429,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         // 交互 shell 启动后会重置 termios，先让它自己关回显，免得 base64 命令被回显成乱码
                                         PtyExec.write(ptyFd, "stty -echo 2>/dev/null\n")
                                         kotlinx.coroutines.delay(120)
-                                        PtyExec.write(ptyFd, "echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh\n")
+                                        PtyExec.write(ptyFd, "echo " + cmdB64 + " | base64 -d > /data/local/tmp/xy_pty_cmd.sh; sh /data/local/tmp/xy_pty_cmd.sh; rm -f /data/local/tmp/xy_pty_cmd.sh; echo __XY_EXIT__\n")
                                         val pbuf = ByteArray(4096)
                                         // 只要子进程还活着就一直等；退出才结束（不再用 4s 静止超时）
                                         var idleMs = 0L
@@ -1439,6 +1439,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 idleMs = 0L
                                                 val chunk = String(pbuf, 0, n)
                                                 withContext(Dispatchers.Main) { termText = termText + chunk }
+                                                // 脚本结束标记：su shell 还在，PTY 不会 EOF，靠它收尾
+                                                if (chunk.contains("__XY_EXIT__")) break
                                             } else if (n == 0) {
                                                 break
                                             } else {
