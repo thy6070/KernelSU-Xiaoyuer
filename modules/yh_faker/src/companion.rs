@@ -217,6 +217,15 @@ pub fn handle_companion_request(stream: &mut UnixStream) {
                 warn!("Failed to write companion response: {e}");
             }
         }
+        CompanionRequest::ReadFile { path } => {
+            let response = match std::fs::read_to_string(&path) {
+                Ok(text) => CompanionResponse::ok_with_content(text),
+                Err(_) => CompanionResponse::ok(),
+            };
+            if let Err(e) = write_companion_response(stream, &response) {
+                warn!("Failed to write companion response: {e}");
+            }
+        }
         CompanionRequest::ReadConfig => {
             let response = match std::fs::read_to_string(crate::CONFIG_PATH) {
                 Ok(text) => CompanionResponse::ok_with_content(text),
@@ -835,6 +844,8 @@ pub enum CompanionRequest {
     ScheduleNamespace(AppNamespaceRequest),
     /// 由 companion（root）读配置并回传内容：ZN 1.5.3 之后应用进程读不到 /data/adb
     ReadConfig,
+    /// 读任意 root 文件（DoppId 的 target/device 配置）
+    ReadFile { path: String },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
