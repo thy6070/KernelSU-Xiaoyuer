@@ -779,10 +779,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         // 已有 PTY 在跑：输入写进伪终端（su/vi 交互可用）
         val pfd = activePtyFd
         if (pfd >= 0) {
-            runCatching { PtyExec.write(pfd, cmd + "\n") }
+            val wr = runCatching { PtyExec.write(pfd, cmd + "\n") }.getOrDefault(-1)
+            runCatching { java.io.File(appCtx.filesDir, "执行日志.txt").appendText(
+                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                    " termrun 写入 fd=" + pfd + " ret=" + wr + " cmd=" + cmd + "\n") }
             termText = termText + cmd + "\n"
             return
         }
+        runCatching { java.io.File(appCtx.filesDir, "执行日志.txt").appendText(
+            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                " termrun 无PTY activePtyFd=" + pfd + " cmd=" + cmd + "\n") }
         val alive = activeProc
         if (alive != null && alive.isAlive) {
             try {
