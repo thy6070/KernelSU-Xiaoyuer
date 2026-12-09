@@ -5105,14 +5105,12 @@ private fun ProMaxIsland(
     var rootOk by remember { mutableStateOf(true) }
     var rootChecked by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        while (true) {
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { suNow("id 2>/dev/null").contains("uid=0") }.getOrDefault(false)
-            }
-            rootOk = ok
-            rootChecked = true
-            kotlinx.coroutines.delay(6000)
+        // 只查一次（之前 while(true) 每 6 秒起一个 su 进程，后台一直动）
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { suNow("id 2>/dev/null").contains("uid=0") }.getOrDefault(false)
         }
+        rootOk = ok
+        rootChecked = true
     }
 
     var modules by remember { mutableStateOf<List<ModItem>>(emptyList()) }
