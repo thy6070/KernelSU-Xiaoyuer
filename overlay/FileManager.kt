@@ -12149,7 +12149,8 @@ class FpsOverlayService : Service() {
         val alpha = if (delta > 0.03) 0.97 else 0.85
         emaFps = if (emaFps <= 0.0) fps else emaFps * (1 - alpha) + fps * alpha
         val v = Math.round(emaFps).toInt().coerceIn(0, 240)
-        val color = if (fpsPlusBoosted) 0xFFC0392B.toInt() else 0xFF9A7420.toInt()  // 深金棕 / 警示红
+        // 黑底上看：平时白字，FPS+ boost 时红字（深金棕在黑底上几乎看不见）
+        val color = if (fpsPlusBoosted) 0xFFFF453A.toInt() else 0xFFFFFFFF.toInt()
         if (v == lastShown && color == lastColor) return
         lastShown = v
         lastColor = color
