@@ -6503,7 +6503,11 @@ updScope.launch {
                                                                 .size(30.dp)
                                                                 .clip(RoundedCornerShape(percent = 50))
                                                                 .background(Color(0xFF0D0D10))
-                                                                .clickable { pendingUpdate = m },
+                                                                .clickable {
+                                                                    // 先开抽屉（显示准备信息），再弹确认窗
+                                                                    onShowTermDrawer("模块：" + m.name + "\n版本：" + m.version + " → v" + m.updateVer + "\n等待确认…\n")
+                                                                    pendingUpdate = m
+                                                                },
                                                             contentAlignment = Alignment.Center
                                                         ) {
                                                             Icon(
