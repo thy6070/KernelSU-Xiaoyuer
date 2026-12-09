@@ -1437,9 +1437,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             } else {
                                                 kotlinx.coroutines.delay(30)
                                                 idleMs += 30
-                                                // su -c 结束（子进程退出）+ 500ms 没新输出 → 收尾；
-                                                // slave 可能被脚本里的后台进程占着，光等 EOF 会一直"运行中"
-                                                if (!PtyExec.isAlive() && idleMs > 500L) break
+                                                // 只看 su -c 子进程：它退出 = 脚本真的结束了（等价 waitpid）。
+                                                // idle 判断不可靠（脚本等待/下载时也会没输出），不能用它收尾
+                                                if (!PtyExec.isAlive()) break
                                                 if (idleMs > 300000L) break
                                             }
                                         }
