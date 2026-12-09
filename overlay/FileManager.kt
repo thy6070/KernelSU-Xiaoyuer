@@ -11046,7 +11046,9 @@ class FpsOverlayService : Service() {
             "echo \"" + uprobeTids + "\" > set_event_pid 2>/dev/null; " +
             "echo 1 > events/uprobes/xyfps/enable 2>/dev/null; " +
             "echo 1 > tracing_on; sleep 1.0; echo 0 > tracing_on; " +
-            "awk '/xyfps/ {t=\$4; sub(\":\",\"\",t); if(n==0)t0=t; t1=t; n++} END {if(n>1 && t1>t0) printf \"%.2f\", (n-1)/(t1-t0); else print 0}' trace", 4L)
+            // 去重（同一帧多次 queueBuffer 间隔 <2ms 只算一次）+ 最近 1 秒滑动窗口
+            // （之前用整段 trace 平均，缓冲里有好几秒数据 → 帧率偏低）
+            "awk '/xyfps/ {t=\$4; sub(\":\",\"\",t); if(prev!=\"\" && (t-prev)<0.002) next; prev=t; ts[n++]=t} END {if(n<2){print 0; exit} e=ts[n-1]; s=e-1.0; if(s<0)s=0; c=0; for(i=0;i<n;i++) if(ts[i]>=s) c++; if(c>1 && e>s) printf \"%.2f\", (c-1)/(e-s); else print 0}' trace", 4L)
         val fps = out.trim().toDoubleOrNull() ?: run {
             logLine("uprobe: 计数为空（trace 读取失败）")
             return null
