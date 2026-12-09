@@ -109,6 +109,7 @@ pub fn spawn_namespace_watcher(
     }
     validate_post_signal(&request.post_signal)?;
 
+    crate::alog::log(&format!("watcher: spawn for {} pid={} uid={}", request.package_name, request.pid, request.target_uid));
     let start_time = read_process_start_time(request.pid)
         .context("capture target process identity before scheduling namespace helper")?;
     let first_child = unsafe { libc::fork() };
@@ -143,6 +144,7 @@ pub fn spawn_namespace_watcher(
             .and_then(|()| prepare_target_namespace(&request));
         match &result {
             Ok(method) => {
+                crate::alog::log(&format!("watcher: done for {} pid={} via {}", package_name, request.pid, method.as_deref().unwrap_or("no action")));
                 if request.debug {
                     info!(
                         "Deferred getprop bridge completed via {} for {package_name} (pid {})",
@@ -151,10 +153,13 @@ pub fn spawn_namespace_watcher(
                     );
                 }
             }
-            Err(err) => error!(
-                "Deferred getprop bridge failed for {package_name} (pid {}): {err:#}; original getprop remains active",
-                request.pid
-            ),
+            Err(err) => {
+                crate::alog::log(&format!("watcher: FAILED for {package_name} pid={}: {err:#}", request.pid));
+                error!(
+                    "Deferred getprop bridge failed for {package_name} (pid {}): {err:#}; original getprop remains active",
+                    request.pid
+                )
+            }
         }
         unsafe {
             libc::_exit(if result.is_ok() { 0 } else { 1 });
