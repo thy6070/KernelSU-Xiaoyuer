@@ -11067,7 +11067,8 @@ class FpsOverlayService : Service() {
             uprobeLogAt = tn
             val latTxt = if (SfStats.latencyMs > 0) String.format("  延迟=%.1fms", SfStats.latencyMs) else ""
             val lowTxt = if (SfStats.onePercentLow > 0) String.format("  1%%low=%.0f", SfStats.onePercentLow) else ""
-            logLine("uprobe: " + String.format("%.1f", fps) + " fps" + latTxt + "  jank=" + SfStats.jank + lowTxt)
+            val jmTxt = if (SfStats.jankMs > 0) String.format("  jank时长=%.0fms", SfStats.jankMs) else ""
+            logLine("uprobe: " + String.format("%.1f", fps) + " fps" + latTxt + "  jank=" + SfStats.jank + jmTxt + "  丢帧=" + SfStats.discard + lowTxt)
         }
         return fps
     }
@@ -12076,6 +12077,8 @@ object SfStats {
     @Volatile var latencyMs = -1.0     // present - desired 平均延迟
     @Volatile var jank = 0             // 超过 1.5 倍刷新周期的帧间隔数
     @Volatile var onePercentLow = -1.0 // 最长 1% 帧间隔的倒数（1% low fps）
+    @Volatile var jankMs = -1.0        // jank 总时长（对齐 Metric 的 jankTimeNanos）
+    @Volatile var discard = 0          // 丢帧数（间隔 > 2 倍刷新周期）
 }
 
 internal fun parseLatencyText(out: String): Double? {
@@ -12142,7 +12145,10 @@ internal fun parseLatencyText(out: String): Double? {
         }
         if (gaps.isNotEmpty()) {
             val jankTh = (refreshNs * 1.5).toLong()
+            val discardTh = (refreshNs * 2).toLong()
             SfStats.jank = gaps.count { it > jankTh }
+            SfStats.jankMs = gaps.filter { it > jankTh }.sum().toDouble() / 1_000_000.0
+            SfStats.discard = gaps.count { it > discardTh }
             gaps.sort()
             val idx = ((gaps.size - 1) * 0.99).toInt().coerceIn(0, gaps.size - 1)
             val worst = gaps[idx].coerceAtLeast(1L)
