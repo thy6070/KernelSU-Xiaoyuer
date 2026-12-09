@@ -1642,6 +1642,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 } catch (t: Throwable) {}
             }
+            // 删除：先播「灰飞消散」，让行留在原地飞散完（0.9 秒）再刷新列表
+            if (op == "delete") {
+                withContext(Dispatchers.Main) {
+                    DustState.paths = DustState.paths + paths.toSet()
+                }
+                kotlinx.coroutines.delay(900)
+                withContext(Dispatchers.Main) {
+                    DustState.paths = DustState.paths - paths.toSet()
+                }
+            }
             leftMultiSel = emptySet()
             rightMultiSel = emptySet()
             // 多选批量结束后：清掉单击选中/长按态，否则会残留一行看着像"自动选中一个"
@@ -8632,6 +8642,47 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
 }
 
 @Composable
+// ===== 删除「灰飞消散」动效 =====
+// 气泡按 5px 取样成沙粒（扁椭圆、沿用项目色），从左往右依次脱离（错开 0.4s），
+// 每粒飞 0.6~0.9s 往右上飘、过半后淡出，缓动 1-(1-p)^2.1，固定随机种子。
+object DustState {
+    var paths by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+}
+
+@androidx.compose.runtime.Composable
+private fun DustOverlay(
+    color: androidx.compose.ui.graphics.Color,
+    seed: Int,
+    modifier: Modifier = Modifier
+) {
+    val p = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(seed) {
+        p.snapTo(0f)
+        p.animateTo(1f, androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing))
+    }
+    androidx.compose.foundation.Canvas(modifier = modifier.fillMaxSize()) {
+        val rnd = java.util.Random(seed.toLong())
+        val n = 48
+        val pv = p.value
+        repeat(n) {
+            val x0 = rnd.nextFloat() * size.width
+            val y0 = rnd.nextFloat() * size.height
+            val delayF = (x0 / size.width) * 0.4f
+            val tt = ((pv - delayF) / 0.6f).coerceIn(0f, 1f)
+            if (tt <= 0f) return@repeat
+            val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
+            val dx = e * (18f + rnd.nextFloat() * 34f)
+            val dy = -e * (8f + rnd.nextFloat() * 22f)
+            val alpha = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f)
+            drawOval(
+                color = color.copy(alpha = alpha * 0.85f),
+                topLeft = androidx.compose.ui.geometry.Offset(x0 + dx, y0 + dy),
+                size = androidx.compose.ui.geometry.Size(2.6f, 1.8f)
+            )
+        }
+    }
+}
+
 private fun FsRow(
     index: Int = -1,
     animateIn: Boolean = false,
@@ -8662,6 +8713,7 @@ private fun FsRow(
     onLongClick: () -> Unit = {}
 ) {
 
+    val dissolving = fullPath in DustState.paths
     // 波浪式进入：从屏幕顶部往下逐行铺开
     // 用 animateFloatAsState：即使被打断也一定会落到 1f/0f，不会卡在透明
     var rowVisible by remember(enterTick) { mutableStateOf(!animateIn) }
@@ -8694,6 +8746,7 @@ private fun FsRow(
     }
     // iOS Inset Grouped：整体卡片 + 行间 0.5dp 分隔线
     Column {
+        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -8764,6 +8817,14 @@ private fun FsRow(
                         ) { onToggleSelect() }
                 )
             }
+        }
+        // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）
+        if (dissolving) {
+            DustOverlay(
+                color = androidx.compose.ui.graphics.Color(0xFFB0B0B5),
+                seed = fullPath.hashCode()
+            )
+        }
         }
         if (!isLast) {
             Box(
