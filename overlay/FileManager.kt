@@ -11086,8 +11086,20 @@ class FpsOverlayService : Service() {
         val now = System.currentTimeMillis()
         if (now - uprobeLastRead < 200L) return uprobeCached.takeIf { it > 0 }
         uprobeLastRead = now
-        // 事件驱动优先：uprobe（tracefs，每帧触发，零轮询）——
-        // 和 Scene/Metric 同机制；dumpsys SurfaceFlinger 是重操作，只低频校准
+        // 数值以 SurfaceFlinger 的 present 为准（Metric 同源，最接近真正上屏的帧）；
+        // daemon（fpsbinder2）在跑时优先读它，零 su 开销
+        val daemonFps = readRawFps()
+        if (daemonFps != null && daemonFps > 0.5) {
+            uprobeCached = daemonFps
+            return daemonFps
+        }
+        // daemon 没数据 → SF --latency（准但重，有 650ms 节流）
+        val sfFps = readSfLatencyFps()
+        if (sfFps != null && sfFps > 0.5) {
+            uprobeCached = sfFps
+            return sfFps
+        }
+        // 最后才用 uprobe（事件驱动、快，但统计口径比 present 略低，只做兜底）
         if (!ensureUprobe()) return null
         if (pkg != uprobePkg || now - uprobeTidAt > 3000L) {
             val pid = sh("pidof " + pkg + " 2>/dev/null", 2L).trim().split(" ").firstOrNull() ?: return null
