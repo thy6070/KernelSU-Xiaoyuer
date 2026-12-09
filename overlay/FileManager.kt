@@ -11973,6 +11973,10 @@ class FpsOverlayService : Service() {
     //   fps 低于目标 95%  → 立即升档（保帧率）
     //   fps 连续 3 次高于目标 → 降一档（省电，不激进）
     //   其他情况保持，避免来回震荡
+    // 稳定锁定：连续 N 个周期落在同一档位就不再调频（避免一直在边缘微调）
+    private var stableTier = 0.0
+    private var stableCount = 0
+
     private fun adaptiveFreq(fpsIn: Double) {
         val now = System.currentTimeMillis()
         if (now - lastAdaptMs < 1000L) return   // 1s 调节周期
@@ -11993,6 +11997,21 @@ class FpsOverlayService : Service() {
             panelHz.coerceAtLeast(60.0)
         }
         if (target <= 0.0) return
+        // 稳定锁定：连续 5 个周期都在同一档位 → 保持，不再调整频率
+        if (target == stableTier) {
+            stableCount++
+        } else {
+            stableTier = target
+            stableCount = 1
+        }
+        if (stableCount >= 5) {
+            if (now - lastAdaptLog >= 5000L) {
+                lastAdaptLog = now
+                logLine("档位已稳定: fps=" + String.format("%.1f", fps) +
+                    " 目标=" + String.format("%.0f", target) + "（保持，不再调频）")
+            }
+            return
+        }
         // 三段式（快升慢降）：
         //   fps < 目标-8     → 拉满 100%（严重掉帧保底）
         //   目标-8 ≤ fps < 目标 → 每周期 +8%（往上拉，不打满）
