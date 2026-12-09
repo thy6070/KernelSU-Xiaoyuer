@@ -10682,14 +10682,14 @@ class FpsOverlayService : Service() {
         try {
             val tv = TextView(this).apply {
                 text = "--"
-                // 简洁样式：半透明黑底 + 白字，不加渐变/金边/投影
+                // 简洁样式：半透明青底 + 白字，不加渐变/金边/投影
                 setTextColor(0xFFFFFFFF.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
                 setPadding(12, 4, 12, 4)
                 val bg = android.graphics.drawable.GradientDrawable()
                 bg.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                bg.setColor(0xB3000000.toInt())
+                bg.setColor(0xB3008B8B.toInt())  // 半透明青
                 bg.cornerRadius = 8f
                 background = bg
                 elevation = 0f
