@@ -377,6 +377,36 @@ fn bind_cpuinfo(source_fd: libc::c_int) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// 在目标应用里屏蔽 CPU 型号：/sys/devices/soc0/machine 等挂到 /dev/null（读空）
+fn hide_soc_info() {
+    let null = CString::new("/dev/null").unwrap_or_default();
+    for target in [
+        "/sys/devices/soc0/machine",
+        "/sys/devices/soc0/soc_id",
+        "/sys/devices/soc0/platform",
+        "/sys/devices/soc0/family",
+    ] {
+        let tgt = match CString::new(target) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let r = unsafe {
+            libc::mount(
+                null.as_ptr(),
+                tgt.as_ptr(),
+                std::ptr::null(),
+                libc::MS_BIND as libc::c_ulong,
+                std::ptr::null(),
+            )
+        };
+        if r == 0 {
+            crate::alog::log(&format!("soc info hidden: {target}"));
+        } else {
+            crate::alog::log(&format!("soc info hide failed: {target}: {}", std::io::Error::last_os_error()));
+        }
+    }
+}
+
 fn prepare_target_namespace(
     request: &AppNamespaceRequest,
 ) -> anyhow::Result<Option<String>> {
@@ -418,6 +448,8 @@ fn prepare_target_namespace(
     if cpuinfo_fd < 0 {
         crate::alog::log(&format!("cpuinfo spoof: open source failed for pid {}", request.pid));
     }
+    // 顺便屏蔽 /sys 里的 CPU 型号
+    hide_soc_info();
     if cpuinfo_fd >= 0 {
         let r = bind_cpuinfo(cpuinfo_fd);
         unsafe { libc::close(cpuinfo_fd) };

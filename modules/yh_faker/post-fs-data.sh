@@ -7,8 +7,5 @@ SRC=/data/adb/YH/YHGames/cpuinfo.spoof
 if [ -f "$SRC" ]; then
   cp -f "$SRC" "$MODDIR/cpuinfo.spoof" 2>/dev/null
 fi
-if [ -f "$SRC" ]; then
-  mount --bind "$SRC" /proc/cpuinfo 2>/dev/null \
-    && echo "cpuinfo spoofed: $SRC" > /data/adb/YH/YHGames/log/cpuinfo.log 2>/dev/null \
-    || echo "cpuinfo mount failed" > /data/adb/YH/YHGames/log/cpuinfo.log 2>/dev/null
-fi
+# 不做全局挂载：只在目标应用的命名空间里挂（引擎 watcher 负责），避免影响系统
+echo "cpuinfo spool ready: $SRC" > /data/adb/YH/YHGames/log/cpuinfo.log 2>/dev/null
