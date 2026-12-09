@@ -193,15 +193,14 @@ fn wait_for_specialization(
         }
 
         let uids = read_process_uids(request.pid)?;
-        // post 回调不跑在主线程，prctl(PR_SET_NAME) 改的是回调所在线程 →
-        // 必须检查进程内任意线程的 comm，不能只读主线程
+        // 不依赖进程改名（prctl 改的名字会被 AMS 覆盖，实测永远匹配不上）：
+        // UID 已降到目标 uid = specialize 完成、mount namespace 已定，直接尝试挂载
         if uids
             .iter()
             .all(|uid| *uid == request.target_uid as u32)
-            && any_thread_comm_matches(request.pid, &request.post_signal)
         {
-            // post callback 已经开始，说明 Zygisk 已完成自己的 specialization
-            // 和 namespace 处理。再确认一次进程身份后再挂载。
+            // UID 已降权：等 300ms 让 Zygisk 把 mount namespace 处理完，再确认身份后挂载
+            thread::sleep(Duration::from_millis(300));
             if read_process_start_time(request.pid)? == expected_start_time
             {
                 return Ok(());
