@@ -11024,14 +11024,10 @@ class FpsOverlayService : Service() {
         val pkg = activePkg
         if (pkg.isEmpty()) return null
         val now = System.currentTimeMillis()
-        if (now - uprobeLastRead < 900L) return uprobeCached.takeIf { it > 0 }
+        if (now - uprobeLastRead < 200L) return uprobeCached.takeIf { it > 0 }
         uprobeLastRead = now
-        // 优先 SurfaceFlinger 的 present 时间戳（最接近真正显示的帧）
-        val sfFps = readSfLatencyFps()
-        if (sfFps != null && sfFps > 0) {
-            uprobeCached = sfFps
-            return sfFps
-        }
+        // 事件驱动优先：uprobe（tracefs，每帧触发，零轮询）——
+        // 和 Scene/Metric 同机制；dumpsys SurfaceFlinger 是重操作，只低频校准
         if (!ensureUprobe()) return null
         if (pkg != uprobePkg || now - uprobeTidAt > 3000L) {
             val pid = sh("pidof " + pkg + " 2>/dev/null", 2L).trim().split(" ").firstOrNull() ?: return null
@@ -11054,7 +11050,7 @@ class FpsOverlayService : Service() {
             "echo 1 > tracing_on; sleep 1.0; echo 0 > tracing_on; " +
             // 去重（同一帧多次 queueBuffer 间隔 <2ms 只算一次）+ 最近 1 秒滑动窗口
             // （之前用整段 trace 平均，缓冲里有好几秒数据 → 帧率偏低）
-            "awk '/xyfps/ {t=\$4; sub(\":\",\"\",t); if(prev!=\"\" && (t-prev)<0.002) next; prev=t; ts[n++]=t} END {if(n<2){print 0; exit} e=ts[n-1]; s=e-1.0; if(s<0)s=0; c=0; for(i=0;i<n;i++) if(ts[i]>=s) c++; if(c>1 && e>s) printf \"%.2f\", (c-1)/(e-s); else print 0}' trace", 4L)
+            "awk '/xyfps/ {t=\$4; sub(\":\",\"\",t); if(prev!=\"\" && (t-prev)<0.002) next; prev=t; ts[n++]=t} END {if(n<2){print 0; exit} e=ts[n-1]; s=e-0.3; if(s<0)s=0; c=0; for(i=0;i<n;i++) if(ts[i]>=s) c++; if(c>1 && e>s) printf \"%.2f\", (c-1)/(e-s); else print 0}' trace", 4L)
         val fps = out.trim().toDoubleOrNull() ?: run {
             logLine("uprobe: 计数为空（trace 读取失败）")
             return null
@@ -12119,7 +12115,7 @@ internal fun parseLatencyText(out: String): Double? {
         // 144Hz 下 1 秒 = 144 帧，超过 --latency 的 128 帧缓存，所以按 120 帧封顶（833ms）。
         val refreshNs = lines[0].trim().toLongOrNull()?.takeIf { it in 1_000_000L..50_000_000L } ?: 16_666_667L
         // 窗口 400ms：比 250ms 更稳（120Hz≈48 帧），延迟仍可接受
-        val winNs = minOf(400_000_000L, refreshNs * 120).coerceAtLeast(300_000_000L)
+        val winNs = minOf(300_000_000L, refreshNs * 120).coerceAtLeast(200_000_000L)
         var start = end - winNs
         var n = times.count { it >= start }
         if (n < 4) {
