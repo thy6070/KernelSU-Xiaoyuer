@@ -5154,21 +5154,18 @@ updScope.launch {
                                                                         }
     }
     pendingUpdate?.let { pm ->
-        AppAlertDialog(
+        AppConfirmDialog(
             title = "更新 " + pm.name + " ？",
-            body = "",
-            okText = "确定",
-            onDismiss = { pendingUpdate = null },
+            onCancel = { pendingUpdate = null },
             onOk = { doUpdate(pm) }
         )
     }
 
     if (pendingRestart) {
-        AppAlertDialog(
+        AppConfirmDialog(
             title = "重启完全生效",
-            body = "",
             okText = "重启",
-            onDismiss = { pendingRestart = false },
+            onCancel = { pendingRestart = false },
             onOk = {
                 pendingRestart = false
                 updScope.launch {
@@ -12280,18 +12277,25 @@ object PtyExec {
     fun isAlive(): Boolean = runCatching { nativeIsAlive() }.getOrDefault(false)
 }
 
-// 公用 iOS Alert 弹窗：标题 / 分割线 / 内容 / 分割线 / 左红取消 右蓝确定
-// 与文件页 pickConfirm 弹窗同款，供独立页面（模块页）复用
+
+// 公用确认弹窗：与文件页 pickConfirm 弹窗一比一（磨砂白边/28dp 投影/模糊缩放动画/38dp 按钮行）
 @androidx.compose.runtime.Composable
-fun AppAlertDialog(
+fun AppConfirmDialog(
     title: String,
-    body: String,
+    accentWord: String? = null,
+    accentColor: Long = 0xFF007AFF,
     okText: String = "确定",
-    onDismiss: () -> Unit,
+    onCancel: () -> Unit,
     onOk: () -> Unit
 ) {
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
+    val popView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        applyImmersiveToDialog(popView)
+        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
     androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { },
         properties = androidx.compose.ui.window.DialogProperties(
             dismissOnClickOutside = false,
             dismissOnBackPress = false,
@@ -12300,42 +12304,54 @@ fun AppAlertDialog(
         )
     ) {
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0x66000000)),
+            modifier = Modifier.fillMaxSize().background(Color(0x66000000)),
             contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
                     .width(240.dp)
+                    .then(
+                        if (pop.value < 0.995f) {
+                            Modifier.blur(((1f - pop.value) * 30f).coerceIn(0f, 4f).dp)
+                        } else Modifier
+                    )
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x33000000), SmoothCornerShape(20.dp))
+                    .background(Color(0xF2F2F2F7))
+                    .border(0.6.dp, Color(0x66FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
-                    text = title,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    text = androidx.compose.ui.text.buildAnnotatedString {
+                        val w = accentWord
+                        if (w != null && title.contains(w)) {
+                            val idx = title.indexOf(w)
+                            append(title.substring(0, idx))
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(accentColor)))
+                            append(w)
+                            pop()
+                            append(title.substring(idx + w.length))
+                        } else {
+                            append(title)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
-                if (body.isNotEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                    Text(
-                        text = body,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                        fontSize = 14.sp,
-                        color = Color(0xFF1C1C1E),
-                        textAlign = TextAlign.Center
-                    )
-                }
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                ) {
+                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
                     Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onDismiss() },
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable {
+                            runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) }
+                            onCancel()
+                        },
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
                         Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
@@ -12352,4 +12368,5 @@ fun AppAlertDialog(
         }
     }
 }
+
 
