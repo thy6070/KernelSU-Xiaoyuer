@@ -121,7 +121,11 @@ impl ZygiskModule for MyModule {
         if let Some(sig) = cpu_signal {
             if let Err(e) = namespace::signal_post_specialize(&sig) {
                 error!("Failed to signal cpuinfo namespace: {e:#}");
+            } else {
+                crate::alog::log(&format!("cpuinfo post signal sent: {sig}"));
             }
+            // cpuinfo 的 watcher 已在 post 拿到 signal，可以卸载了
+            api.set_option(ZygiskOption::DlCloseModuleLibrary);
         }
 
         let pending = PENDING_GETPROP_BRIDGE
@@ -451,8 +455,10 @@ impl MyModule {
             );
         }
 
-        // 无待处理桥接时立即请求卸载；桥接应用在 post 完成挂载后再卸载。
-        if !bridge_getprop {
+        // 无待处理桥接时立即请求卸载；桥接/cpuinfo 场景要等 post 发完 signal 再卸载，
+        // 否则 post 回调不执行 → watcher 等 specialize 超时 → cpuinfo 补挂永远失败
+        let cpuinfo_pending = namespace_isolated && has_cpuinfo;
+        if !bridge_getprop && !cpuinfo_pending {
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
         }
         Ok(())
