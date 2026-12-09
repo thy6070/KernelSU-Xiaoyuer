@@ -36,12 +36,6 @@ use zygisk_api::{
 
 const CONFIG_PATH: &str = "/data/adb/YH/YHGames/config/spoof.json";
 
-// DoppId（设备标识）C++ 部分
-unsafe extern "C" {
-    fn doppid_set_config(config: *const std::ffi::c_char);
-    fn doppid_apply(env: *mut jni::sys::JNIEnv, process: *const std::ffi::c_char);
-}
-
 fn companion_read_file(api: &mut ZygiskApi<V4>, path: &str) -> String {
     let req = companion::CompanionRequest::ReadFile {
         path: path.to_string(),
@@ -52,25 +46,7 @@ fn companion_read_file(api: &mut ZygiskApi<V4>, path: &str) -> String {
     }
 }
 
-fn doppid_hook(api: &mut ZygiskApi<V4>, env: &mut EnvUnowned, process: &str) -> anyhow::Result<()> {
-    let pkg = process.split(':').next().unwrap_or(process);
-    let target = companion_read_file(api, &format!("/data/adb/doppid/targets/{pkg}"));
-    if target.trim().is_empty() {
-        return Ok(());
-    }
-    let device = companion_read_file(api, "/data/adb/doppid/device");
-    let cfg = format!("{device}\n{target}");
-    let cfg_c = std::ffi::CString::new(cfg)?;
-    let proc_c = std::ffi::CString::new(process)?;
-    unsafe { doppid_set_config(cfg_c.as_ptr()); }
-    env.with_env(|jenv| -> Result<(), jni::errors::Error> {
-        unsafe { doppid_apply(jenv.get_raw(), proc_c.as_ptr()); }
-        Ok(())
-    })
-    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
-    alog::log(&format!("doppid hooked for {pkg}"));
-    Ok(())
-}
+
 
 // 直接写 logcat（不经 log crate，避免被文件 logger 吞掉），排查用
 #[cfg(target_os = "android")]
@@ -321,11 +297,6 @@ impl MyModule {
         alog::log(&format!("hooking build fields for {package_name}"));
         hook_build_fields(env, &merged)?;
         alog::log(&format!("build fields hooked for {package_name}"));
-
-        // 设备标识（广告 ID / app_set_id / widevine），按 /data/adb/doppid/targets 配置
-        if let Err(e) = doppid_hook(api, env, &package_name) {
-            alog::log(&format!("doppid hook failed: {e:#}"));
-        }
         if config.debug {
             info!("Build fields faked successfully");
         }
