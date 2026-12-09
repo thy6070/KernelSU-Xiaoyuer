@@ -817,18 +817,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 kotlinx.coroutines.delay(250)
                                 PtyExec.write(fd, cmd + "\n")
                                 val b = ByteArray(4096)
-                                var idleMs = 0L
                                 while (true) {
                                     val n = PtyExec.read(fd, b)
                                     if (n > 0) {
-                                        idleMs = 0L
                                         val chunk = String(b, 0, n)
                                         withContext(Dispatchers.Main) { termText = termText + chunk }
                                     } else if (n == 0) break
                                     else {
-                                        kotlinx.coroutines.delay(30); idleMs += 30
-                                        // 同上：不看 isAlive，只等 EOF 或 5 分钟
-                                        if (idleMs > 300000L) break
+                                        kotlinx.coroutines.delay(30)
+                                        // 唯一判据：子进程退出（无超时兜底）
+                                        if (!PtyExec.isAlive()) break
                                     }
                                 }
                             } finally {
@@ -1424,23 +1422,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     ExecSession.alive = true
                                     try {
                                         val pbuf = ByteArray(4096)
-                                        var idleMs = 0L
                                         while (true) {
                                             val n = PtyExec.read(ptyFd, pbuf)
                                             if (n > 0) {
-                                                idleMs = 0L
                                                 val chunk = String(pbuf, 0, n)
                                                 withContext(Dispatchers.Main) { termText = termText + chunk }
                                             } else if (n == 0) {
-                                                // su -c 执行完 su 退出 → slave 关闭 → EOF，直接收尾
+                                                // su -c 退出 → slave 关闭 → EOF，收尾
                                                 break
                                             } else {
                                                 kotlinx.coroutines.delay(30)
-                                                idleMs += 30
-                                                // 只看 su -c 子进程：它退出 = 脚本真的结束了（等价 waitpid）。
-                                                // idle 判断不可靠（脚本等待/下载时也会没输出），不能用它收尾
+                                                // 唯一判据：su -c 子进程退出（等价 waitpid），没有任何超时兜底
                                                 if (!PtyExec.isAlive()) break
-                                                if (idleMs > 300000L) break
                                             }
                                         }
                                     } finally {
@@ -4235,20 +4228,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 withContext(Dispatchers.IO) {
                                                     try {
                                                         val b = ByteArray(4096)
-                                                        var idleMs = 0L
                                                         while (true) {
                                                             val n = PtyExec.read(fd, b)
                                                             if (n > 0) {
-                                                                idleMs = 0L
                                                                 val chunk = String(b, 0, n)
                                                                 withContext(Dispatchers.Main) {
                                                                     termDrawer = (termDrawer ?: "") + chunk
                                                                 }
                                                             } else if (n == 0) break
                                                             else {
-                                                                kotlinx.coroutines.delay(30); idleMs += 30
-                                                                if (!PtyExec.isAlive() && idleMs > 300L) break
-                                                                if (idleMs > 300000L) break
+                                                                kotlinx.coroutines.delay(30)
+                                                                if (!PtyExec.isAlive()) break
                                                             }
                                                         }
                                                     } finally {
