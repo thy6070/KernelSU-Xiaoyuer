@@ -11979,8 +11979,9 @@ class FpsOverlayService : Service() {
     // 稳定锁定：连续 N 个周期落在同一档位就不再调频（避免一直在边缘微调）
     private var stableTier = 0.0
     private var stableCount = 0
-    // 正在逐渐升频（文字变黄）
+    // 正在逐渐升频（黄）/ 严重掉帧拉满（红）
     @Volatile private var rampingUp = false
+    @Volatile private var severeDrop = false
 
     private fun adaptiveFreq(fpsIn: Double) {
         val now = System.currentTimeMillis()
@@ -12011,6 +12012,7 @@ class FpsOverlayService : Service() {
         }
         if (stableCount >= 5) {
             rampingUp = false
+            severeDrop = false
             if (now - lastAdaptLog >= 5000L) {
                 lastAdaptLog = now
                 logLine("档位已稳定: fps=" + String.format("%.1f", fps) +
@@ -12025,7 +12027,8 @@ class FpsOverlayService : Service() {
         val diff = fps - target
         if (diff < -8.0) {
             adaptIdx = 95
-            rampingUp = true
+            severeDrop = true
+            rampingUp = false
             if (now - lastAdaptLog >= 1500L) {
                 lastAdaptLog = now
                 logLine("严重掉帧拉满: fps=" + String.format("%.1f", fps) + " 目标=" + String.format("%.0f", target) +
@@ -12035,6 +12038,7 @@ class FpsOverlayService : Service() {
             // 容差 1 帧：119.1 也算 120 档，不拉；118.9 才算未达标
             adaptIdx = (adaptIdx + 8).coerceAtMost(95)
             rampingUp = true
+            severeDrop = false
             if (now - lastAdaptLog >= 1500L) {
                 lastAdaptLog = now
                 logLine("未达标上拉: fps=" + String.format("%.1f", fps) + " 目标=" + String.format("%.0f", target) +
@@ -12043,6 +12047,7 @@ class FpsOverlayService : Service() {
         } else {
             // 降频更慢：每 2 个周期（2 秒）才降 1%
             rampingUp = false
+            severeDrop = false
             adaptDownTick++
             if (adaptDownTick >= 2) {
                 adaptDownTick = 0
@@ -12155,9 +12160,12 @@ class FpsOverlayService : Service() {
         val alpha = if (delta > 0.03) 0.97 else 0.85
         emaFps = if (emaFps <= 0.0) fps else emaFps * (1 - alpha) + fps * alpha
         val v = Math.round(emaFps).toInt().coerceIn(0, 240)
-        // 黑底上：平时白字；FPS+ 正在升频（拉频/boost）时黄字，提示"正在调度"
-        val boosting = rampingUp
-        val color = if (boosting) 0xFFFFD60A.toInt() else 0xFFFFFFFF.toInt()
+        // 黑底上：平时白；逐渐升频黄；严重掉帧拉满红
+        val color = when {
+            severeDrop -> 0xFFFF453A.toInt()
+            rampingUp -> 0xFFFFD60A.toInt()
+            else -> 0xFFFFFFFF.toInt()
+        }
         if (v == lastShown && color == lastColor) return
         lastShown = v
         lastColor = color
