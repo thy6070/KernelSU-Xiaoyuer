@@ -11065,7 +11065,9 @@ class FpsOverlayService : Service() {
         val tn = System.currentTimeMillis()
         if (tn - uprobeLogAt > 5000L) {
             uprobeLogAt = tn
-            logLine("uprobe: " + String.format("%.1f", fps) + " fps（0.6s 时间戳窗口）")
+            val latTxt = if (SfStats.latencyMs > 0) String.format("  延迟=%.1fms", SfStats.latencyMs) else ""
+            val lowTxt = if (SfStats.onePercentLow > 0) String.format("  1%%low=%.0f", SfStats.onePercentLow) else ""
+            logLine("uprobe: " + String.format("%.1f", fps) + " fps" + latTxt + "  jank=" + SfStats.jank + lowTxt)
         }
         return fps
     }
@@ -12069,11 +12071,20 @@ class FpsOverlayService : Service() {
     }
 }
 
+// SurfaceFlinger --latency 算出的扩展指标（对齐 Metric：延迟 / jank / 1% low）
+object SfStats {
+    @Volatile var latencyMs = -1.0     // present - desired 平均延迟
+    @Volatile var jank = 0             // 超过 1.5 倍刷新周期的帧间隔数
+    @Volatile var onePercentLow = -1.0 // 最长 1% 帧间隔的倒数（1% low fps）
+}
+
 internal fun parseLatencyText(out: String): Double? {
         if (out.isBlank()) return null
         val lines = out.lines()
         if (lines.size < 3) return null
         val times = ArrayList<Long>(lines.size)
+        var latSum = 0L
+        var latCnt = 0
         for (k in 1 until lines.size) {
             val line = lines[k]
             if (line.isBlank()) continue
@@ -12083,7 +12094,14 @@ internal fun parseLatencyText(out: String): Double? {
             // 过滤空槽位（Long.MAX_VALUE）和未呈现的帧
             if (v <= 0L || v == Long.MAX_VALUE) continue
             times.add(v)
+            // 延迟 = present(第2列) - desired(第1列)
+            val desired = parts[0].trim().toLongOrNull()
+            if (desired != null && desired > 0L && desired != Long.MAX_VALUE && v > desired) {
+                latSum += (v - desired)
+                latCnt++
+            }
         }
+        SfStats.latencyMs = if (latCnt > 0) latSum.toDouble() / latCnt / 1_000_000.0 else -1.0
         if (times.size < 3) return null
         times.sort()
         // 去重：同一帧的时间戳重复出现会把帧率算高
@@ -12113,6 +12131,26 @@ internal fun parseLatencyText(out: String): Double? {
         // 上限 = 面板刷新率（--latency 第一行），防止极端情况算出超过面板的假值
         // 上限固定 240：高刷屏（144/165）不得被面板刷新率误压到 120
         val maxFps = 240.0
+        // jank：相邻 present 间隔超过 1.5 倍刷新周期；1% low：最长 1% 间隔的倒数
+        val gaps = ArrayList<Long>(n)
+        var prevBtn = -1L
+        for (i in times.indices) {
+            val tt = times[i]
+            if (tt < start) continue
+            if (prevBtn > 0) gaps.add(tt - prevBtn)
+            prevBtn = tt
+        }
+        if (gaps.isNotEmpty()) {
+            val jankTh = (refreshNs * 1.5).toLong()
+            SfStats.jank = gaps.count { it > jankTh }
+            gaps.sort()
+            val idx = ((gaps.size - 1) * 0.99).toInt().coerceIn(0, gaps.size - 1)
+            val worst = gaps[idx].coerceAtLeast(1L)
+            SfStats.onePercentLow = 1_000_000_000.0 / worst
+        } else {
+            SfStats.jank = 0
+            SfStats.onePercentLow = -1.0
+        }
         return if (fps > maxFps) maxFps else fps
     }
 
