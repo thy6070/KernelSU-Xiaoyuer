@@ -271,11 +271,9 @@ impl MyModule {
         let wants_property_bridge = !merged.companion_resetprop
             && merged.subprocess_prop_bridge
             && !prop_map.is_empty();
-        // cpuinfo 挂载需要 namespace watcher；但 companion 读文件在部分环境下会卡住
-        // preAppSpecialize，导致机型伪装整体失效 → 先用模块目录直读（读不到就当没有）
-        let has_cpuinfo = std::fs::read_to_string("/data/adb/modules/yh_faker/cpuinfo.spoof")
-            .map(|s| !s.is_empty())
-            .unwrap_or(false);
+        // cpuinfo 挂载开关：配置里写了 hardware（要伪装 CPU）就补挂 /proc/cpuinfo。
+        // 不读文件（zygote 读不到 /data/adb，companion 读文件又会卡住 preAppSpecialize）
+        let has_cpuinfo = merged.hardware.as_ref().is_some_and(|h| !h.is_empty());
         let wants_ns = wants_property_bridge || has_cpuinfo;
         let namespace_isolated = if wants_ns {
             match namespace::isolate_current_mount_namespace() {
