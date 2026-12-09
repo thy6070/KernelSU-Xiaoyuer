@@ -1649,6 +1649,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 withContext(Dispatchers.Main) {
                     DustState.paths = DustState.paths + paths.toSet()
                 }
+                android.util.Log.e("FPSD", "dust mark " + paths.size + " -> " + DustState.paths.size)
                 kotlinx.coroutines.delay(900)
                 withContext(Dispatchers.Main) {
                     DustState.paths = DustState.paths - paths.toSet()
