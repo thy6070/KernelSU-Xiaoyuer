@@ -36,6 +36,10 @@ use zygisk_api::{
 
 const CONFIG_PATH: &str = "/data/adb/YH/YHGames/config/spoof.json";
 
+unsafe extern "C" {
+    fn hook_cpuinfo() -> i32;
+}
+
 fn companion_read_file(api: &mut ZygiskApi<V4>, path: &str) -> String {
     let req = companion::CompanionRequest::ReadFile {
         path: path.to_string(),
@@ -299,6 +303,12 @@ impl MyModule {
         alog::log(&format!("hooking build fields for {package_name}"));
         hook_build_fields(env, &merged)?;
         alog::log(&format!("build fields hooked for {package_name}"));
+
+        // 拦截 /proc/cpuinfo（PLT hook open/openat/fopen → 重定向到假文件）
+        if merged.hardware.as_ref().is_some_and(|h| !h.is_empty()) {
+            let r = unsafe { hook_cpuinfo() };
+            alog::log(&format!("cpuinfo open hook: {}", if r == 0 { "ok" } else { "failed" }));
+        }
         if config.debug {
             info!("Build fields faked successfully");
         }

@@ -1,4 +1,12 @@
 fn main() {
-    // 纯 Rust 模块：不再编译 C++（DoppId 的 C++ 会引入 libc++_shared.so 依赖，
-    // Zygisk Next 加载模块时找不到它 → preload failed → 整个模块失效）
+    // 纯 C（不引 libc++）：plthook + cpuinfo hook
+    cc::Build::new()
+        .file("jni/plthook_elf.c")
+        .file("jni/hook_cpuinfo.c")
+        .include("jni")
+        .flag("-O2")
+        .flag_if_supported("-fno-exceptions")
+        .compile("cpuinfo_hook");
+    println!("cargo:rerun-if-changed=jni/plthook_elf.c");
+    println!("cargo:rerun-if-changed=jni/hook_cpuinfo.c");
 }
