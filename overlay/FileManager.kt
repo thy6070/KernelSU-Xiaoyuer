@@ -11139,7 +11139,8 @@ class FpsOverlayService : Service() {
             val latTxt = if (SfStats.latencyMs > 0) String.format("  延迟=%.1fms", SfStats.latencyMs) else ""
             val lowTxt = if (SfStats.onePercentLow > 0) String.format("  1%%low=%.0f", SfStats.onePercentLow) else ""
             val jmTxt = if (SfStats.jankMs > 0) String.format("  jank时长=%.0fms", SfStats.jankMs) else ""
-            logLine("uprobe: " + String.format("%.1f", fps) + " fps" + latTxt + "  jank=" + SfStats.jank + jmTxt + "  丢帧=" + SfStats.discard + lowTxt)
+            val maxTxt = if (SfStats.maxFrameMs > 0) String.format("  最大帧=%.1fms", SfStats.maxFrameMs) else ""
+            logLine("uprobe: " + String.format("%.1f", fps) + " fps" + latTxt + "  jank=" + SfStats.jank + jmTxt + "  丢帧=" + SfStats.discard + maxTxt + lowTxt)
         }
         return fps
     }
@@ -12184,7 +12185,8 @@ object SfStats {
     @Volatile var jank = 0             // 超过 1.5 倍刷新周期的帧间隔数
     @Volatile var onePercentLow = -1.0 // 最长 1% 帧间隔的倒数（1% low fps）
     @Volatile var jankMs = -1.0        // jank 总时长（对齐 Metric 的 jankTimeNanos）
-    @Volatile var discard = 0          // 丢帧数（间隔 > 2 倍刷新周期）
+    @Volatile var discard = 0          // 丢帧数（间隔 > 2 倍刷新周期，对应 Scene 的 BigJank）
+    @Volatile var maxFrameMs = -1.0    // 最大帧耗时（对应 Scene 的 MaxFrameTime）
 }
 
 internal fun parseLatencyText(out: String): Double? {
@@ -12255,6 +12257,7 @@ internal fun parseLatencyText(out: String): Double? {
             SfStats.jank = gaps.count { it > jankTh }
             SfStats.jankMs = gaps.filter { it > jankTh }.sum().toDouble() / 1_000_000.0
             SfStats.discard = gaps.count { it > discardTh }
+            SfStats.maxFrameMs = gaps.max().toDouble() / 1_000_000.0
             gaps.sort()
             val idx = ((gaps.size - 1) * 0.99).toInt().coerceIn(0, gaps.size - 1)
             val worst = gaps[idx].coerceAtLeast(1L)
