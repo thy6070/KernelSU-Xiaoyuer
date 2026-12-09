@@ -4300,6 +4300,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val pop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             val popView = androidx.compose.ui.platform.LocalView.current
             LaunchedEffect(Unit) {
+                // 强制窗口铺满：否则个别设备上 Dialog 只按内容大小，遮罩盖不住背景
+                runCatching {
+                    val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                    w?.setLayout(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
                 applyImmersiveToDialog(popView)
                 pop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             }
@@ -12407,6 +12415,13 @@ fun AppConfirmDialog(
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching {
+            val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            w?.setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
         applyImmersiveToDialog(popView)
         pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
