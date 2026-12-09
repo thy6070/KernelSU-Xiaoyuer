@@ -10,7 +10,7 @@
 
 static int (*g_open)(const char *, int, ...) = NULL;
 static int (*g_openat)(int, const char *, int, ...) = NULL;
-static int (*g_fopen)(const char *, const char *) = NULL;
+static void *(*g_fopen)(const char *, const char *) = NULL;
 
 static const char kReal[] = "/proc/cpuinfo";
 static const char kFake[] = "/data/adb/YH/YHGames/cpuinfo.spoof";
