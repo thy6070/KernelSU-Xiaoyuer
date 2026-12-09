@@ -1576,8 +1576,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             lines.forEach { ln ->
                                 if (ln.isNotBlank()) {
                                     sbAll.append(ln).append("\n")
-                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                        termDrawer = (termDrawer ?: "") + ln + "\n"
+                                    // 删除不弹抽屉（撤回靠胶囊图标）—— 逐行输出也不能写，否则抽屉会被顶出来
+                                    if (op != "delete") {
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            termDrawer = (termDrawer ?: "") + ln + "\n"
+                                        }
                                     }
                                 }
                             }
