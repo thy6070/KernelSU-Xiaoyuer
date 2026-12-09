@@ -1649,6 +1649,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 withContext(Dispatchers.Main) {
                     DustState.paths = DustState.paths + paths.toSet()
                 }
+                logLine("dust: 开始消散 " + paths.size + " 项, 当前标记=" + DustState.paths.size)
                 kotlinx.coroutines.delay(900)
                 withContext(Dispatchers.Main) {
                     DustState.paths = DustState.paths - paths.toSet()
