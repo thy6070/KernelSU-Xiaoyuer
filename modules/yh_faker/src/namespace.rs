@@ -193,11 +193,12 @@ fn wait_for_specialization(
         }
 
         let uids = read_process_uids(request.pid)?;
+        // post 回调不跑在主线程，prctl(PR_SET_NAME) 改的是回调所在线程 →
+        // 必须检查进程内任意线程的 comm，不能只读主线程
         if uids
             .iter()
             .all(|uid| *uid == request.target_uid as u32)
-            && read_process_comm(request.pid)?
-                == request.post_signal
+            && any_thread_comm_matches(request.pid, &request.post_signal)
         {
             // post callback 已经开始，说明 Zygisk 已完成自己的 specialization
             // 和 namespace 处理。再确认一次进程身份后再挂载。
@@ -218,6 +219,21 @@ fn wait_for_specialization(
         }
         thread::sleep(SPECIALIZATION_POLL_INTERVAL);
     }
+}
+
+fn any_thread_comm_matches(pid: u32, expected: &str) -> bool {
+    let dir = match fs::read_dir(format!("/proc/{pid}/task")) {
+        Ok(d) => d,
+        Err(_) => return false,
+    };
+    for entry in dir.flatten() {
+        if let Ok(name) = fs::read_to_string(entry.path().join("comm")) {
+            if name.trim_end_matches(['\n', '\r']) == expected {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn read_process_comm(pid: u32) -> anyhow::Result<String> {
