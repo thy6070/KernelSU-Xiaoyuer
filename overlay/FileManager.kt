@@ -311,6 +311,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var showCardSheet by remember { mutableStateOf(false) }
     // 启动清理：撤销回收站里超过 1 天的备份（避免占用空间）
     LaunchedEffect(Unit) {
+        // 先让首屏渲染完再清理（之前一启动就排 su，容易和首屏抢 → 看起来卡死）
+        kotlinx.coroutines.delay(5000)
         withContext(Dispatchers.IO) {
             try {
                 // ① 回收站：只留 1 天
@@ -10552,7 +10554,7 @@ internal fun suBin(): String {
 /** Runs a root command with a bounded wait so a hidden grant dialog cannot stall the UI. */
 internal fun suNow(cmd: String, timeoutMs: Long = 20000L): String {
     return try {
-        val pr = ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start()
+        val pr = ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start()
         val done = java.util.concurrent.Executors.newSingleThreadExecutor().submit<Boolean> {
             pr.waitFor(); true
         }.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
