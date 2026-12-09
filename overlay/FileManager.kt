@@ -11026,6 +11026,12 @@ class FpsOverlayService : Service() {
         val now = System.currentTimeMillis()
         if (now - uprobeLastRead < 900L) return uprobeCached.takeIf { it > 0 }
         uprobeLastRead = now
+        // 优先 SurfaceFlinger 的 present 时间戳（最接近真正显示的帧）
+        val sfFps = readSfLatencyFps()
+        if (sfFps != null && sfFps > 0) {
+            uprobeCached = sfFps
+            return sfFps
+        }
         if (!ensureUprobe()) return null
         if (pkg != uprobePkg || now - uprobeTidAt > 3000L) {
             val pid = sh("pidof " + pkg + " 2>/dev/null", 2L).trim().split(" ").firstOrNull() ?: return null
