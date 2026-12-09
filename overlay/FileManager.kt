@@ -10682,24 +10682,17 @@ class FpsOverlayService : Service() {
         try {
             val tv = TextView(this).apply {
                 text = "--"
-                setTextColor(android.graphics.Color.parseColor("#9A7420"))  // 深金棕
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                // 简洁样式：半透明黑底 + 白字，不加渐变/金边/投影
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
-                setPadding(26, 8, 26, 8)
-                // 胶囊：深色底 + 细金边
-                val bg = android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(
-                        android.graphics.Color.parseColor("#F8F4EA"),
-                        android.graphics.Color.parseColor("#EDE2C8")
-                    )
-                )
+                setPadding(12, 4, 12, 4)
+                val bg = android.graphics.drawable.GradientDrawable()
                 bg.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                bg.cornerRadius = 999f
-                bg.setStroke(1, android.graphics.Color.parseColor("#C9A227"))
+                bg.setColor(0xB3000000.toInt())
+                bg.cornerRadius = 8f
                 background = bg
-                elevation = 6f
+                elevation = 0f
             }
             val type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
