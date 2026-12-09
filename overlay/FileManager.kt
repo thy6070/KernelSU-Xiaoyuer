@@ -8641,7 +8641,6 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     }
 }
 
-@Composable
 // ===== 删除「灰飞消散」动效 =====
 // 气泡按 5px 取样成沙粒（扁椭圆、沿用项目色），从左往右依次脱离（错开 0.4s），
 // 每粒飞 0.6~0.9s 往右上飘、过半后淡出，缓动 1-(1-p)^2.1，固定随机种子。
@@ -8683,6 +8682,7 @@ private fun DustOverlay(
     }
 }
 
+@Composable
 private fun FsRow(
     index: Int = -1,
     animateIn: Boolean = false,
@@ -12411,10 +12411,7 @@ fun AppConfirmDialog(
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
                 androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
                     Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable {
-                            runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) }
-                            onCancel()
-                        },
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onCancel() },
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
                         Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
