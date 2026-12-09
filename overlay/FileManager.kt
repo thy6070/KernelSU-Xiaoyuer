@@ -1568,7 +1568,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 termDrawer = opName + " " + paths.size + " 项 → " + arg + "\n"
                             }
                         }
-                        val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+                        // 不用 --mount-master：它每次都要进 mount master 命名空间，启动慢 300~500ms，
+                        // 删文件根本不需要（这就是多选删除"延迟高"的原因）
+                        val proc = ProcessBuilder(suBin(), "-c", cmd)
                             .redirectErrorStream(true).start()
                         // 逐行读：每个条目立即出现 .OK / .NO
                         val sbAll = StringBuilder()
