@@ -8875,10 +8875,9 @@ private fun FsRow(
     // 调试：确认这一行有没有被标记成「消散中」
     if (dissolving) {
         android.util.Log.e("FPSD", "FsRow dissolving: " + fullPath)
-        runCatching {
-            val c = androidx.compose.ui.platform.LocalContext.current.applicationContext
-            writeOpLog(c, "dust: 行进入消散 " + fullPath)
-        }
+        // LocalContext 必须在 Composable 作用域取，不能放进 runCatching
+        val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        runCatching { writeOpLog(ctx, "dust: 行进入消散 " + fullPath) }
     }
     // 波浪式进入：从屏幕顶部往下逐行铺开
     // 用 animateFloatAsState：即使被打断也一定会落到 1f/0f，不会卡在透明
