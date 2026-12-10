@@ -7425,14 +7425,6 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
             }
             ModeButton(Icons.Rounded.DarkMode, "FPS+", subtitle = "根据帧率调节频率")
             ModeButton(Icons.Rounded.AcUnit, "禁用温控", subtitle = "小米/OPPO禁用温控")
-            ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path3", onRun = {
-                onDismiss()
-                onRunExec(it)
-            })
-            ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path2", onRun = {
-                onDismiss()
-                onRunExec(it)
-            })
             ModeButton(Icons.Rounded.Folder, "执行此文件", onRun = {
                 onDismiss()
                 onRunExec(it)
