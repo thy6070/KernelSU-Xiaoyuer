@@ -177,6 +177,15 @@ pub struct DeviceTemplate {
     pub product: Option<String>,
     #[serde(default)]
     pub hardware: Option<String>,
+    /// GPU 伪装：显卡厂商（GL_VENDOR）
+    #[serde(default)]
+    pub gpu_vendor: Option<String>,
+    /// GPU 伪装：显卡型号（GL_RENDERER）
+    #[serde(default)]
+    pub gpu_renderer: Option<String>,
+    /// GPU 伪装：GL_VERSION 字符串
+    #[serde(default)]
+    pub gpu_version: Option<String>,
     #[serde(default)]
     pub fingerprint: Option<String>,
     #[serde(default)]
@@ -217,6 +226,15 @@ pub struct AppConfig {
     pub product: Option<String>,
     #[serde(default)]
     pub hardware: Option<String>,
+    /// GPU 伪装：显卡厂商（GL_VENDOR）
+    #[serde(default)]
+    pub gpu_vendor: Option<String>,
+    /// GPU 伪装：显卡型号（GL_RENDERER）
+    #[serde(default)]
+    pub gpu_renderer: Option<String>,
+    /// GPU 伪装：GL_VERSION 字符串
+    #[serde(default)]
+    pub gpu_version: Option<String>,
     #[serde(default)]
     pub fingerprint: Option<String>,
     #[serde(default)]
@@ -310,6 +328,9 @@ impl Config {
                 device: app.device.clone(),
                 product: app.product.clone(),
                 hardware: app.hardware.clone(),
+                gpu_vendor: app.gpu_vendor.clone(),
+                gpu_renderer: app.gpu_renderer.clone(),
+                gpu_version: app.gpu_version.clone(),
                 fingerprint: app.fingerprint.clone(),
                 build_id: app.build_id.clone(),
                 characteristics: app.characteristics.clone(),
@@ -338,6 +359,9 @@ impl Config {
                 device: template.device.clone(),
                 product: template.product.clone(),
                 hardware: template.hardware.clone(),
+                gpu_vendor: template.gpu_vendor.clone(),
+                gpu_renderer: template.gpu_renderer.clone(),
+                gpu_version: template.gpu_version.clone(),
                 fingerprint: template.fingerprint.clone(),
                 build_id: template.build_id.clone(),
                 characteristics: template.characteristics.clone(),
@@ -549,6 +573,9 @@ pub struct MergedAppConfig {
     pub device: Option<String>,
     pub product: Option<String>,
     pub hardware: Option<String>,
+    pub gpu_vendor: Option<String>,
+    pub gpu_renderer: Option<String>,
+    pub gpu_version: Option<String>,
     pub fingerprint: Option<String>,
     pub build_id: Option<String>,
     pub characteristics: Option<String>,

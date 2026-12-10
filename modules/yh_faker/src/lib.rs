@@ -38,7 +38,17 @@ const CONFIG_PATH: &str = "/data/adb/YH/YHGames/config/spoof.json";
 
 unsafe extern "C" {
     fn hook_cpuinfo(fake_path: *const std::os::raw::c_char) -> i32;
+    fn hook_gpu() -> i32;
+    fn set_gpu_spoof(
+        vendor: *const std::os::raw::c_char,
+        renderer: *const std::os::raw::c_char,
+        version: *const std::os::raw::c_char,
+    );
 }
+
+// GPU 伪装参数（pre 存，post hook 时用）
+static PENDING_GPU: std::sync::Mutex<Option<(String, String, String)>> =
+    std::sync::Mutex::new(None);
 
 // 目标应用自己的 cpuinfo 假文件路径（pre 阶段复制过去，post 里 hook 到它）
 static PENDING_CPUINFO_FAKE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -140,6 +150,19 @@ impl ZygiskModule for MyModule {
             let c_path = std::ffi::CString::new(fake_path.clone()).unwrap_or_default();
             let r = unsafe { hook_cpuinfo(c_path.as_ptr()) };
             crate::alog::log(&format!("cpuinfo open hook (post): {} path={}", if r == 0 { "ok" } else { "failed" }, fake_path));
+
+            // GPU 伪装：在应用自己的进程里 hook glGetString（只改主模块 GOT）
+            if let Some((vendor, renderer, version)) = PENDING_GPU.lock().ok().and_then(|g| g.clone()) {
+                let cv = std::ffi::CString::new(vendor.clone()).unwrap_or_default();
+                let cr = std::ffi::CString::new(renderer.clone()).unwrap_or_default();
+                let cver = std::ffi::CString::new(version.clone()).unwrap_or_default();
+                unsafe { set_gpu_spoof(cv.as_ptr(), cr.as_ptr(), cver.as_ptr()) };
+                let rg = unsafe { hook_gpu() };
+                crate::alog::log(&format!(
+                    "gpu hook (post): {} vendor={} renderer={}",
+                    if rg == 0 { "ok" } else { "failed" }, vendor, renderer
+                ));
+            }
             // hook 之后不能卸载模块（GOT 指向模块内的函数），保留常驻
         }
 
@@ -314,6 +337,22 @@ impl MyModule {
         alog::log(&format!("hooking build fields for {package_name}"));
         hook_build_fields(env, &merged)?;
         alog::log(&format!("build fields hooked for {package_name}"));
+
+        // GPU 伪装参数（有任一字段就启用）
+        if merged.gpu_vendor.is_some() || merged.gpu_renderer.is_some() {
+            if let Ok(mut g) = PENDING_GPU.lock() {
+                *g = Some((
+                    merged.gpu_vendor.clone().unwrap_or_default(),
+                    merged.gpu_renderer.clone().unwrap_or_default(),
+                    merged.gpu_version.clone().unwrap_or_default(),
+                ));
+            }
+            alog::log(&format!(
+                "gpu spoof queued: vendor={} renderer={}",
+                merged.gpu_vendor.as_deref().unwrap_or("-"),
+                merged.gpu_renderer.as_deref().unwrap_or("-")
+            ));
+        }
 
         // 把假 cpuinfo 复制到目标应用自己的数据目录（/data/adb 对应用进程不可读）
         if merged.hardware.as_ref().is_some_and(|h| !h.is_empty()) {
