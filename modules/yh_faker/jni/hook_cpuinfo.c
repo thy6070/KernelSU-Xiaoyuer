@@ -49,8 +49,9 @@ static void *hooked_fopen(const char *path, const char *mode) {
 
 int hook_cpuinfo(void) {
     plthook_t *ph = NULL;
-    if (plthook_open_by_handle(&ph, RTLD_DEFAULT) != 0) {
-        return -1;
+    // 按库名打开：RTLD_DEFAULT 不是有效 handle，plthook_open_by_handle 会失败
+    if (plthook_open(&ph, "libc.so") != 0) {
+        return -2;
     }
     plthook_replace(ph, "open", (void *)hooked_open, (void **)&g_open);
     plthook_replace(ph, "openat", (void *)hooked_openat, (void **)&g_openat);
