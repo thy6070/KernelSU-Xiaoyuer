@@ -5631,20 +5631,9 @@ updScope.launch {
                 .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(21.dp))
                 .combinedClickable(
                     onLongClick = {
-                        // 有可撤回事件时，长按直接展开「撤回上一个事件」面板（和截图那个一致）；
-                        // 没有时才展开导航栏
-                        if (pendingUndo != null) {
-                            undoPanelOnly = true
-                            reopenScope.launch {
-                                navMode = true
-                                navTarget = null
-                                navClosing = false
-                                expanded = true
-                            }
-                        } else {
-                            undoPanelOnly = false
-                            openNav(null)
-                        }
+                        // 长按分岛：始终展开导航栏（不进撤回面板、不收起）
+                        undoPanelOnly = false
+                        openNav(null)
                     },
                     onClick = {
                     if (pendingUndo != null) {
@@ -6027,7 +6016,8 @@ updScope.launch {
                         .animateContentSize(animationSpec = tween(340, easing = zyEase))
                 ) {
 
-                if (navTarget == null && pendingUndo == null) Row(
+                // 有撤回事件时也要显示导航图标（撤回按钮是独立浮层，不占这里）
+                if (navTarget == null) Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
