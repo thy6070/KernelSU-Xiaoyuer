@@ -2867,14 +2867,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 applyImmersiveToDialog(cmView)
                 // 去掉系统变暗遮罩（背景由模糊呈现，不再压暗）
                 try {
-                    (cmView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
+                    val win = (cmView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                    win?.setDimAmount(0f)
+                    // 仅毛玻璃：真实模糊窗口背后的内容（照 MirageForge 底栏，22→18 弱一点）
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        val d = cmView.resources.displayMetrics.density
+                        win?.setBackgroundBlurRadius((18f * d).toInt())
+                    }
                 } catch (t: Throwable) {}
             }
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
             Box(modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x66000000))
+                // 不再压暗背景：毛玻璃模糊由窗口负责
+                .background(Color(0x00000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
@@ -2936,10 +2943,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
                         else Modifier
                     )
-                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                    .shadow(
+                        20.dp, SmoothCornerShape(14.dp), clip = false,
+                        ambientColor = Color(0x3D000000), spotColor = Color(0x3D000000)
+                    )
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
+                    .background(Color(0xC7F2F2F7))
+                    .drawBehind {
+                        val w = size.width
+                        val h = size.height
+                        drawLine(Color(0x8CFFFFFF),
+                            androidx.compose.ui.geometry.Offset(0f, 0.9.dp.toPx()),
+                            androidx.compose.ui.geometry.Offset(w, 0.9.dp.toPx()), 1.6.dp.toPx())
+                        drawLine(Color(0x14000000),
+                            androidx.compose.ui.geometry.Offset(0f, h - 1f),
+                            androidx.compose.ui.geometry.Offset(w, h - 1f), 1.5.dp.toPx())
+                    }
+                    .border(1.dp, Color(0x4DFFFFFF), SmoothCornerShape(14.dp))
             ) {
                 // 顶部：文件名（居中）
                 Text(
