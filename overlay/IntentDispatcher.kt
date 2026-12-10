@@ -280,26 +280,9 @@ fun IntentDispatcher(intentChannel: ReceiveChannel<Intent>) {
                         navigator.popUntil { it is Route.Main }
                         return@launch
                     }
-                    val copied = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            val name = getDisplayName(action.uri)
-                            val dir = java.io.File(context.cacheDir, "incoming").apply { mkdirs() }
-                            val dst = java.io.File(dir, name)
-                            context.contentResolver.openInputStream(action.uri)?.use { ins ->
-                                dst.outputStream().use { outs -> ins.copyTo(outs) }
-                            } ?: throw IllegalStateException("无法读取该文件")
-                            dst.absolutePath
-                        }.getOrNull()
-                    }
-                    if (copied != null) {
-                        me.weishu.kernelsu.ui.screen.FileLocate.side = "L"
-                        me.weishu.kernelsu.ui.screen.FileLocate.path = copied
-                        me.weishu.kernelsu.ui.screen.FileLocate.tick += 1
-                        // 回到文件管理器主界面并定位
-                        navigator.popUntil { it is Route.Main }
-                    } else {
-                        Toast.makeText(context, "打开失败：无法读取该文件", Toast.LENGTH_SHORT).show()
-                    }
+                    // 找不到真实路径就到此为止：不再把文件复制一份到 cache/incoming 充数，
+                    // 否则用户看到的「定位」到的其实是缓存里的副本
+                    Toast.makeText(context, "定位失败：找不到该文件的原位置", Toast.LENGTH_SHORT).show()
                 }
             }
         }
