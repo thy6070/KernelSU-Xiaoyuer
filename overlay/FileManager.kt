@@ -7429,13 +7429,29 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
                 onDismiss()
                 onRunExec(it)
             })
+            ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path2", onRun = {
+                onDismiss()
+                onRunExec(it)
+            })
+            ModeButton(Icons.Rounded.Folder, "执行此文件", slot = "path3", onRun = {
+                onDismiss()
+                onRunExec(it)
+            })
         }
     }
 }
 
-private fun loadExecPath(slot: String): String? {
+private fun execSlotKey(slot: String): String = if (slot.isBlank()) "path" else slot
+
+private fun loadExecPath(ctx: android.content.Context, slot: String): String? {
+    // 优先读 SharedPreferences：密钥文件会被保存密钥/机型的 echo 覆盖，之前的路径就丢了
+    val key = execSlotKey(slot)
+    runCatching {
+        val v = ctx.getSharedPreferences("yx_exec", 0).getString("exec_" + key, null)
+        if (!v.isNullOrBlank()) return v
+    }
     return try {
-        val lineNo = when (slot) { "path" -> 3; "path2" -> 4; "path3" -> 5; else -> 3 }
+        val lineNo = when (key) { "path" -> 3; "path2" -> 4; "path3" -> 5; else -> 3 }
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
             "sed -n '" + lineNo + "p' '/data/user/0/com.tencent.THY/files/小鱼儿密钥' 2>/dev/null"))
         val o = pr.inputStream.bufferedReader().readText().trim()
@@ -7492,7 +7508,7 @@ private fun ModeButton(
         latencyMsg = ctxMsg.getSharedPreferences("yx_mode", 0).getString("msg_" + title, null)
         // 进界面就读取"执行此文件"的路径（不用点击）
         if (title == "执行此文件") {
-            execPath = withContext(kotlinx.coroutines.Dispatchers.IO) { loadExecPath(slot) }
+            execPath = withContext(kotlinx.coroutines.Dispatchers.IO) { loadExecPath(ctxMsg, slot) }
         }
         // 进界面检测 FPS+ 开关
         if (title == "FPS+") {
@@ -7597,7 +7613,7 @@ private fun ModeButton(
         }
         if (title == "执行此文件") {
             // 点击时也刷新一次（保险）
-            execPath = withContext(kotlinx.coroutines.Dispatchers.IO) { loadExecPath(slot) }
+            execPath = withContext(kotlinx.coroutines.Dispatchers.IO) { loadExecPath(ctxMsg, slot) }
         }
         if (title == "隐藏BL") {
             on = ctx3.getSharedPreferences("yx_mode", 0).getBoolean("bl", false) ||
@@ -8034,9 +8050,14 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable {
                             run {
                     val v = pathInput.trim()
-                    val lineNo = when (slot) { "path" -> 3; "path2" -> 4; "path3" -> 5; else -> 3 }
+                    val lineNo = when (execSlotKey(slot)) { "path" -> 3; "path2" -> 4; "path3" -> 5; else -> 3 }
                     execPath = v
                     showPathDialog = false
+                    // 主存储：SharedPreferences（密钥文件里的旧位置会被 echo 覆盖冲掉）
+                    runCatching {
+                        ctxMsg.getSharedPreferences("yx_exec", 0).edit()
+                            .putString("exec_" + execSlotKey(slot), v).apply()
+                    }
                     scope2.launch {
                         withContext(kotlinx.coroutines.Dispatchers.IO) {
                             try {
