@@ -5596,11 +5596,11 @@ updScope.launch {
         lowerSel.endsWith(".zip") || lowerSel.endsWith(".tar") || lowerSel.endsWith(".gz") ||
             lowerSel.endsWith(".7z") || lowerSel.endsWith(".rar") || lowerSel.endsWith(".xz") -> "更多"
         else -> {
-            // 无扩展名 / .bin / .elf 等：和 MT 一样按可执行文件处理（点击后执行器会再按内容判断 ELF/shebang）
+            // 无扩展名的文件不再默认「执行」（很多是配置/文本，误点就跑了）：
+            // 只有明确的二进制/脚本后缀才给「执行」，其余一律「编辑」
             val ext = selName.substringAfterLast('.', "")
-            val noExt = !selName.contains('.')
-            val binExt = ext in listOf("bin", "elf", "run", "out", "shx", "dex", "so.64")
-            if (noExt || binExt) "执行" else "编辑"
+            val binExt = ext in listOf("bin", "elf", "run", "out", "shx", "so.64")
+            if (binExt) "执行" else "编辑"
         }
     }
     val actionColor = Color(0xFF0A84FF)
