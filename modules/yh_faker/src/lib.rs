@@ -128,8 +128,10 @@ impl ZygiskModule for MyModule {
             } else {
                 crate::alog::log(&format!("cpuinfo post signal sent: {sig}"));
             }
-            // cpuinfo 的 watcher 已在 post 拿到 signal，可以卸载了
-            api.set_option(ZygiskOption::DlCloseModuleLibrary);
+            // 关键：PLT hook 必须在 app 自己的进程里做（pre 阶段是 zygote，改了会传染所有应用）
+            let r = unsafe { hook_cpuinfo() };
+            crate::alog::log(&format!("cpuinfo open hook (post): {}", if r == 0 { "ok" } else { "failed" }));
+            // hook 之后不能卸载模块（GOT 指向模块内的函数），保留常驻
         }
 
         let pending = PENDING_GETPROP_BRIDGE
@@ -304,11 +306,6 @@ impl MyModule {
         hook_build_fields(env, &merged)?;
         alog::log(&format!("build fields hooked for {package_name}"));
 
-        // 拦截 /proc/cpuinfo（PLT hook open/openat/fopen → 重定向到假文件）
-        if merged.hardware.as_ref().is_some_and(|h| !h.is_empty()) {
-            let r = unsafe { hook_cpuinfo() };
-            alog::log(&format!("cpuinfo open hook: {}", if r == 0 { "ok" } else { "failed" }));
-        }
         if config.debug {
             info!("Build fields faked successfully");
         }
