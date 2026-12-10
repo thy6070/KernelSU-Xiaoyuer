@@ -10713,7 +10713,7 @@ class FpsOverlayService : Service() {
                 setPadding(26, 8, 26, 8)
                 val bg = android.graphics.drawable.GradientDrawable()
                 bg.shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                bg.setColor(0x99000000.toInt())  // 半透明黑（更透一点，别太黑）
+                bg.setColor(0x80000000.toInt())  // 半透明黑 50%
                 bg.cornerRadius = 999f
                 // 不设描边
                 background = bg
