@@ -200,6 +200,24 @@ private fun parallelFind(roots: List<String>, name: String, depth: Int): String?
 }
 
 /**
+ * 只在给定目录里并行 find（一次 su 进程）。每个 find 命中第一个就退出。
+ */
+private fun parallelFindIn(roots: List<String>, name: String, depth: Int): String? {
+    val safe = name.replace("'", "")
+    if (roots.isEmpty()) return null
+    val sb = StringBuilder("{ ")
+    roots.filter { runCatching { java.io.File(it).isDirectory }.getOrDefault(false) }.forEach { r ->
+        sb.append("find '").append(r).append("' -maxdepth ").append(depth)
+            .append(" -iname '").append(safe).append("' -print -quit 2>/dev/null & ")
+    }
+    sb.append("wait; }")
+    return runCatching {
+        Shell.cmd(sb.toString()).exec().out
+            .firstOrNull { it.isNotBlank() && it.trim().startsWith("/") }?.trim()
+    }.getOrNull()
+}
+
+/**
  * 所有候选目录 + 全盘同时扫（一次 su 进程）。
  * 每个 find 命中第一个就退出（-print -quit），全盘带 timeout 兜底。
  */
@@ -270,10 +288,25 @@ internal fun resolveUri(context: Context, uri: Uri, referrerPackage: String? = n
         "/storage/emulated/0/BaiduNetdisk",
         "/storage/emulated/0/Quark"
     )
-    val allRoots = (fromApp + priv + quick).distinct()
-    locLog(context, "4 并行扫描 " + allRoots.size + " 个目录 + 全盘（限时 12s）")
-    val hit = parallelFindWithFullScan(allRoots, name, 9)
-    locLog(context, "4 扫描 -> " + (hit ?: "未命中"))
+    // 4) 第一优先：打开我们的那个应用自己的目录，全盘扫（root 权限，深度拉满）
+    if (!referrerPackage.isNullOrBlank()) {
+        val srcRoots = (fromApp + priv).distinct()
+        locLog(context, "4 优先扫来源应用目录 " + srcRoots.size + " 个（包=" + referrerPackage + "）")
+        val hitSrc = parallelFindIn(srcRoots, name, 20)
+        locLog(context, "4 来源应用扫描 -> " + (hitSrc ?: "未命中"))
+        if (hitSrc != null) return hitSrc
+    }
+
+    // 5) 第二优先：共用下载目录
+    locLog(context, "5 扫共用目录 " + quick.size + " 个")
+    val hitQuick = parallelFindIn(quick, name, 9)
+    locLog(context, "5 共用目录扫描 -> " + (hitQuick ?: "未命中"))
+    if (hitQuick != null) return hitQuick
+
+    // 6) 最后：全盘（限时 12s）
+    locLog(context, "6 全盘扫描（限时 12s）")
+    val hit = parallelFindWithFullScan(emptyList(), name, 9)
+    locLog(context, "6 全盘扫描 -> " + (hit ?: "未命中"))
     if (hit != null) return hit
 
     locLog(context, "定位失败：文件不在设备上（可能还在下载或已被移动/删除）")
