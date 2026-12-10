@@ -8,12 +8,16 @@
 #include <dlfcn.h>
 #include <string.h>
 
+// 自己定义 GL 基础类型（不引 GLES 头，避免 NDK 头路径依赖）
+typedef unsigned char GLubyte;
+typedef unsigned int GLenum;
+
 #define GL_VENDOR   0x1F00
 #define GL_RENDERER 0x1F01
 #define GL_VERSION  0x1F02
 
-static const GLubyte *(*g_glGetString)(unsigned int) = NULL;
-static const GLubyte *(*g_glGetStringi)(unsigned int, unsigned int) = NULL;
+static const GLubyte *(*g_glGetString)(GLenum) = NULL;
+static const GLubyte *(*g_glGetStringi)(GLenum, unsigned int) = NULL;
 
 static char g_vendor[256] = "Qualcomm";
 static char g_renderer[256] = "Adreno (TM) 830";
@@ -26,7 +30,7 @@ void set_gpu_spoof(const char *vendor, const char *renderer, const char *version
     GLOG("gpu: set vendor=%s renderer=%s", g_vendor, g_renderer);
 }
 
-static const GLubyte *hooked_glGetString(unsigned int name) {
+static const GLubyte *hooked_glGetString(GLenum name) {
     if (name == GL_VENDOR) return (const GLubyte *)g_vendor;
     if (name == GL_RENDERER) return (const GLubyte *)g_renderer;
     if (name == GL_VERSION) return (const GLubyte *)g_version;
@@ -34,7 +38,7 @@ static const GLubyte *hooked_glGetString(unsigned int name) {
     return g_glGetString(name);
 }
 
-static const GLubyte *hooked_glGetStringi(unsigned int name, unsigned int index) {
+static const GLubyte *hooked_glGetStringi(GLenum name, unsigned int index) {
     if (name == GL_VENDOR) return (const GLubyte *)g_vendor;
     if (name == GL_RENDERER) return (const GLubyte *)g_renderer;
     if (name == GL_VERSION) return (const GLubyte *)g_version;
