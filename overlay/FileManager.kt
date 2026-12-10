@@ -2871,15 +2871,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 try {
                     val win = (cmView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
                     win?.setDimAmount(0f)
-                    // 仅毛玻璃：真实模糊窗口背后的内容（照 MirageForge 底栏，22→18 弱一点）
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        val d = cmView.resources.displayMetrics.density
-                        win?.setBackgroundBlurRadius((18f * d).toInt())
-                    }
                 } catch (t: Throwable) {}
             }
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
+            // 背景毛玻璃：截 Activity 背景 → 模糊 + 饱和度（对齐 backdrop-filter: blur + saturate）
+            var cmBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+            var cmPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            LaunchedEffect(cmPath) {
+                val act = xyFindActivity(cmView.context)
+                if (act != null) {
+                    cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching { xyCaptureBlurredBackground(act, radius = 10, saturation = 1.8f) }.getOrNull()
+                    }
+                }
+            }
             Box(modifier = Modifier
                 // 窗口已按卡片大小，这里不再铺满（否则模糊区域又变全屏）
                 .background(Color(0x00000000))
@@ -2950,12 +2956,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         ambientColor = Color(0x7A000000), spotColor = Color(0x7A000000)
                     )
                     .clip(SmoothCornerShape(14.dp))
-                    // 底色：rgba(255,255,255,.48)
-                    .background(Color(0x7AFFFFFF))
-                    // 内高光 + 内阴影（Compose 无 inset shadow，用渐变模拟它的模糊过渡）
+                    .onGloballyPositioned { cmPos = it.positionInWindow() }
+                    // 背景毛玻璃：把截屏模糊图按屏幕坐标裁到卡片区域，再叠半透明白 + 内高光/内阴影
                     .drawBehind {
                         val w = size.width
                         val h = size.height
+                        val bmp = cmBg
+                        if (bmp != null && !bmp.isRecycled) {
+                            drawIntoCanvas { canvas ->
+                                val sx = cmPos.x.toInt().coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
+                                val sy = cmPos.y.toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+                                val ex = (cmPos.x + w).toInt().coerceIn(sx + 1, bmp.width)
+                                val ey = (cmPos.y + h).toInt().coerceIn(sy + 1, bmp.height)
+                                val src = android.graphics.Rect(sx, sy, ex, ey)
+                                val dst = android.graphics.Rect(0, 0, w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
+                                canvas.nativeCanvas.drawBitmap(bmp, src, dst, null)
+                            }
+                        }
+                        // 半透明白：rgba(255,255,255,.48)
+                        drawRect(Color(0x7AFFFFFF))
                         // inset 0 1.2px 1.6px rgba(255,255,255,.30)
                         drawRect(
                             brush = androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -12598,3 +12617,100 @@ fun AppConfirmDialog(
 }
 
 
+// ===== 背景毛玻璃工具（截屏 + 高斯近似 + 饱和度）=====
+// 浏览器 backdrop-filter: blur(r) saturate(s) 在 Android 上只能自己算：
+// 1) 先降采样加速；2) 三次 box blur 近似高斯；3) ColorMatrix 拉饱和度；4) 放回原尺寸
+internal fun xyFindActivity(ctx: android.content.Context): android.app.Activity? {
+    var c: android.content.Context? = ctx
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+private fun xyBoxBlur(src: IntArray, w: Int, h: Int, r: Int) {
+    if (r <= 0) return
+    val tmp = IntArray(w * h)
+    // 横向
+    for (y in 0 until h) {
+        var sumA = 0; var sumR = 0; var sumG = 0; var sumB = 0
+        val row = y * w
+        for (i in -r..r) {
+            val x = i.coerceIn(0, w - 1)
+            val p = src[row + x]
+            sumA += (p ushr 24) and 0xFF; sumR += (p ushr 16) and 0xFF
+            sumG += (p ushr 8) and 0xFF; sumB += p and 0xFF
+        }
+        val div = 2 * r + 1
+        for (x in 0 until w) {
+            tmp[row + x] = ((sumA / div) shl 24) or ((sumR / div) shl 16) or ((sumG / div) shl 8) or (sumB / div)
+            val outX = (x - r).coerceIn(0, w - 1)
+            val inX = (x + r + 1).coerceIn(0, w - 1)
+            val po = src[row + outX]; val pi = src[row + inX]
+            sumA += ((pi ushr 24) and 0xFF) - ((po ushr 24) and 0xFF)
+            sumR += ((pi ushr 16) and 0xFF) - ((po ushr 16) and 0xFF)
+            sumG += ((pi ushr 8) and 0xFF) - ((po ushr 8) and 0xFF)
+            sumB += (pi and 0xFF) - (po and 0xFF)
+        }
+    }
+    // 纵向
+    for (x in 0 until w) {
+        var sumA = 0; var sumR = 0; var sumG = 0; var sumB = 0
+        for (i in -r..r) {
+            val y = i.coerceIn(0, h - 1)
+            val p = tmp[y * w + x]
+            sumA += (p ushr 24) and 0xFF; sumR += (p ushr 16) and 0xFF
+            sumG += (p ushr 8) and 0xFF; sumB += p and 0xFF
+        }
+        val div = 2 * r + 1
+        for (y in 0 until h) {
+            src[y * w + x] = ((sumA / div) shl 24) or ((sumR / div) shl 16) or ((sumG / div) shl 8) or (sumB / div)
+            val outY = (y - r).coerceIn(0, h - 1)
+            val inY = (y + r + 1).coerceIn(0, h - 1)
+            val po = tmp[outY * w + x]; val pi = tmp[inY * w + x]
+            sumA += ((pi ushr 24) and 0xFF) - ((po ushr 24) and 0xFF)
+            sumR += ((pi ushr 16) and 0xFF) - ((po ushr 16) and 0xFF)
+            sumG += ((pi ushr 8) and 0xFF) - ((po ushr 8) and 0xFF)
+            sumB += (pi and 0xFF) - (po and 0xFF)
+        }
+    }
+}
+
+/**
+ * 截取当前 Activity 背景并做「模糊 + 饱和度」，返回原尺寸位图（失败返回 null）。
+ * radius 建议 8~14（对应浏览器 blur(18~22px) 的观感），saturation 1.8 对齐 saturate(180%)
+ */
+internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: Int = 10, saturation: Float = 1.8f): android.graphics.Bitmap? {
+    return try {
+        val decor = activity.window.decorView
+        val w = decor.width
+        val h = decor.height
+        if (w <= 0 || h <= 0) return null
+        val full = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        decor.draw(android.graphics.Canvas(full))
+        // 降采样 4 倍再模糊
+        val sw = (w / 4).coerceAtLeast(1)
+        val sh = (h / 4).coerceAtLeast(1)
+        val small = android.graphics.Bitmap.createScaledBitmap(full, sw, sh, true)
+        val pixels = IntArray(sw * sh)
+        small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
+        val r = radius.coerceIn(1, 24)
+        repeat(3) { xyBoxBlur(pixels, sw, sh, r) }   // 三次 box blur ≈ 高斯
+        small.setPixels(pixels, 0, sw, 0, 0, sw, sh)
+        // 放大回原尺寸
+        val big = android.graphics.Bitmap.createScaledBitmap(small, w, h, true)
+        // 饱和度
+        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        val cm = android.graphics.ColorMatrix()
+        cm.setSaturation(saturation)
+        paint.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+        canvas.drawBitmap(big, 0f, 0f, paint)
+        full.recycle(); small.recycle(); big.recycle()
+        out
+    } catch (t: Throwable) {
+        null
+    }
+}
