@@ -5894,7 +5894,9 @@ updScope.launch {
                                                             val backup = trash + "/" + (idx + 1) + "_" + name
                                                             val r = try {
                                                                 ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                                    "if [ -e " + q(backup) + " ]; then cp -a " + q(backup) + " " + q(dir + "/") +
+                                                                    // 目标要写成「目录/原名」：只给目录的话 cp -a 会把 1_名字 原样复制进去，
+                                                                    // 恢复出来的名字带序号前缀 → 看起来「撤回没效果」（文件夹必然如此）
+                                                                    "if [ -e " + q(backup) + " ]; then rm -rf " + q(dir + "/" + name) + " ; cp -a " + q(backup) + " " + q(dir + "/" + name) +
                                                                         " 2>&1; else echo __SKIP__; fi; test -e " + q(src) + " && echo __OK__")
                                                                     .redirectErrorStream(true).start()
                                                             } catch (t: Throwable) { null }
