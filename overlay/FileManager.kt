@@ -5231,14 +5231,20 @@ updScope.launch {
                 try {
                     // 先直接读每个模块的 module.prop（字段最全，name/version/author 不会空）；
                     // ksud module list 的 JSON 字段在不同版本里对不上，只作为兜底
+                    // 不用 libsu（Shell.cmd）：root 没就绪/超时时会只返回一部分模块，
+                    // 表现为「模块列表有时只有一个」。直接起 su 读，最稳。
                     val dump = runCatching {
-                        Shell.cmd(
+                        val p = ProcessBuilder(
+                            suBin(), "-c",
                             "for d in /data/adb/modules/*/; do " +
                                 "id=\${d%/}; id=\${id##*/}; " +
                                 "dis=0; [ -e \"\$d/disable\" ] && dis=1; " +
                                 "p=\$(cat \"\$d/module.prop\" 2>/dev/null | tr '\\n' '\\001'); " +
                                 "echo \"@@@\$id@@@\$dis@@@\$p\"; done"
-                        ).exec().out
+                        ).redirectErrorStream(true).start()
+                        val lines = p.inputStream.bufferedReader().readLines()
+                        p.waitFor()
+                        lines
                     }.getOrDefault(emptyList())
                     if (dump.any { it.startsWith("@@@") }) {
                         dump.filter { it.startsWith("@@@") }.mapNotNull { line ->
