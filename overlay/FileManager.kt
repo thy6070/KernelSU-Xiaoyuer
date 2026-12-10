@@ -2859,7 +2859,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             properties = androidx.compose.ui.window.DialogProperties(
                 dismissOnClickOutside = true,
                 dismissOnBackPress = true,
-                usePlatformDefaultWidth = false,
+                // 关键：窗口 = 卡片大小（不是全屏），setBackgroundBlurRadius 才只糊卡片背后
+                usePlatformDefaultWidth = true,
                 decorFitsSystemWindows = false
             )
         ) {
@@ -2880,8 +2881,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
             Box(modifier = Modifier
-                .fillMaxSize()
-                // 不再压暗背景：毛玻璃模糊由窗口负责
+                // 窗口已按卡片大小，这里不再铺满（否则模糊区域又变全屏）
                 .background(Color(0x00000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
