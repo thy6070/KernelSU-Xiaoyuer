@@ -53,21 +53,13 @@ static void *hooked_fopen(const char *path, const char *mode) {
 
 int hook_cpuinfo(void) {
     plthook_t *ph = NULL;
-    void *libc = dlopen("/system/lib64/libc.so", RTLD_NOW | RTLD_NOLOAD);
-    HLOG("hook: dlopen NOLOAD = %p", libc);
-    if (libc == NULL) {
-        HLOG("hook: dlerror=%s", dlerror());
-        libc = dlopen("/system/lib64/libc.so", RTLD_NOW);
-        HLOG("hook: dlopen NOW = %p err=%s", libc, dlerror());
-    }
-    if (libc == NULL) {
-        libc = dlopen("libc.so", RTLD_NOW);
-        HLOG("hook: dlopen byname = %p err=%s", libc, dlerror());
-    }
-    if (libc == NULL) return -2;
-
-    int pr = plthook_open_by_handle(&ph, libc);
-    HLOG("hook: plthook_open_by_handle = %d", pr);
+    // Android bionic 的 dlopen handle 不是 link_map → plthook_open_by_handle 不支持。
+    // 改用符号地址打开（plthook 会遍历 maps 找到该地址所属的模块）
+    void *addr = dlsym(RTLD_DEFAULT, "open");
+    HLOG("hook: dlsym(open) = %p", addr);
+    if (addr == NULL) return -2;
+    int pr = plthook_open_by_address(&ph, addr);
+    HLOG("hook: plthook_open_by_address = %d", pr);
     if (pr != 0) {
         HLOG("hook: plthook_error=%s", plthook_error());
         return -3;
@@ -75,7 +67,7 @@ int hook_cpuinfo(void) {
     int r1 = plthook_replace(ph, "open", (void *)hooked_open, (void **)&g_open);
     int r2 = plthook_replace(ph, "openat", (void *)hooked_openat, (void **)&g_openat);
     int r3 = plthook_replace(ph, "fopen", (void *)hooked_fopen, (void **)&g_fopen);
-    HLOG("hook: replace open=%d openat=%d fopen=%d g_open=%p g_openat=%p g_fopen=%p", r1, r2, r3, g_open, g_openat, g_fopen);
+    HLOG("hook: replace open=%d openat=%d fopen=%d", r1, r2, r3);
     plthook_close(ph);
     return (r1 == 0 || r2 == 0) ? 0 : -4;
 }
