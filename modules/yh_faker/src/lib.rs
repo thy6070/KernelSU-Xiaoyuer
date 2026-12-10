@@ -37,8 +37,11 @@ use zygisk_api::{
 const CONFIG_PATH: &str = "/data/adb/YH/YHGames/config/spoof.json";
 
 unsafe extern "C" {
-    fn hook_cpuinfo() -> i32;
+    fn hook_cpuinfo(fake_path: *const std::os::raw::c_char) -> i32;
 }
+
+// 目标应用自己的 cpuinfo 假文件路径（pre 阶段复制过去，post 里 hook 到它）
+static PENDING_CPUINFO_FAKE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 fn companion_read_file(api: &mut ZygiskApi<V4>, path: &str) -> String {
     let req = companion::CompanionRequest::ReadFile {
@@ -129,8 +132,14 @@ impl ZygiskModule for MyModule {
                 crate::alog::log(&format!("cpuinfo post signal sent: {sig}"));
             }
             // 关键：PLT hook 必须在 app 自己的进程里做（pre 阶段是 zygote，改了会传染所有应用）
-            let r = unsafe { hook_cpuinfo() };
-            crate::alog::log(&format!("cpuinfo open hook (post): {}", if r == 0 { "ok" } else { "failed" }));
+            let fake_path = PENDING_CPUINFO_FAKE
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_else(|| "/data/adb/YH/YHGames/cpuinfo.spoof".to_string());
+            let c_path = std::ffi::CString::new(fake_path.clone()).unwrap_or_default();
+            let r = unsafe { hook_cpuinfo(c_path.as_ptr()) };
+            crate::alog::log(&format!("cpuinfo open hook (post): {} path={}", if r == 0 { "ok" } else { "failed" }, fake_path));
             // hook 之后不能卸载模块（GOT 指向模块内的函数），保留常驻
         }
 
@@ -305,6 +314,26 @@ impl MyModule {
         alog::log(&format!("hooking build fields for {package_name}"));
         hook_build_fields(env, &merged)?;
         alog::log(&format!("build fields hooked for {package_name}"));
+
+        // 把假 cpuinfo 复制到目标应用自己的数据目录（/data/adb 对应用进程不可读）
+        if merged.hardware.as_ref().is_some_and(|h| !h.is_empty()) {
+            let app_dir = args.app_data_dir.to_string();
+            if !app_dir.is_empty() {
+                let dst = format!("{app_dir}/cpuinfo.spoof");
+                let copied = std::fs::read("/data/adb/YH/YHGames/cpuinfo.spoof")
+                    .ok()
+                    .and_then(|data| std::fs::write(&dst, data).ok())
+                    .is_some();
+                if copied {
+                    if let Ok(mut g) = PENDING_CPUINFO_FAKE.lock() {
+                        *g = Some(dst.clone());
+                    }
+                    alog::log(&format!("cpuinfo fake copied to {dst}"));
+                } else {
+                    alog::log("cpuinfo fake copy failed (keep /data/adb fallback)");
+                }
+            }
+        }
 
         if config.debug {
             info!("Build fields faked successfully");

@@ -17,7 +17,7 @@ static int (*g_openat)(int, const char *, int, ...) = NULL;
 static void *(*g_fopen)(const char *, const char *) = NULL;
 
 static const char kReal[] = "/proc/cpuinfo";
-static const char kFake[] = "/data/adb/YH/YHGames/cpuinfo.spoof";
+static char kFake[512] = "/data/adb/YH/YHGames/cpuinfo.spoof";
 
 static int is_target(const char *p) {
     return p != NULL && strcmp(p, kReal) == 0;
@@ -51,7 +51,16 @@ static void *hooked_fopen(const char *path, const char *mode) {
     return g_fopen(path, mode);
 }
 
-int hook_cpuinfo(void) {
+int hook_cpuinfo(const char *fake_path) {
+    if (fake_path != NULL && fake_path[0] != '\0') {
+        strncpy(kFake, fake_path, sizeof(kFake) - 1);
+        kFake[sizeof(kFake) - 1] = '\0';
+    }
+    HLOG("hook: fake path = %s", kFake);
+    // 自引用（NODELETE）：防止 zygisk 在 post 之后 dlclose 本模块，
+    // 导致 GOT 指向已卸载代码 → 目标应用崩溃
+    void *self = dlopen("/data/adb/modules/yh_faker/zygisk/arm64-v8a.so", RTLD_NOW | RTLD_NODELETE);
+    HLOG("hook: self dlopen = %p err=%s", self, dlerror());
     plthook_t *ph = NULL;
     // Android bionic 的 dlopen handle 不是 link_map → plthook_open_by_handle 不支持。
     // 改用符号地址打开（plthook 会遍历 maps 找到该地址所属的模块）
