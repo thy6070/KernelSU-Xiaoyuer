@@ -1650,6 +1650,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     DustState.paths = DustState.paths + paths.toSet()
                 }
                 android.util.Log.e("FPSD", "dust mark " + paths.size + " -> " + DustState.paths.size)
+                // 同时写进 App 自己的操作日志（操作日志.txt），不用 logcat 也能看到
+                runCatching { writeOpLog(appCtx, "dust: 标记消散 " + paths.size + " 项（共 " + DustState.paths.size + "）") }
                 kotlinx.coroutines.delay(900)
                 withContext(Dispatchers.Main) {
                     DustState.paths = DustState.paths - paths.toSet()
@@ -1783,6 +1785,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             "copy" -> pendingUndo = UndoOp("copy", listOf(srcPath), listOf(arg))
                             "rename" -> pendingUndo = UndoOp("rename", listOf(srcPath), listOf(dir + "/" + arg))
                             else -> pendingUndo = null
+                        }
+                        // 单文件/文件夹删除也要灰飞消散（之前只有多选批量那条分支有）
+                        if (op == "delete") {
+                            withContext(Dispatchers.Main) {
+                                DustState.paths = DustState.paths + setOf(srcPath)
+                            }
+                            android.util.Log.e("FPSD", "dust mark single " + srcPath)
+                            runCatching { writeOpLog(appCtx, "dust: 标记消散 1 项（单删）") }
+                            kotlinx.coroutines.delay(900)
+                            withContext(Dispatchers.Main) {
+                                DustState.paths = DustState.paths - setOf(srcPath)
+                            }
                         }
                     }
                     if (op == "share") {
