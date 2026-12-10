@@ -8784,30 +8784,59 @@ private fun DustOverlay(
     val p = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(seed) {
         p.snapTo(0f)
-        p.animateTo(1f, androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing))
+        p.animateTo(
+            1f,
+            androidx.compose.animation.core.tween(
+                900,
+                easing = androidx.compose.animation.core.LinearEasing
+            )
+        )
+    }
+    // 粒子参数只生成一次（之前每帧重建 Random，粒子会乱跳）
+    val grains = androidx.compose.runtime.remember(seed) {
+        val rnd = java.util.Random(seed.toLong())
+        List(48) {
+            Grain(
+                u = rnd.nextFloat(),          // 横向位置比例
+                v = rnd.nextFloat(),          // 纵向位置比例
+                dx = 18f + rnd.nextFloat() * 34f,   // 向右飘（dp）
+                dy = -(8f + rnd.nextFloat() * 22f),  // 向上飘（dp）
+                w = 2.2f + rnd.nextFloat() * 1.6f,   // 粒子宽（dp）
+                h = 1.6f + rnd.nextFloat() * 1.2f    // 粒子高（dp）
+            )
+        }
     }
     androidx.compose.foundation.Canvas(modifier = modifier.fillMaxSize()) {
-        val rnd = java.util.Random(seed.toLong())
-        val n = 48
         val pv = p.value
-        repeat(n) {
-            val x0 = rnd.nextFloat() * size.width
-            val y0 = rnd.nextFloat() * size.height
-            val delayF = (x0 / size.width) * 0.4f
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        grains.forEach { g ->
+            // 从左往右依次脱离（错开 0.4），每粒飞 0.6
+            val delayF = g.u * 0.4f
             val tt = ((pv - delayF) / 0.6f).coerceIn(0f, 1f)
-            if (tt <= 0f) return@repeat
+            if (tt <= 0f) return@forEach
             val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
-            val dx = e * (18f + rnd.nextFloat() * 34f)
-            val dy = -e * (8f + rnd.nextFloat() * 22f)
-            val alpha = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f)
+            val x = g.u * w + e * g.dx.dp.toPx()
+            val y = g.v * h + e * g.dy.dp.toPx()
+            val a = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f)
             drawOval(
-                color = color.copy(alpha = alpha * 0.85f),
-                topLeft = androidx.compose.ui.geometry.Offset(x0 + dx, y0 + dy),
-                size = androidx.compose.ui.geometry.Size(2.6f, 1.8f)
+                color = color.copy(alpha = a * 0.85f),
+                topLeft = androidx.compose.ui.geometry.Offset(x, y),
+                size = androidx.compose.ui.geometry.Size(g.w.dp.toPx(), g.h.dp.toPx())
             )
         }
     }
 }
+
+private data class Grain(
+    val u: Float,
+    val v: Float,
+    val dx: Float,
+    val dy: Float,
+    val w: Float,
+    val h: Float
+)
 
 @Composable
 private fun FsRow(
