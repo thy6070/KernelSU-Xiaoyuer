@@ -2943,23 +2943,39 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
                         else Modifier
                     )
+                    // 外投影：0 12px 30px -8px rgba(0,0,0,.48)
                     .shadow(
-                        20.dp, SmoothCornerShape(14.dp), clip = false,
-                        ambientColor = Color(0x3D000000), spotColor = Color(0x3D000000)
+                        12.dp, SmoothCornerShape(14.dp), clip = false,
+                        ambientColor = Color(0x7A000000), spotColor = Color(0x7A000000)
                     )
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color(0xC7F2F2F7))
+                    // 底色：rgba(255,255,255,.48)
+                    .background(Color(0x7AFFFFFF))
+                    // 内高光 + 内阴影（Compose 无 inset shadow，用渐变模拟它的模糊过渡）
                     .drawBehind {
                         val w = size.width
                         val h = size.height
-                        drawLine(Color(0x8CFFFFFF),
-                            androidx.compose.ui.geometry.Offset(0f, 0.9.dp.toPx()),
-                            androidx.compose.ui.geometry.Offset(w, 0.9.dp.toPx()), 1.6.dp.toPx())
-                        drawLine(Color(0x14000000),
-                            androidx.compose.ui.geometry.Offset(0f, h - 1f),
-                            androidx.compose.ui.geometry.Offset(w, h - 1f), 1.5.dp.toPx())
+                        // inset 0 1.2px 1.6px rgba(255,255,255,.30)
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color(0x4DFFFFFF),
+                                3.2.dp.toPx() to Color(0x00FFFFFF)
+                            ),
+                            size = androidx.compose.ui.geometry.Size(w, h)
+                        )
+                        // inset 0 -1px 1.5px rgba(255,255,255,.08)
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color(0x00FFFFFF),
+                                h to Color(0x14FFFFFF),
+                                startY = 0f,
+                                endY = h
+                            ),
+                            size = androidx.compose.ui.geometry.Size(w, h)
+                        )
                     }
-                    .border(1.dp, Color(0x4DFFFFFF), SmoothCornerShape(14.dp))
+                    // border: 1px solid rgba(255,255,255,.14)
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 // 顶部：文件名（居中）
                 Text(
