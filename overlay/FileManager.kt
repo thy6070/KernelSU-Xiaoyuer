@@ -5229,10 +5229,36 @@ updScope.launch {
         if (navTarget == "module") {
             modules = withContext(Dispatchers.IO) {
                 try {
-                    // 先直接读每个模块的 module.prop（字段最全，name/version/author 不会空）；
-                    // ksud module list 的 JSON 字段在不同版本里对不上，只作为兜底
-                    // 不用 libsu（Shell.cmd）：root 没就绪/超时时会只返回一部分模块，
-                    // 表现为「模块列表有时只有一个」。直接起 su 读，最稳。
+                    // 完全照官方 KernelSU 的 listModules()：ksud module list（JSON），
+                    // 不自己拼 shell 循环、也不依赖 Shell.cmd 的初始化时机
+                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
+                    val ksudJson = runCatching {
+                        val p = ProcessBuilder(suBin(), "-c", ksudPath + " module list 2>/dev/null")
+                            .redirectErrorStream(true).start()
+                        val text = p.inputStream.bufferedReader().readText()
+                        p.waitFor()
+                        text.trim()
+                    }.getOrDefault("")
+                    val ksudArr = runCatching { org.json.JSONArray(ksudJson.ifBlank { "[]" }) }.getOrNull()
+                    if (ksudArr != null && ksudArr.length() > 0) {
+                        return@withContext (0 until ksudArr.length()).mapNotNull { i ->
+                            val o = ksudArr.optJSONObject(i) ?: return@mapNotNull null
+                            val id = o.optString("id")
+                            if (id.isBlank()) return@mapNotNull null
+                            ModItem(
+                                id = id,
+                                name = o.optString("name").ifBlank { id },
+                                version = o.optString("version"),
+                                desc = o.optString("description"),
+                                disabled = o.optString("enabled") == "false",
+                                author = o.optString("author"),
+                                updateJson = o.optString("updateJson"),
+                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0
+                            )
+                        }
+                    }
+                    // 兜底：ksud 不可用时用一条 shell 读完
                     val dump = runCatching {
                         val p = ProcessBuilder(
                             suBin(), "-c",
