@@ -5631,9 +5631,20 @@ updScope.launch {
                 .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(21.dp))
                 .combinedClickable(
                     onLongClick = {
-                        // 长按分岛：始终展开导航栏（不进撤回面板、不收起）
-                        undoPanelOnly = false
-                        openNav(null)
+                        // 有可撤回事件时，长按直接展开「撤回上一个事件」面板（和截图那个一致）；
+                        // 没有时才展开导航栏
+                        if (pendingUndo != null) {
+                            undoPanelOnly = true
+                            reopenScope.launch {
+                                navMode = true
+                                navTarget = null
+                                navClosing = false
+                                expanded = true
+                            }
+                        } else {
+                            undoPanelOnly = false
+                            openNav(null)
+                        }
                     },
                     onClick = {
                     if (pendingUndo != null) {
