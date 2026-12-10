@@ -1,4 +1,8 @@
 // 拦截 /proc/cpuinfo 的打开：重定向到假文件（纯 C，不引 libc++）
+#include <android/log.h>
+
+#define HLOG(...) __android_log_print(ANDROID_LOG_ERROR, "yh_faker", __VA_ARGS__)
+
 #include "plthook.h"
 
 #include <dlfcn.h>
@@ -49,13 +53,29 @@ static void *hooked_fopen(const char *path, const char *mode) {
 
 int hook_cpuinfo(void) {
     plthook_t *ph = NULL;
-    // 按库名打开：RTLD_DEFAULT 不是有效 handle，plthook_open_by_handle 会失败
-    if (plthook_open(&ph, "libc.so") != 0) {
-        return -2;
+    void *libc = dlopen("/system/lib64/libc.so", RTLD_NOW | RTLD_NOLOAD);
+    HLOG("hook: dlopen NOLOAD = %p", libc);
+    if (libc == NULL) {
+        HLOG("hook: dlerror=%s", dlerror());
+        libc = dlopen("/system/lib64/libc.so", RTLD_NOW);
+        HLOG("hook: dlopen NOW = %p err=%s", libc, dlerror());
     }
-    plthook_replace(ph, "open", (void *)hooked_open, (void **)&g_open);
-    plthook_replace(ph, "openat", (void *)hooked_openat, (void **)&g_openat);
-    plthook_replace(ph, "fopen", (void *)hooked_fopen, (void **)&g_fopen);
+    if (libc == NULL) {
+        libc = dlopen("libc.so", RTLD_NOW);
+        HLOG("hook: dlopen byname = %p err=%s", libc, dlerror());
+    }
+    if (libc == NULL) return -2;
+
+    int pr = plthook_open_by_handle(&ph, libc);
+    HLOG("hook: plthook_open_by_handle = %d", pr);
+    if (pr != 0) {
+        HLOG("hook: plthook_error=%s", plthook_error());
+        return -3;
+    }
+    int r1 = plthook_replace(ph, "open", (void *)hooked_open, (void **)&g_open);
+    int r2 = plthook_replace(ph, "openat", (void *)hooked_openat, (void **)&g_openat);
+    int r3 = plthook_replace(ph, "fopen", (void *)hooked_fopen, (void **)&g_fopen);
+    HLOG("hook: replace open=%d openat=%d fopen=%d g_open=%p g_openat=%p g_fopen=%p", r1, r2, r3, g_open, g_openat, g_fopen);
     plthook_close(ph);
-    return 0;
+    return (r1 == 0 || r2 == 0) ? 0 : -4;
 }
