@@ -27,6 +27,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
@@ -8873,7 +8875,10 @@ private fun FsRow(
     // 调试：确认这一行有没有被标记成「消散中」
     if (dissolving) {
         android.util.Log.e("FPSD", "FsRow dissolving: " + fullPath)
-        runCatching { writeOpLog(appCtx, "dust: 行进入消散 " + fullPath) }
+        runCatching {
+            val c = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            writeOpLog(c, "dust: 行进入消散 " + fullPath)
+        }
     }
     // 波浪式进入：从屏幕顶部往下逐行铺开
     // 用 animateFloatAsState：即使被打断也一定会落到 1f/0f，不会卡在透明
