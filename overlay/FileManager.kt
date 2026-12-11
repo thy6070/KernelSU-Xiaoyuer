@@ -2971,10 +2971,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val bmp = cmBg
                         if (bmp != null && !bmp.isRecycled) {
                             drawIntoCanvas { canvas ->
-                                val sx = cmPos.x.toInt().coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
-                                val sy = cmPos.y.toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
-                                val ex = (cmPos.x + w).toInt().coerceIn(sx + 1, bmp.width)
-                                val ey = (cmPos.y + h).toInt().coerceIn(sy + 1, bmp.height)
+                                // 截屏图是屏幕的 1/2 分辨率：坐标要同比例缩放，否则裁出来是空白
+                                val screenW = cmView.resources.displayMetrics.widthPixels
+                                val k = if (screenW > 0) bmp.width.toFloat() / screenW.toFloat() else 1f
+                                val px = cmPos.x * k
+                                val py = cmPos.y * k
+                                val pw = w * k
+                                val ph = h * k
+                                val sx = px.toInt().coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
+                                val sy = py.toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+                                val ex = (px + pw).toInt().coerceIn(sx + 1, bmp.width)
+                                val ey = (py + ph).toInt().coerceIn(sy + 1, bmp.height)
                                 val src = android.graphics.Rect(sx, sy, ex, ey)
                                 val dst = android.graphics.Rect(0, 0, w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
                                 canvas.nativeCanvas.drawBitmap(bmp, src, dst, null)
@@ -12738,10 +12745,37 @@ internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: 
         // 截屏分辨率减半：全屏 ARGB 一张就 20MB+，再模糊放大容易 OOM
         val capW = (w / 2).coerceAtLeast(1)
         val capH = (h / 2).coerceAtLeast(1)
-        val small0 = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
+            val small0 = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas0 = android.graphics.Canvas(small0)
         canvas0.scale(0.5f, 0.5f)
         decor.draw(canvas0)
+        // API 31+：用 GPU 的 RenderEffect 做模糊（不产生中间 Java 位图，内存几乎不涨）
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val gpuOut = runCatching {
+                val node = android.graphics.RenderNode("bgblur")
+                node.setPosition(0, 0, capW, capH)
+                val rec = node.beginRecording(capW, capH)
+                rec.drawBitmap(small0, 0f, 0f, null)
+                node.endRecording()
+                val r = radius.coerceIn(1, 24).toFloat() * 2f
+                node.setRenderEffect(
+                    android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP)
+                )
+                val out = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
+                val oc = android.graphics.Canvas(out)
+                // 饱和度用 ColorMatrix 保持和 CSS saturate 一致
+                val paint = android.graphics.Paint()
+                paint.colorFilter = android.graphics.ColorMatrixColorFilter(
+                    android.graphics.ColorMatrix().apply { setSaturation(saturation) }
+                )
+                oc.drawRenderNode(node, paint)
+                out
+            }.getOrNull()
+            if (gpuOut != null) {
+                small0.recycle()
+                return gpuOut
+            }
+        }
         val full = small0
         // 降采样 2 倍再模糊
         val sw = (capW / 2).coerceAtLeast(1)
