@@ -319,9 +319,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         withContext(Dispatchers.IO) {
             try {
                 // ① 回收站：只留 1 天
-                ProcessBuilder(suBin(), "--mount-master", "-c",
-                    "find " + (xyWorkRoot + "/xy_trash -mindepth 1 -mtime +1 -exec rm -rf {} + 2>/dev/null || true")
-                    .redirectErrorStream(true).start().waitFor()
+                ProcessBuilder(
+                    suBin(), "--mount-master", "-c",
+                    "find " + xyWorkRoot + "/xy_trash -mindepth 1 -mtime +1 -exec rm -rf {} + 2>/dev/null || true"
+                ).redirectErrorStream(true).start().waitFor()
                 // ② App 缓存：单个日志超过 256KB 就清空，避免无限增长
                 runCatching {
                     appCtx.cacheDir.listFiles()?.forEach { f ->
