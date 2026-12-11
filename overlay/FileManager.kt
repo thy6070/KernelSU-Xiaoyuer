@@ -8898,8 +8898,6 @@ private fun FsRow(
     // 波浪曲线：快起慢收（iOS 那种"荡开"的手感）
     // 丝滑缓动：慢起 → 加速 → 柔收（不用"快起"曲线，避免突兀）
     val waveEase = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
-    // 波浪（淡入）已彻底移除：行永远不透明
-    val rowAlpha: Float = 1f
     // 只有滚动中新出现的行做 0→1 放大；进目录直接 1（波浪已删）
     val rowScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (scrolling) (if (rowVisible) 1f else 0f) else 1f,
