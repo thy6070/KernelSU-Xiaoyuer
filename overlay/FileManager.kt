@@ -8951,9 +8951,11 @@ private fun FsRow(
                 .graphicsLayer {
                     val pressed = if (isPressed) 1.06f else 1f
                     if (animateIn && scrolling) {
-                        // 滚动中新滚出来的行：从本行中间向左右展开，垂直不缩
+                        // 滚动中新滚出来的行：从中间「边放大边向左右延伸」
+                        // 横向 0→1 展开，纵向同步 0.82→1 放大
+                        val grow = 0.82f + 0.18f * rowScale
                         scaleX = pressed * rowScale
-                        scaleY = pressed
+                        scaleY = pressed * grow
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     } else if (animateIn) {
                         // 切目录：整体从小到大
