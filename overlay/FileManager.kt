@@ -2870,8 +2870,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             properties = androidx.compose.ui.window.DialogProperties(
                 dismissOnClickOutside = true,
                 dismissOnBackPress = true,
-                // 窗口 = 卡片大小（模糊由截屏图裁剪，只作用卡片区域）
-                usePlatformDefaultWidth = true,
+                // 全屏窗口：为了铺一层很轻的背景压暗（苹果长按菜单那种）
+                usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false
             )
         ) {
@@ -2898,8 +2898,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
             }
             Box(modifier = Modifier
-                // 窗口=卡片大小，这里不铺满、不压暗
-                .background(Color(0x00000000))
+                .fillMaxSize()
+                // 苹果长按菜单：背景轻微压暗（只一点点，不是全黑）
+                .background(Color(0x1A000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
