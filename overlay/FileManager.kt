@@ -12768,7 +12768,10 @@ internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: 
                 paint.colorFilter = android.graphics.ColorMatrixColorFilter(
                     android.graphics.ColorMatrix().apply { setSaturation(saturation) }
                 )
-                oc.drawRenderNode(node, paint)
+                // drawRenderNode 只收 RenderNode：用 saveLayer 套饱和度
+                val layerId = oc.saveLayer(0f, 0f, capW.toFloat(), capH.toFloat(), paint)
+                oc.drawRenderNode(node)
+                oc.restoreToCount(layerId)
                 out
             }.getOrNull()
             if (gpuOut != null) {
