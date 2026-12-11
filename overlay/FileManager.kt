@@ -2952,9 +2952,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleX = cmScale.value
                         scaleY = cmScale.value
                         alpha = cmAlpha.value
-                        // 动画原点：菜单靠近长按文件的那一侧的底角
-                        // 锚点固定左下角：展开向右上弹出，收起向左下缩回
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
+                        // 窗口已经是卡片大小（居中），原点居中缩放，不再从角落冒出来
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     }
                     .then(
                         if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
