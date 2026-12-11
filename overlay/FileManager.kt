@@ -12731,15 +12731,24 @@ private fun xyBoxBlur(src: IntArray, w: Int, h: Int, r: Int) {
  */
 internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: Int = 10, saturation: Float = 1.8f): android.graphics.Bitmap? {
     return try {
+        // 窗口已销毁/正在结束就别截了（这里最容易闪退）
+        if (activity.isFinishing || activity.isDestroyed) return null
         val decor = activity.window.decorView
+        if (!decor.isAttachedToWindow) return null
         val w = decor.width
         val h = decor.height
         if (w <= 0 || h <= 0) return null
-        val full = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        decor.draw(android.graphics.Canvas(full))
-        // 降采样 4 倍再模糊
-        val sw = (w / 4).coerceAtLeast(1)
-        val sh = (h / 4).coerceAtLeast(1)
+        // 截屏分辨率减半：全屏 ARGB 一张就 20MB+，再模糊放大容易 OOM
+        val capW = (w / 2).coerceAtLeast(1)
+        val capH = (h / 2).coerceAtLeast(1)
+        val small0 = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas0 = android.graphics.Canvas(small0)
+        canvas0.scale(0.5f, 0.5f)
+        decor.draw(canvas0)
+        val full = small0
+        // 降采样 2 倍再模糊
+        val sw = (capW / 2).coerceAtLeast(1)
+        val sh = (capH / 2).coerceAtLeast(1)
         val small = android.graphics.Bitmap.createScaledBitmap(full, sw, sh, true)
         val pixels = IntArray(sw * sh)
         small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
@@ -12747,9 +12756,9 @@ internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: 
         repeat(3) { xyBoxBlur(pixels, sw, sh, r) }   // 三次 box blur ≈ 高斯
         small.setPixels(pixels, 0, sw, 0, 0, sw, sh)
         // 放大回原尺寸
-        val big = android.graphics.Bitmap.createScaledBitmap(small, w, h, true)
-        // 饱和度
-        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val big = android.graphics.Bitmap.createScaledBitmap(small, capW, capH, true)
+        // 饱和度（输出按 capW×capH，卡片绘制时会放大，内存省一半以上）
+        val out = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(out)
         val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
         val cm = android.graphics.ColorMatrix()
