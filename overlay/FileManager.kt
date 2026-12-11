@@ -2870,8 +2870,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             properties = androidx.compose.ui.window.DialogProperties(
                 dismissOnClickOutside = true,
                 dismissOnBackPress = true,
-                // 全屏窗口：用来铺背景压暗遮罩（模糊由截屏图裁剪，只作用卡片区域）
-                usePlatformDefaultWidth = false,
+                // 窗口 = 卡片大小（模糊由截屏图裁剪，只作用卡片区域）
+                usePlatformDefaultWidth = true,
                 decorFitsSystemWindows = false
             )
         ) {
@@ -2898,9 +2898,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
             }
             Box(modifier = Modifier
-                .fillMaxSize()
-                // 背景轻压暗：苹果悬浮菜单那种层次（卡片区域另有模糊）
-                .background(Color(0x2E000000))
+                // 窗口=卡片大小，这里不铺满、不压暗
+                .background(Color(0x00000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
@@ -2965,10 +2964,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
                         else Modifier
                     )
-                    // 苹果那种深而柔的投影
                     .shadow(
-                        28.dp, SmoothCornerShape(14.dp), clip = false,
-                        ambientColor = Color(0xA6000000), spotColor = Color(0xA6000000)
+                        20.dp, SmoothCornerShape(14.dp), clip = false,
+                        ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000)
                     )
                     .clip(SmoothCornerShape(14.dp))
                     .onGloballyPositioned { cmPos = it.positionInWindow() }
