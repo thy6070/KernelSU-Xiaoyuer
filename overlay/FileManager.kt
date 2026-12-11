@@ -5996,7 +5996,8 @@ updScope.launch {
                                         withContext(Dispatchers.IO) {
                                             try {
                                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
-                                                val trash = (xyWorkRoot + "/xy_trash/last")
+                                                // 与备份一致：filesDir/回收站/last（App 私有，su 的 mount-master 看不到）
+                                                val trashDir = java.io.File(appCtx.filesDir, "回收站/last")
                                                 when (op.kind) {
                                                     "delete" -> {
                                                         // 逐个恢复并记录（之前 || true 会吞掉失败，看起来"只恢复了一个"）
@@ -6007,19 +6008,18 @@ updScope.launch {
                                                         op.src.forEachIndexed { idx, src ->
                                                             val name = src.substringAfterLast('/')
                                                             val dir = src.substringBeforeLast('/', "/")
-                                                            val backup = trash + "/" + (idx + 1) + "_" + name
-                                                            val r = try {
-                                                                ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                                    // 目标要写成「目录/原名」：只给目录的话 cp -a 会把 1_名字 原样复制进去，
-                                                                    // 恢复出来的名字带序号前缀 → 看起来「撤回没效果」（文件夹必然如此）
-                                                                    "if [ -e " + q(backup) + " ]; then rm -rf " + q(dir + "/" + name) + " ; cp -a " + q(backup) + " " + q(dir + "/" + name) +
-                                                                        " 2>&1; else echo __SKIP__; fi; test -e " + q(src) + " && echo __OK__")
-                                                                    .redirectErrorStream(true).start()
-                                                            } catch (t: Throwable) { null }
-                                                            val outTxt = r?.let {
-                                                                val o = it.inputStream.bufferedReader().readText(); it.waitFor(); o
-                                                            } ?: ""
-                                                            if (outTxt.contains("__OK__")) {
+                                                            val backup = java.io.File(trashDir, (idx + 1).toString() + "_" + name)
+                                                            val dstFile = java.io.File(dir + "/" + name)
+                                                            // App IO 复制回去（源在 App 私有目录，su 的 mount-master 读不到）
+                                                            val copied = runCatching {
+                                                                if (!backup.exists()) return@runCatching null
+                                                                if (dstFile.exists()) dstFile.deleteRecursively()
+                                                                if (backup.isDirectory) backup.copyRecursively(dstFile, overwrite = true)
+                                                                else { dstFile.parentFile?.mkdirs(); backup.inputStream().use { i -> dstFile.outputStream().use { o -> i.copyTo(o) } } }
+                                                                if (dstFile.exists()) "OK" else "FAIL"
+                                                            }.getOrNull()
+                                                            val outTxt = copied ?: "__SKIP__"
+                                                            if (outTxt == "OK") {
                                                                 okN++
                                                                 detail.append("恢复" + name + "←" + backup + "→" + dir + "/ .OK; ")
                                                             } else if (outTxt.contains("__SKIP__")) {
