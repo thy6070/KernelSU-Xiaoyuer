@@ -8919,9 +8919,9 @@ private fun FsRow(
         animationSpec = tween(420, easing = waveEase),
         label = "rowAlpha"
     )
-    // 入场：从小到大（0.94 → 1），配合淡入，不再用位移
+    // 入场：滚动中新行从「本行中间」向左右展开（0→1 横向）；切目录保留整体缩放
     val rowScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (rowVisible) 1f else 0.90f,
+        targetValue = if (rowVisible) 1f else (if (scrolling) 0f else 0.90f),
         animationSpec = tween(520, easing = waveEase),
         label = "rowScale"
     )
@@ -8949,13 +8949,20 @@ private fun FsRow(
                     onRowPos(coords.positionInWindow().y)
                 }
                 .graphicsLayer {
-                    // 按压放大（1.06） × 入场从小到大（0.94→1）
-                    val sc = (if (isPressed) 1.06f else 1f) * (if (animateIn) rowScale else 1f)
-                    scaleX = sc
-                    scaleY = sc
-                    // 缩放原点：两栏统一（居中偏上），保证左右观感一致
-                    if (animateIn) {
+                    val pressed = if (isPressed) 1.06f else 1f
+                    if (animateIn && scrolling) {
+                        // 滚动中新滚出来的行：从本行中间向左右展开，垂直不缩
+                        scaleX = pressed * rowScale
+                        scaleY = pressed
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                    } else if (animateIn) {
+                        // 切目录：整体从小到大
+                        scaleX = pressed * rowScale
+                        scaleY = pressed * rowScale
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    } else if (isPressed) {
+                        scaleX = pressed
+                        scaleY = pressed
                     }
                 }
                 .then(
