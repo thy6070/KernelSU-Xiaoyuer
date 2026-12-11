@@ -8935,25 +8935,7 @@ private fun FsRow(
                 }
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
-                    val pressed = if (isPressed) 1.06f else 1f
-                    if (animateIn) {
-                        // 切目录：整体从小到大
-                        scaleX = pressed * rowScale
-                        scaleY = pressed * rowScale
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                    } else if (isPressed) {
-                        scaleX = pressed
-                        scaleY = pressed
-                    }
-                }
-                .then(
-                    // 入场模糊：alpha 从 0→1 时 blur 从 5dp→0（API 31+ 生效，低版本自动忽略）
-                    if (animateIn && rowAlpha < 0.98f) {
-                        Modifier.blur(((1f - rowAlpha) * 3f).dp)
-                    } else Modifier
-                )
-                .graphicsLayer {
-                    if (animateIn) alpha = rowAlpha
+                    // 列表入场/按压动画已移除（用户要求重做，只保留消散淡出）
                 }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 // 定位/选中高亮：直角、铺满整行宽度（不做圆角）
