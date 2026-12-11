@@ -320,7 +320,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             try {
                 // ① 回收站：只留 1 天
                 ProcessBuilder(suBin(), "--mount-master", "-c",
-                    "find " + "/sdcard/.xy_trash -mindepth 1 -mtime +1 -exec rm -rf {} + 2>/dev/null || true")
+                    "find " + (xyWorkRoot + "/xy_trash -mindepth 1 -mtime +1 -exec rm -rf {} + 2>/dev/null || true")
                     .redirectErrorStream(true).start().waitFor()
                 // ② App 缓存：单个日志超过 256KB 就清空，避免无限增长
                 runCatching {
@@ -1543,24 +1543,32 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     if (cmd.isNotEmpty()) {
                         if (op == "delete") {
-                            // 只保留本次备份：先清空回收站再备份
-                            val trash = "/sdcard/.xy_trash/last"
-                            // 逐个备份：必须显式指定目标路径（只给目录会让目录嵌套成 trash/name/name，撤回就对不上）
-                            val prep = "rm -rf " + q(trash) + " ; mkdir -p " + q(trash) + " ; " +
-                                "i=0; for f in " + list + "; do i=\$((i+1)); " +
-                                "n=\$(basename \"\$f\"); t=" + q(trash) + "/\"\$i\"_\"\$n\" ; " +
-                                "rm -rf \"\$t\" 2>/dev/null ; " +
-                                "if cp -a \"\$f\" \"\$t\" 2>/dev/null; then echo \"备份 \$n .OK\"; " +
-                                "else echo \"备份 \$n .NO\"; fi; done ; " +
-                                "echo '--回收站内容--' ; ls -la " + q(trash) + " 2>&1"
-                            val prepOut = ProcessBuilder(suBin(), "--mount-master", "-c", prep)
-                                .redirectErrorStream(true).start()
-                            val prepTxt = prepOut.inputStream.bufferedReader().readText()
-                            prepOut.waitFor()
+                            // 备份走 App 自己的 IO：app 进程能读 /sdcard、能写私有 cache，
+                            // 而 su --mount-master 的命名空间里看不到 App 私有目录（之前备份一直失败）
+                            val trash = java.io.File(appCtx.filesDir, "回收站/last")
+                            runCatching {
+                                trash.deleteRecursively()
+                                trash.mkdirs()
+                            }
+                            val prepLog = StringBuilder()
+                            paths.forEachIndexed { idx, srcPath0 ->
+                                val f = java.io.File(srcPath0)
+                                val dst = java.io.File(trash, (idx + 1).toString() + "_" + f.name)
+                                val ok = runCatching {
+                                    if (f.isDirectory) {
+                                        f.copyRecursively(dst, overwrite = true)
+                                    } else {
+                                        dst.parentFile?.mkdirs()
+                                        f.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+                                    }
+                                    true
+                                }.getOrDefault(false)
+                                prepLog.append("备份 ").append(f.name).append(if (ok) " .OK | " else " .NO | ")
+                            }
                             runCatching {
                                 java.io.File("/sdcard/撤回日志.txt").appendText(
                                     java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
-                                    " 备份(" + paths.size + "项): " + prepTxt.replace("\n", " | ") + "\n")
+                                    " 备份(" + paths.size + "项): " + prepLog + "\n")
                             }
                         }
                         // 删除不弹抽屉（撤回靠胶囊图标）；其他操作才显示日志
@@ -1701,8 +1709,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         "rename" -> "mv -f " + q(srcPath) + " " + q(dir + "/" + arg)
                         // 备份 + 删除合并到同一条 su -c 里（原来分两次启动 su，延迟 400ms+）
-                        "delete" -> "rm -rf " + q("/sdcard/.xy_trash/last") + " ; mkdir -p " + q("/sdcard/.xy_trash/last") + " ; " +
-                            "cp -a " + q(srcPath) + " " + q("/sdcard/.xy_trash/last") + "/ 2>/dev/null ; rm -rf " + q(srcPath)
+                        "delete" -> "rm -rf " + q((xyWorkRoot + "/xy_trash/last")) + " ; mkdir -p " + q((xyWorkRoot + "/xy_trash/last")) + " ; " +
+                            "cp -a " + q(srcPath) + " " + q((xyWorkRoot + "/xy_trash/last")) + "/ 2>/dev/null ; rm -rf " + q(srcPath)
                         "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
                         "edit" -> "chmod 644 " + q(srcPath)
                         else -> ""
@@ -5984,7 +5992,7 @@ updScope.launch {
                                         withContext(Dispatchers.IO) {
                                             try {
                                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
-                                                val trash = "/sdcard/.xy_trash/last"
+                                                val trash = (xyWorkRoot + "/xy_trash/last")
                                                 when (op.kind) {
                                                     "delete" -> {
                                                         // 逐个恢复并记录（之前 || true 会吞掉失败，看起来"只恢复了一个"）
