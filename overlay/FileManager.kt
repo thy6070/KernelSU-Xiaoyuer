@@ -8483,7 +8483,7 @@ private fun BrowserPane(
                         val dir = if (idx >= lastIndex) 1f else -1f
                         lastIndex = idx
                         tiltTarget.animateTo(
-                            dir * 2.2f,
+                            dir * 6.5f,
                             androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.LinearEasing)
                         )
                     } else {
@@ -8500,8 +8500,8 @@ private fun BrowserPane(
                 .fillMaxSize()
                 .graphicsLayer {
                     rotationZ = tiltTarget.value
-                    // 轻微的 3D 透视，像纸被拉着滑
-                    rotationX = tiltTarget.value * 0.35f
+                    // 3D 透视：滑动时整列像纸被拉着滑
+                    rotationX = tiltTarget.value * 0.6f
                     cameraDistance = 12f * density
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                 }
@@ -8965,14 +8965,7 @@ private fun FsRow(
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
                     val pressed = if (isPressed) 1.06f else 1f
-                    if (animateIn && scrolling) {
-                        // 滚动中新滚出来的行：从中间「边放大边向左右延伸」
-                        // 横向 0→1 展开，纵向同步 0.82→1 放大
-                        val grow = 0.82f + 0.18f * rowScale
-                        scaleX = pressed * rowScale
-                        scaleY = pressed * grow
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                    } else if (animateIn) {
+                    if (animateIn) {
                         // 切目录：整体从小到大
                         scaleX = pressed * rowScale
                         scaleY = pressed * rowScale
