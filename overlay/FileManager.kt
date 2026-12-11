@@ -8898,15 +8898,11 @@ private fun FsRow(
     // 波浪曲线：快起慢收（iOS 那种"荡开"的手感）
     // 丝滑缓动：慢起 → 加速 → 柔收（不用"快起"曲线，避免突兀）
     val waveEase = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
-    val rowAlpha by androidx.compose.animation.core.animateFloatAsState(
-        // 滚动中出现的行不做淡入（波浪感就是淡入+错开造成的）
-        targetValue = if (scrolling) 1f else (if (rowVisible) 1f else 0f),
-        animationSpec = tween(420, easing = waveEase),
-        label = "rowAlpha"
-    )
-    // 滚动中出现的行：从本行中心 0% 放大到 100%（不做淡入/不错开）；切目录走 0.90→1
+    // 波浪（淡入）已彻底移除：行永远不透明
+    val rowAlpha: Float = 1f
+    // 只有滚动中新出现的行做 0→1 放大；进目录直接 1（波浪已删）
     val rowScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (scrolling) (if (rowVisible) 1f else 0f) else (if (rowVisible) 1f else 0.90f),
+        targetValue = if (scrolling) (if (rowVisible) 1f else 0f) else 1f,
         animationSpec = tween(520, easing = waveEase),
         label = "rowScale"
     )
@@ -8917,8 +8913,8 @@ private fun FsRow(
             val rel = if (scrolling) 0 else (index - animBase()).coerceAtLeast(0)
             // 进入/返回之后的 1.5 秒内：所有行按行号完整错开（波浪铺到尾）
             // 只有之后的滚动中新滚出来的行才压扁，不拖沓
-            val justEntered = System.currentTimeMillis() - dirEnterAt < 1500L
-            val d = if (scrolling) 0L else if (justEntered) rel * 32L else rel.coerceIn(0, 3) * 8L
+            // 波浪错开已删：不再延迟
+            val d = 0L
             kotlinx.coroutines.delay(d)
             rowVisible = true
         }
