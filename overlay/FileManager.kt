@@ -8472,6 +8472,8 @@ private fun BrowserPane(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                // 列表区域底色和整体一致（iOS 设置那种浅灰白），别的地方露白会突兀
+                .background(Color(0xFFF2F2F7))
                 .nestedScroll(pullConn)
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -8546,7 +8548,8 @@ private fun BrowserPane(
                 onRowPos = { y -> onRowPos(rowPath, y) },
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
-                scrolling = listState.isScrollInProgress,
+                // 进目录 1.6 秒内 = 波浪入场；之后（滚动）一律 0→1 放大
+                scrolling = !rowAnimWindow,
                 // 用「离开该目录时记录的第一行」当基准：同步可取，
                 // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
                 realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
