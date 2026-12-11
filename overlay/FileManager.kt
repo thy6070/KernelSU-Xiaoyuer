@@ -8901,9 +8901,9 @@ private fun FsRow(
         animationSpec = tween(420, easing = waveEase),
         label = "rowAlpha"
     )
-    // 滚动中出现的行完全不做动画（直接出现）；切目录才走 0.90→1
+    // 滚动中出现的行：从本行中心 0% 放大到 100%（不做淡入/不错开）；切目录走 0.90→1
     val rowScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (scrolling) 1f else (if (rowVisible) 1f else 0.90f),
+        targetValue = if (scrolling) (if (rowVisible) 1f else 0f) else (if (rowVisible) 1f else 0.90f),
         animationSpec = tween(520, easing = waveEase),
         label = "rowScale"
     )
