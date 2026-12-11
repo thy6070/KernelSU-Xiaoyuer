@@ -179,6 +179,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -2914,7 +2915,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 关键：等第一帧布局完成（窗口位置/尺寸定下来）再开始动画，
             // 否则首帧窗口还在默认位置 → 先闪一下右下角再回中间
             LaunchedEffect(Unit) {
-                kotlinx.coroutines.withFrameNanos { }      // 等布局+绘制一帧
+                withFrameNanos { }      // 等布局+绘制一帧
                 kotlinx.coroutines.delay(16)
                 cmScale.animateTo(
                     1f,
@@ -2922,7 +2923,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 )
             }
             LaunchedEffect(Unit) {
-                kotlinx.coroutines.withFrameNanos { }
+                withFrameNanos { }
                 cmAlpha.animateTo(1f, tween(140))
             }
             // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
@@ -5997,7 +5998,8 @@ updScope.launch {
                                             try {
                                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
                                                 // 与备份一致：filesDir/回收站/last（App 私有，su 的 mount-master 看不到）
-                                                val trashDir = java.io.File(appCtx.filesDir, "回收站/last")
+                                                val ctx = navCtx.applicationContext
+                                                val trashDir = java.io.File(ctx.filesDir, "回收站/last")
                                                 when (op.kind) {
                                                     "delete" -> {
                                                         // 逐个恢复并记录（之前 || true 会吞掉失败，看起来"只恢复了一个"）
@@ -6033,9 +6035,7 @@ updScope.launch {
                                                         }
                                                         // 只有全部成功才清回收站（否则保留，能再试）
                                                         if (failN == 0) {
-                                                            ProcessBuilder(suBin(), "--mount-master", "-c",
-                                                                "rm -rf " + q(trash))
-                                                                .redirectErrorStream(true).start().waitFor()
+                                                            runCatching { trashDir.deleteRecursively() }
                                                         }
                                                         runCatching {
                                                             java.io.File("/sdcard/撤回日志.txt").appendText(
