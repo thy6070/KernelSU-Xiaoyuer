@@ -2960,10 +2960,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
                         else Modifier
                     )
-                    // 外投影：0 12px 30px -8px rgba(0,0,0,.48)
+                    // 外投影加厚：让卡片真的“浮”在背景上（原来是同一亮度贴在上面）
                     .shadow(
-                        12.dp, SmoothCornerShape(14.dp), clip = false,
-                        ambientColor = Color(0x7A000000), spotColor = Color(0x7A000000)
+                        20.dp, SmoothCornerShape(14.dp), clip = false,
+                        ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000)
                     )
                     .clip(SmoothCornerShape(14.dp))
                     .onGloballyPositioned { cmPos = it.positionInWindow() }
@@ -2983,8 +2983,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 canvas.nativeCanvas.drawBitmap(bmp, src, dst, null)
                             }
                         }
-                        // 半透明白：rgba(255,255,255,.48)
-                        drawRect(Color(0x7AFFFFFF))
+                        // 半透明白：比背景更亮，才有“浮起来”的层次
+                        drawRect(Color(0xC7FFFFFF))
                         // inset 0 1.2px 1.6px rgba(255,255,255,.30)
                         drawRect(
                             brush = androidx.compose.ui.graphics.Brush.verticalGradient(
