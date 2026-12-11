@@ -8476,10 +8476,37 @@ private fun BrowserPane(
                     }
             )
         }
+        // 滚动动画：滑动时整列沿方向轻微倾斜，松手弹回居中
+        val tiltAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+        var tiltLastIndex by remember { mutableStateOf(0) }
+        LaunchedEffect(listState) {
+            snapshotFlow { listState.firstVisibleItemIndex to listState.isScrollInProgress }
+                .collect { (idx, scrolling) ->
+                    if (scrolling) {
+                        val dir = if (idx >= tiltLastIndex) 1f else -1f
+                        tiltLastIndex = idx
+                        tiltAnim.animateTo(
+                            dir * 3.5f,
+                            androidx.compose.animation.core.tween(110, easing = androidx.compose.animation.core.LinearEasing)
+                        )
+                    } else {
+                        tiltAnim.animateTo(
+                            0f,
+                            androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 300f)
+                        )
+                    }
+                }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    rotationZ = tiltAnim.value
+                    rotationX = tiltAnim.value * 0.4f
+                    cameraDistance = 14f * density
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                }
                 .nestedScroll(pullConn)
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -8908,7 +8935,7 @@ private fun FsRow(
         animationSpec = tween(420, easing = waveEase),
         label = "rowAlpha"
     )
-    // 入场：滚动中新行从「本行中间」向左右展开（0→1 横向）；切目录保留整体缩放
+    // 入场：滚动中新行从「本行中心」的 0% 延伸到 100%；切目录沿用 0.90→1
     val rowScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (rowVisible) 1f else (if (scrolling) 0f else 0.90f),
         animationSpec = tween(520, easing = waveEase),
@@ -8939,7 +8966,12 @@ private fun FsRow(
                 }
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
-                    // 列表入场/按压动画已移除（用户要求重做，只保留消散淡出）
+                    if (animateIn) {
+                        // 新行：从本行中心 50% → 100% 向四周放大
+                        scaleX = rowScale
+                        scaleY = rowScale
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                    }
                 }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 // 定位/选中高亮：直角、铺满整行宽度（不做圆角）
