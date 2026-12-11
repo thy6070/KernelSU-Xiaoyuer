@@ -2910,14 +2910,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 从长按位置（右下角）展开：scale 0.86 → 1 + 淡入
             val cmScale = remember { androidx.compose.animation.core.Animatable(0.84f) }
             val cmAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+            // 关键：等第一帧布局完成（窗口位置/尺寸定下来）再开始动画，
+            // 否则首帧窗口还在默认位置 → 先闪一下右下角再回中间
             LaunchedEffect(Unit) {
-                // iOS 那种丝滑：轻阻尼弹簧，从左下角向右上弹出
+                kotlinx.coroutines.withFrameNanos { }      // 等布局+绘制一帧
+                kotlinx.coroutines.delay(16)
                 cmScale.animateTo(
                     1f,
                     androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f)
                 )
             }
             LaunchedEffect(Unit) {
+                kotlinx.coroutines.withFrameNanos { }
                 cmAlpha.animateTo(1f, tween(140))
             }
             // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
