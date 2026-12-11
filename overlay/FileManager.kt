@@ -8472,39 +8472,10 @@ private fun BrowserPane(
                     }
             )
         }
-        // iOS 那种滑动动效：滚动时整列沿滑动方向轻微倾斜，松手自动回正
-        val tiltTarget = remember { androidx.compose.animation.core.Animatable(0f) }
-        var lastIndex by remember { mutableStateOf(0) }
-        LaunchedEffect(listState) {
-            snapshotFlow { listState.firstVisibleItemIndex to listState.isScrollInProgress }
-                .collect { (idx, scrolling) ->
-                    if (scrolling) {
-                        // 往下滑（index 增大）：整列向右倾；往上滑：向左倾
-                        val dir = if (idx >= lastIndex) 1f else -1f
-                        lastIndex = idx
-                        tiltTarget.animateTo(
-                            dir * 6.5f,
-                            androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.LinearEasing)
-                        )
-                    } else {
-                        tiltTarget.animateTo(
-                            0f,
-                            androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 260f)
-                        )
-                    }
-                }
-        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    rotationZ = tiltTarget.value
-                    // 3D 透视：滑动时整列像纸被拉着滑
-                    rotationX = tiltTarget.value * 0.6f
-                    cameraDistance = 12f * density
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                }
                 .nestedScroll(pullConn)
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
