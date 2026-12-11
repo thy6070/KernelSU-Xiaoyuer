@@ -9018,6 +9018,15 @@ private fun FsRow(
                 fontFamily = AppFontFamily,
                 color = Color(TEXT_COLOR)
             )
+            // 文件夹：右侧 iOS 那种进入箭头
+            if (isDir) {
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = Color(0x33000000),
+                    modifier = Modifier.padding(start = 4.dp, end = 6.dp).size(18.dp)
+                )
+            }
             // 文件大小：极淡的小字（不抢文件名视线）；点它也能多选
             if (!isDir && sizeText.isNotEmpty()) {
                 Text(
