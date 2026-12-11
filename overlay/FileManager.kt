@@ -2911,21 +2911,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 不铺截图/不压暗（长按时只放大那一行，背景保持原样清晰）
             // 菜单贴在长按行的分割线附近：优先下方，空间不够则上方，避免遮住放大的行
             // 从长按位置（右下角）展开：scale 0.86 → 1 + 淡入
-            val cmScale = remember { androidx.compose.animation.core.Animatable(0.84f) }
+            // 不做缩放动画（之前会先闪在角落再回中间）：只做淡入，窗口位置稳定后出现
+            val cmScale = remember { androidx.compose.animation.core.Animatable(1f) }
             val cmAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
-            // 关键：等第一帧布局完成（窗口位置/尺寸定下来）再开始动画，
-            // 否则首帧窗口还在默认位置 → 先闪一下右下角再回中间
             LaunchedEffect(Unit) {
-                withFrameNanos { }      // 等布局+绘制一帧
-                kotlinx.coroutines.delay(16)
-                cmScale.animateTo(
-                    1f,
-                    androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f)
-                )
-            }
-            LaunchedEffect(Unit) {
-                withFrameNanos { }
-                cmAlpha.animateTo(1f, tween(140))
+                kotlinx.coroutines.delay(32)   // 等窗口布局稳定
+                cmAlpha.animateTo(1f, tween(120))
             }
             // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
             LaunchedEffect(ctxMenuClosing) {
@@ -8477,37 +8468,10 @@ private fun BrowserPane(
                     }
             )
         }
-        // 滚动动画：滑动时整列沿方向轻微倾斜，松手弹回居中
-        val tiltAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-        var tiltLastIndex by remember { mutableStateOf(0) }
-        LaunchedEffect(listState) {
-            snapshotFlow { listState.firstVisibleItemIndex to listState.isScrollInProgress }
-                .collect { (idx, scrolling) ->
-                    if (scrolling) {
-                        val dir = if (idx >= tiltLastIndex) 1f else -1f
-                        tiltLastIndex = idx
-                        tiltAnim.animateTo(
-                            dir * 3.5f,
-                            androidx.compose.animation.core.tween(110, easing = androidx.compose.animation.core.LinearEasing)
-                        )
-                    } else {
-                        tiltAnim.animateTo(
-                            0f,
-                            androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 300f)
-                        )
-                    }
-                }
-        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    rotationZ = tiltAnim.value
-                    rotationX = tiltAnim.value * 0.4f
-                    cameraDistance = 14f * density
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                }
                 .nestedScroll(pullConn)
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
