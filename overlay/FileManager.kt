@@ -6127,8 +6127,8 @@ updScope.launch {
                         .animateContentSize(animationSpec = tween(340, easing = zyEase))
                 ) {
 
-                // 有撤回事件时也要显示导航图标（撤回按钮是独立浮层，不占这里）
-                if (navTarget == null) Row(
+                // 只显示撤回面板时不带导航图标（undoPanelOnly）；长按进来（导航模式）才显示
+                if (navTarget == null && !undoPanelOnly) Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
