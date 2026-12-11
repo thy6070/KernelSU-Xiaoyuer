@@ -857,8 +857,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
-    // 纯白背景（已删除自定义背景功能）
-    Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
+    // 背景：iOS 设置那种干净的浅灰白
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
