@@ -8908,6 +8908,12 @@ private fun FsRow(
 ) {
 
     val dissolving = fullPath in DustState.paths
+    // 消散：整行同步淡出（粒子之外再保一层可见效果，避免只有细小粒子看不清）
+    val dissolveAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (dissolving) 0f else 1f,
+        animationSpec = tween(720, easing = androidx.compose.animation.core.LinearEasing),
+        label = "dissolveAlpha"
+    )
     // 调试：确认这一行有没有被标记成「消散中」
     if (dissolving) {
         android.util.Log.e("FPSD", "FsRow dissolving: " + fullPath)
@@ -8956,6 +8962,7 @@ private fun FsRow(
                     onRowPos(coords.positionInWindow().y)
                 }
                 .graphicsLayer {
+                    if (dissolving) alpha = dissolveAlpha
                     val pressed = if (isPressed) 1.06f else 1f
                     if (animateIn && scrolling) {
                         // 滚动中新滚出来的行：从中间「边放大边向左右延伸」
