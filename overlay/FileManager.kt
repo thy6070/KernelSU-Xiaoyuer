@@ -2884,7 +2884,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 val act = xyFindActivity(cmView.context)
                 if (act != null) {
                     cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        runCatching { xyCaptureBlurredBackground(act, radius = 10, saturation = 1.8f) }.getOrNull()
+                        runCatching { xyCaptureBlurredBackground(act, radius = 5, saturation = 1.8f) }.getOrNull()
                     }
                 }
             }
