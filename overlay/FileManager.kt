@@ -2921,18 +2921,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
             LaunchedEffect(ctxMenuClosing) {
                 if (ctxMenuClosing) {
-                    // 收起：iOS 式干脆（160ms，轻微加速）
-                    kotlinx.coroutines.coroutineScope {
-                        launch {
-                            cmScale.animateTo(
-                                0.7f,
-                                tween(160, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-                            )
-                        }
-                        launch {
-                            cmAlpha.animateTo(0f, tween(160, easing = androidx.compose.animation.core.FastOutLinearInEasing))
-                        }
-                    }
+                    // 关闭直接退（之前还做缩放动画，Dialog 要销毁时还在驱动 Animatable，是闪退嫌疑）
                     ctxMenuClosing = false
                     ctxMenuPath = null
                 }
@@ -12750,36 +12739,6 @@ internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: 
         val canvas0 = android.graphics.Canvas(small0)
         canvas0.scale(0.5f, 0.5f)
         decor.draw(canvas0)
-        // API 31+：用 GPU 的 RenderEffect 做模糊（不产生中间 Java 位图，内存几乎不涨）
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            val gpuOut = runCatching {
-                val node = android.graphics.RenderNode("bgblur")
-                node.setPosition(0, 0, capW, capH)
-                val rec = node.beginRecording(capW, capH)
-                rec.drawBitmap(small0, 0f, 0f, null)
-                node.endRecording()
-                val r = radius.coerceIn(1, 24).toFloat() * 2f
-                node.setRenderEffect(
-                    android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP)
-                )
-                val out = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
-                val oc = android.graphics.Canvas(out)
-                // 饱和度用 ColorMatrix 保持和 CSS saturate 一致
-                val paint = android.graphics.Paint()
-                paint.colorFilter = android.graphics.ColorMatrixColorFilter(
-                    android.graphics.ColorMatrix().apply { setSaturation(saturation) }
-                )
-                // drawRenderNode 只收 RenderNode：用 saveLayer 套饱和度
-                val layerId = oc.saveLayer(0f, 0f, capW.toFloat(), capH.toFloat(), paint)
-                oc.drawRenderNode(node)
-                oc.restoreToCount(layerId)
-                out
-            }.getOrNull()
-            if (gpuOut != null) {
-                small0.recycle()
-                return gpuOut
-            }
-        }
         val full = small0
         // 降采样 2 倍再模糊
         val sw = (capW / 2).coerceAtLeast(1)
