@@ -8516,7 +8516,9 @@ private fun BrowserPane(
                 if (multiMode) { multiMode = false; onMultiDeselect("") }
                 else onNavigate(parent)
             }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                // 高度贴着文字：比 17sp 文字略高一点（不再是 12dp 上下留白）
+                .padding(horizontal = 14.dp, vertical = 3.dp)
+                .heightIn(min = 30.dp),
             // 右栏整体靠右显示（iOS 双栏拿它那种对称）
             horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
