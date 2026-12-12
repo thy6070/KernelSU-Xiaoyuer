@@ -2895,8 +2895,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             LaunchedEffect(cmPath) {
                 val act = xyFindActivity(cmView.context)
                 if (act != null) {
-                    cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        runCatching { xyCaptureBlurredBackground(act, radius = 10, saturation = 1.8f) }.getOrNull()
+                    // 截屏（View.draw）必须在主线程；模糊再扔后台，避免线程不安全导致闪退
+                    val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
+                    }
+                    if (raw != null) {
+                        cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            runCatching { xyBlurBitmap(raw, radius = 10, saturation = 1.8f) }.getOrNull()
+                        }
                     }
                 }
             }
@@ -12724,22 +12730,34 @@ private fun xyBoxBlur(src: IntArray, w: Int, h: Int, r: Int) {
  * 截取当前 Activity 背景并做「模糊 + 饱和度」，返回原尺寸位图（失败返回 null）。
  * radius 建议 8~14（对应浏览器 blur(18~22px) 的观感），saturation 1.8 对齐 saturate(180%)
  */
-internal fun xyCaptureBlurredBackground(activity: android.app.Activity, radius: Int = 10, saturation: Float = 1.8f): android.graphics.Bitmap? {
+/** 只截屏（必须在主线程调用），分辨率减半 */
+internal fun xyCaptureActivityBitmap(activity: android.app.Activity): android.graphics.Bitmap? {
     return try {
-        // 窗口已销毁/正在结束就别截了（这里最容易闪退）
         if (activity.isFinishing || activity.isDestroyed) return null
         val decor = activity.window.decorView
         if (!decor.isAttachedToWindow) return null
         val w = decor.width
         val h = decor.height
         if (w <= 0 || h <= 0) return null
-        // 截屏分辨率减半：全屏 ARGB 一张就 20MB+，再模糊放大容易 OOM
         val capW = (w / 2).coerceAtLeast(1)
         val capH = (h / 2).coerceAtLeast(1)
-            val small0 = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas0 = android.graphics.Canvas(small0)
-        canvas0.scale(0.5f, 0.5f)
-        decor.draw(canvas0)
+        val bmp = android.graphics.Bitmap.createBitmap(capW, capH, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.scale(0.5f, 0.5f)
+        decor.draw(c)
+        bmp
+    } catch (t: Throwable) {
+        null
+    }
+}
+
+/** 模糊 + 饱和度（纯计算，可放后台线程） */
+internal fun xyBlurBitmap(src: android.graphics.Bitmap, radius: Int = 10, saturation: Float = 1.8f): android.graphics.Bitmap? {
+    return try {
+        val capW = src.width
+        val capH = src.height
+        if (capW <= 0 || capH <= 0) return null
+        val small0 = src
         val full = small0
         // 降采样 2 倍再模糊
         val sw = (capW / 2).coerceAtLeast(1)
