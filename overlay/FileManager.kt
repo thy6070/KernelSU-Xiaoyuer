@@ -8491,28 +8491,25 @@ private fun BrowserPane(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 返回上一级：iOS 那种左箭头
+                // 返回箭头 + 当前路径同一行（iOS 导航标题）
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
                     contentDescription = "上一级",
                     tint = Color(0xFF007AFF),
                     modifier = Modifier.size(22.dp)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = path,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF007AFF),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
+                )
             }
-            // 当前路径小字：左栏左上角，右栏右上角
-            // 路径文字：和返回箭头同尺寸、同颜色（iOS 那种导航标题）
-            Text(
-                text = path,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 0.dp),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFF007AFF),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
-            )
             if (entries.isNotEmpty()) {
                 Box(
                     modifier = Modifier
