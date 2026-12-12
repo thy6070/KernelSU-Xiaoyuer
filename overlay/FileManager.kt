@@ -863,8 +863,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
-    // KSU 同款模糊：内容层挂 layerBackdrop，浮层/返回行用 textureBlur 采样（GPU，不占 Java 堆）
-    val blurBackdrop = me.weishu.kernelsu.ui.util.rememberBlurBackdrop(true)
+    // KSU 同款模糊：自己建 LayerBackdrop（不用 KSU 那个 helper，它依赖 MiuixTheme 主题色）
+    val blurBackdrop = if (top.yukonga.miuix.kmp.shader.isRenderEffectSupported()) {
+        top.yukonga.miuix.kmp.blur.rememberLayerBackdrop {
+            drawRect(Color(0xFFF2F2F7))
+            drawContent()
+        }
+    } else null
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         Box(
