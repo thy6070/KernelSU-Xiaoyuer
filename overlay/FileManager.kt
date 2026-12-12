@@ -8938,8 +8938,20 @@ private fun FsRow(
                     }
                 }
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                // 定位/选中高亮：直角、铺满整行宽度（不做圆角）
                 .fillMaxWidth()
+                // 列表第一行圆左上/右上，最后一行圆左下/右下（iOS 连续曲率）
+                .clip(
+                    when {
+                        isLast && index == 0 -> SmoothCornerShape(12.dp)
+                        index == 0 -> androidx.compose.foundation.shape.RoundedCornerShape(
+                            topStart = 12.dp, topEnd = 12.dp
+                        )
+                        isLast -> androidx.compose.foundation.shape.RoundedCornerShape(
+                            bottomStart = 12.dp, bottomEnd = 12.dp
+                        )
+                        else -> androidx.compose.ui.graphics.RectangleShape
+                    }
+                )
                 .background(
                     if (multiSelected) Color(0x88FF69B4)
                     else if (highlight != null && (highlight == fullPath || highlight == name)) Color(0x4D007AFF)
