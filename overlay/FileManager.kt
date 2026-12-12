@@ -1566,19 +1566,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 trash.mkdirs()
                             }
                             val prepLog = StringBuilder()
-                            paths.forEachIndexed { idx, srcPath0 ->
-                                val f = java.io.File(srcPath0)
-                                val dst = java.io.File(trash, (idx + 1).toString() + "_" + f.name)
-                                val ok = runCatching {
-                                    if (f.isDirectory) {
-                                        f.copyRecursively(dst, overwrite = true)
-                                    } else {
-                                        dst.parentFile?.mkdirs()
-                                        f.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
-                                    }
-                                    true
-                                }.getOrDefault(false)
-                                prepLog.append("备份 ").append(f.name).append(if (ok) " .OK | " else " .NO | ")
+                            // 用 su 备份：App 自己读 /sdcard 需要「所有文件访问」权限，没授权就静默失败；
+                            // su 既能读 /sdcard，也能写 App 私有目录（不带 --mount-master，命名空间一致）
+                            runCatching {
+                                fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
+                                val sb = StringBuilder("i=0; ")
+                                paths.forEach { sp ->
+                                    sb.append("i=\$((i+1)); n=\$(basename ").append(q(sp)).append("); ")
+                                        .append("cp -a ").append(q(sp)).append(" ").append(q(trash.absolutePath + "/"))
+                                        .append("\"\$i\"_\"\$n\" 2>/dev/null && echo \"备份 \$n .OK\" || echo \"备份 \$n .NO\"; ")
+                                }
+                                val pr = ProcessBuilder(suBin(), "-c", sb.toString())
+                                    .redirectErrorStream(true).start()
+                                prepLog.append(pr.inputStream.bufferedReader().readText().replace("\n", " | "))
+                                pr.waitFor()
                             }
                             runCatching {
                                 java.io.File("/sdcard/撤回日志.txt").appendText(
