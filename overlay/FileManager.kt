@@ -8522,16 +8522,6 @@ private fun BrowserPane(
                 textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
             )
         }
-        if (entries.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp)
-                    .height(0.33.dp)
-                    // 白底下用深色分割线
-                    .background(Color(0x22000000))
-            )
-        }
         }
         LazyColumn(
             state = listState,
