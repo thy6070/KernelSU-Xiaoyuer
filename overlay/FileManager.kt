@@ -8476,9 +8476,6 @@ private fun BrowserPane(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
-                // iOS 设置那种整块白色圆角卡片：行和分割线都在卡里，外面才是灰底
-                .clip(SmoothCornerShape(12.dp))
-                .background(Color.White)
                 .nestedScroll(pullConn),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
@@ -8947,7 +8944,7 @@ private fun FsRow(
                     if (multiSelected) Color(0x88FF69B4)
                     else if (highlight != null && (highlight == fullPath || highlight == name)) Color(0x4D007AFF)
                     else if (isPressed) Color(0x1F000000)   // 按压态：淡灰底
-                    else Color.Transparent
+                    else Color.White                        // 白底跟着行一起滚（iOS 那种整块白卡效果）
                 )
                 // 右侧不留内边距：大小/时间小字正好贴在分割线尽头
                 .padding(start = 16.dp, end = 2.dp, top = 9.dp, bottom = 9.dp),  // iOS 44dp 行高
