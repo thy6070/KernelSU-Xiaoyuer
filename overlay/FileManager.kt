@@ -860,6 +860,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
+    // KSU 同款模糊：内容层挂 layerBackdrop，浮层用 textureBlur 采样（GPU，不占 Java 堆）
+    val blurBackdrop = me.weishu.kernelsu.ui.util.rememberBlurBackdrop(true)
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         Box(
@@ -870,7 +872,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     if (panel || termFull || editPath != null || previewPath != null) 15.dp else 0.dp
                 )
         ) {
-    Row(modifier = Modifier.fillMaxSize()) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier)
+    ) {
         key(leftPath) {
             BrowserPane(
                 path = leftPath,
