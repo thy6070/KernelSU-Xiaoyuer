@@ -135,7 +135,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -180,6 +179,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -8475,7 +8476,7 @@ private fun BrowserPane(
                 .nestedScroll(pullConn),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-        stickyHeader {
+        item {
             Column(
                 modifier = Modifier.then(
                     if (blurBackdrop != null) {
