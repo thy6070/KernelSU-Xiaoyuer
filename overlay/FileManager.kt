@@ -881,7 +881,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 )
         ) {
     Row(modifier = Modifier.fillMaxSize()) {
-        key(leftPath) {
+        // 不再 key(path) 包裹：那会强制重建面板，AnimatedContent 永远没有转场
+        run {
             BrowserPane(
                 blurBackdrop = blurBackdrop,
                 path = leftPath,
@@ -1012,7 +1013,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             )
         }
         Column(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0xFF4A4A4A))) {}
-        key(rightPath) {
+        run {
             BrowserPane(
                 blurBackdrop = blurBackdrop,
                 path = rightPath,
