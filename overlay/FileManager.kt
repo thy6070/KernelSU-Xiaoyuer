@@ -8488,15 +8488,31 @@ private fun BrowserPane(
                         colors = top.yukonga.miuix.kmp.blur.BlurColors(
                             blendColors = listOf(
                                 top.yukonga.miuix.kmp.blur.BlendColorEntry(
-                                    // 70% 白：比之前更白一些（48% 在灰底上会发灰）
-                                    color = Color(0xB3FFFFFF)
+                                    // 和长按弹窗完全同款：48% 白
+                                    color = Color(0x7AFFFFFF)
                                 ),
                             ),
                         ),
                     )
                 } else Modifier.background(Color(0x7AFFFFFF))
             )
-                // 顶栏不做内高光/内阴影（会显出色差），只要干净的一层玻璃
+                // 和长按弹窗完全同款：顶部内高光 + 底部内阴影 + 1px 白描边
+                .drawBehind {
+                    val h = size.height
+                    drawLine(
+                        color = Color(0x4DFFFFFF),
+                        start = androidx.compose.ui.geometry.Offset(0f, 0.9.dp.toPx()),
+                        end = androidx.compose.ui.geometry.Offset(size.width, 0.9.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color(0x14FFFFFF),
+                        start = androidx.compose.ui.geometry.Offset(0f, h - 1f),
+                        end = androidx.compose.ui.geometry.Offset(size.width, h - 1f),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+                }
+                .border(1.dp, Color(0x24FFFFFF))
         ) {
         Row(
             modifier = Modifier
