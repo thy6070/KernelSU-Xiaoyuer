@@ -8488,8 +8488,8 @@ private fun BrowserPane(
                         colors = top.yukonga.miuix.kmp.blur.BlurColors(
                             blendColors = listOf(
                                 top.yukonga.miuix.kmp.blur.BlendColorEntry(
-                                    // 和长按弹窗一致的 48% 白（能透出模糊）
-                                    color = Color(0x7AFFFFFF)
+                                    // 70% 白：比之前更白一些（48% 在灰底上会发灰）
+                                    color = Color(0xB3FFFFFF)
                                 ),
                             ),
                         ),
