@@ -8470,77 +8470,77 @@ private fun BrowserPane(
                     }
             )
         }
+        Column(modifier = Modifier.fillMaxSize()) {
+        // 顶部路径行：固定在列表上方，不参与滚动
+        Column(
+            modifier = Modifier.then(
+                if (blurBackdrop != null) {
+                    // 顶部返回行：采样底下的列表做毛玻璃（KSU 同款 textureBlur）
+                    Modifier.textureBlur(
+                        backdrop = blurBackdrop,
+                        shape = androidx.compose.ui.graphics.RectangleShape,
+                        blurRadius = 25f,
+                        colors = top.yukonga.miuix.kmp.blur.BlurColors(
+                            blendColors = listOf(
+                                top.yukonga.miuix.kmp.blur.BlendColorEntry(
+                                    color = Color(0xE6F2F2F7)
+                                ),
+                            ),
+                        ),
+                    )
+                } else Modifier.background(Color(0xFFF2F2F7))
+            )
+        ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = parent != path) {
+                if (multiMode) { multiMode = false; onMultiDeselect("") }
+                else onNavigate(parent)
+            }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            // 右栏整体靠右显示（iOS 双栏拿它那种对称）
+            horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 返回箭头 + 当前路径同一行（iOS 导航标题）
+            androidx.compose.material3.Icon(
+                imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
+                contentDescription = "上一级",
+                tint = Color(0xFF007AFF),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = path,
+                modifier = Modifier.weight(1f),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF007AFF),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
+            )
+        }
+        if (entries.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp)
+                    .height(0.33.dp)
+                    // 白底下用深色分割线
+                    .background(Color(0x22000000))
+            )
+        }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+                .weight(1f)   // 外层 Column 里占剩余高度
+                .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp)
                 .nestedScroll(pullConn),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-        item {
-            Column(
-                modifier = Modifier.then(
-                    if (blurBackdrop != null) {
-                        // 顶部返回行：采样底下的列表做毛玻璃（KSU 同款 textureBlur）
-                        Modifier.textureBlur(
-                            backdrop = blurBackdrop,
-                            shape = androidx.compose.ui.graphics.RectangleShape,
-                            blurRadius = 25f,
-                            colors = top.yukonga.miuix.kmp.blur.BlurColors(
-                                blendColors = listOf(
-                                    top.yukonga.miuix.kmp.blur.BlendColorEntry(
-                                        color = Color(0xE6F2F2F7)
-                                    ),
-                                ),
-                            ),
-                        )
-                    } else Modifier.background(Color(0xFFF2F2F7))
-                )
-            ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = parent != path) {
-                    if (multiMode) { multiMode = false; onMultiDeselect("") }
-                    else onNavigate(parent)
-                }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                // 右栏整体靠右显示（iOS 双栏拿它那种对称）
-                horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 返回箭头 + 当前路径同一行（iOS 导航标题）
-                androidx.compose.material3.Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
-                    contentDescription = "上一级",
-                    tint = Color(0xFF007AFF),
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = path,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFF007AFF),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
-                )
-            }
-            if (entries.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp)
-                        .height(0.33.dp)
-                        // 白底下用深色分割线
-                        .background(Color(0x22000000))
-                )
-            }
-            }
-        }
         // key 用完整路径：避免刷新/排序时条目被复用导致图标、缩略图错位
         itemsIndexed(entries, key = { _, e -> joinPath(path, e.name) }) { idx, entry ->
             val rowPath = joinPath(path, entry.name)
@@ -8602,6 +8602,7 @@ private fun BrowserPane(
                 }
             )
         }
+        }   // 外层 Column（返回行 + 列表）结束
         }   // Box（下拉指示器容器）结束
         }   // AnimatedContent 结束
     }
