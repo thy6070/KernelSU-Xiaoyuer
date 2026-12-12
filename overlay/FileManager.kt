@@ -8479,10 +8479,11 @@ private fun BrowserPane(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                // 列表区域底色和整体一致（iOS 设置那种浅灰白），别的地方露白会突兀
-                .background(Color(0xFFF2F2F7))
-                .nestedScroll(pullConn)
-                .padding(horizontal = 12.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+                // iOS 设置那种整块白色圆角卡片：行和分割线都在卡里，外面才是灰底
+                .clip(SmoothCornerShape(12.dp))
+                .background(Color.White)
+                .nestedScroll(pullConn),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
         item {
