@@ -8500,13 +8500,15 @@ private fun BrowserPane(
                 )
             }
             // 当前路径小字：左栏左上角，右栏右上角
+            // 路径文字：和返回箭头同尺寸、同颜色（iOS 那种导航标题）
             Text(
                 text = path,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                fontSize = 9.sp,
-                color = Color(0x99000000),
+                    .padding(horizontal = 10.dp, vertical = 0.dp),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF007AFF),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
