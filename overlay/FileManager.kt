@@ -8865,6 +8865,7 @@ private fun DustOverlay(
         val pv = p.value
         val w = size.width
         val h = size.height
+        android.util.Log.e("FPSD", "dust canvas w=$w h=$h p=$pv")
         if (w <= 0f || h <= 0f) return@Canvas
         grains.forEach { g ->
             // 从左往右依次脱离（错开 0.4），每粒飞 0.6
