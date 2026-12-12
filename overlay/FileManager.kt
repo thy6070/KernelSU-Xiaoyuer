@@ -8489,6 +8489,8 @@ private fun BrowserPane(
                     else onNavigate(parent)
                 }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
+                // 右栏整体靠右显示（iOS 双栏拿它那种对称）
+                horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 返回箭头 + 当前路径同一行（iOS 导航标题）
