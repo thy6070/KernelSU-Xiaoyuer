@@ -8405,24 +8405,16 @@ private fun BrowserPane(
             transitionSpec = {
                 val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
                 val dir = if (forward) 1 else -1
-                // 垂直滑入：从屏幕顶端落下（横向滑入在列表不在顶部时观感奇怪）
-                // 视差：新内容从上方落下（0.97→1），旧内容向下沉并缩到 0.92
-                (androidx.compose.animation.slideInVertically(
-                    animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { h -> -dir * (h / 4) } +
-                    androidx.compose.animation.scaleIn(
-                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        initialScale = 0.94f
-                    ) +
-                    fadeIn(tween(180))) togetherWith
-                    (androidx.compose.animation.slideOutVertically(
-                        animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                    ) { h -> dir * (h / 8) } +
-                        androidx.compose.animation.scaleOut(
-                            animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            targetScale = 0.86f
-                        ) +
-                        fadeOut(tween(160)))
+                // iOS 导航转场：进入时新页从右边整页滑入、旧页往左退 1/3；
+                // 返回时反过来（当前页向右滑出，上一页从左侧 1/3 处滑回）
+                (androidx.compose.animation.slideInHorizontally(
+                    animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                ) { w -> dir * w } +
+                    fadeIn(tween(200))) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally(
+                        animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    ) { w -> -dir * w / 3 } +
+                        fadeOut(tween(200)))
             },
             label = "dirTransition"
         ) { _ ->
