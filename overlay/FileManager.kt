@@ -8528,16 +8528,14 @@ private fun BrowserPane(
             horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 左栏：< 目录（箭头在左）；右栏：目录 <（箭头在右）
-            if (!pathAlignRight) {
-                androidx.compose.material3.Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
-                    contentDescription = "上一级",
-                    tint = Color(0xFF007AFF),
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
+            // 两边统一：< 目录（箭头永远在路径前面）
+            androidx.compose.material3.Icon(
+                imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
+                contentDescription = "上一级",
+                tint = Color(0xFF007AFF),
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = path,
                 modifier = Modifier.weight(1f),
@@ -8548,15 +8546,6 @@ private fun BrowserPane(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
             )
-            if (pathAlignRight) {
-                Spacer(modifier = Modifier.width(6.dp))
-                androidx.compose.material3.Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
-                    contentDescription = "上一级",
-                    tint = Color(0xFF007AFF),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
         }
         }
         LazyColumn(
