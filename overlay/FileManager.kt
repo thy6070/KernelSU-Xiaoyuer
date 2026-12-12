@@ -135,6 +135,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -8479,8 +8480,8 @@ private fun BrowserPane(
                 .nestedScroll(pullConn),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-        item {
-            Column {
+        stickyHeader {
+            Column(modifier = Modifier.background(Color(0xFFF2F2F7))) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
