@@ -8503,7 +8503,7 @@ private fun BrowserPane(
             horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 返回箭头 + 当前路径同一行（iOS 导航标题）
+            // 两边统一：< 目录（箭头在左、路径在右；右栏整体靠右由外层 arrangement 控制）
             androidx.compose.material3.Icon(
                 imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
                 contentDescription = "上一级",
