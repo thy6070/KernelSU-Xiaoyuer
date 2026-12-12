@@ -875,6 +875,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     Row(modifier = Modifier.fillMaxSize()) {
         key(leftPath) {
             BrowserPane(
+                blurBackdrop = blurBackdrop,
                 path = leftPath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
@@ -1005,6 +1006,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         Column(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0xFF4A4A4A))) {}
         key(rightPath) {
             BrowserPane(
+                blurBackdrop = blurBackdrop,
                 path = rightPath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
@@ -8253,6 +8255,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 
 @Composable
 private fun BrowserPane(
+    blurBackdrop: top.yukonga.miuix.kmp.blur.LayerBackdrop? = null,
     path: String,
     dirScroll: MutableMap<String, Int>,
     dirScrollOff: MutableMap<String, Int>,
@@ -8481,7 +8484,25 @@ private fun BrowserPane(
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
         stickyHeader {
-            Column(modifier = Modifier.background(Color(0xFFF2F2F7))) {
+            Column(
+                modifier = Modifier.then(
+                    if (blurBackdrop != null) {
+                        // 顶部返回行：采样底下的列表做毛玻璃（KSU 同款 textureBlur）
+                        Modifier.textureBlur(
+                            backdrop = blurBackdrop,
+                            shape = androidx.compose.ui.graphics.RectangleShape,
+                            blurRadius = 25f,
+                            colors = top.yukonga.miuix.kmp.blur.BlurColors(
+                                blendColors = listOf(
+                                    top.yukonga.miuix.kmp.blur.BlendColorEntry(
+                                        color = Color(0xE6F2F2F7)
+                                    ),
+                                ),
+                            ),
+                        )
+                    } else Modifier.background(Color(0xFFF2F2F7))
+                )
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
