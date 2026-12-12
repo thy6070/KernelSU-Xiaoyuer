@@ -8491,8 +8491,13 @@ private fun BrowserPane(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 返回上一级：只保留三个点（去掉文件夹图标）
-                Text(text = "..", color = Color(TEXT_COLOR), fontSize = 15.sp)
+                // 返回上一级：iOS 那种左箭头
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
+                    contentDescription = "上一级",
+                    tint = Color(0xFF007AFF),
+                    modifier = Modifier.size(22.dp)
+                )
             }
             // 当前路径小字：左栏左上角，右栏右上角
             Text(
