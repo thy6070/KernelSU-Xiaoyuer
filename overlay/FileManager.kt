@@ -1561,11 +1561,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (op == "delete") {
                             // 备份走 App 自己的 IO：app 进程能读 /sdcard、能写私有 cache，
                             // 而 su --mount-master 的命名空间里看不到 App 私有目录（之前备份一直失败）
-                            val trash = java.io.File(appCtx.filesDir, "回收站/last")
-                            runCatching {
-                                trash.deleteRecursively()
-                                trash.mkdirs()
-                            }
+                            // App 私有目录 root 写不进去（SELinux），App 自己写 /sdcard 又没权限；
+                            // 所以回收站放 /sdcard，全程用 su 读写
+                            val trash = java.io.File("/sdcard/.xy_trash/last")
                             val prepLog = StringBuilder()
                             // 用 su 备份：App 自己读 /sdcard 需要「所有文件访问」权限，没授权就静默失败；
                             // su 既能读 /sdcard，也能写 App 私有目录（不带 --mount-master，命名空间一致）
@@ -6005,9 +6003,8 @@ updScope.launch {
                                         withContext(Dispatchers.IO) {
                                             try {
                                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
-                                                // 与备份一致：filesDir/回收站/last（App 私有，su 的 mount-master 看不到）
-                                                val ctx = navCtx.applicationContext
-                                                val trashDir = java.io.File(ctx.filesDir, "回收站/last")
+                                                // 与备份一致：/sdcard/.xy_trash/last（用 su 读写）
+                                                val trashDir = java.io.File("/sdcard/.xy_trash/last")
                                                 when (op.kind) {
                                                     "delete" -> {
                                                         // 逐个恢复并记录（之前 || true 会吞掉失败，看起来"只恢复了一个"）
@@ -6018,27 +6015,29 @@ updScope.launch {
                                                         op.src.forEachIndexed { idx, src ->
                                                             val name = src.substringAfterLast('/')
                                                             val dir = src.substringBeforeLast('/', "/")
-                                                            val backup = java.io.File(trashDir, (idx + 1).toString() + "_" + name)
-                                                            val dstFile = java.io.File(dir + "/" + name)
-                                                            // App IO 复制回去（源在 App 私有目录，su 的 mount-master 读不到）
-                                                            val copied = runCatching {
-                                                                if (!backup.exists()) return@runCatching null
-                                                                if (dstFile.exists()) dstFile.deleteRecursively()
-                                                                if (backup.isDirectory) backup.copyRecursively(dstFile, overwrite = true)
-                                                                else { dstFile.parentFile?.mkdirs(); backup.inputStream().use { i -> dstFile.outputStream().use { o -> i.copyTo(o) } } }
-                                                                if (dstFile.exists()) "OK" else "FAIL"
-                                                            }.getOrNull()
-                                                            val outTxt = copied ?: "__SKIP__"
-                                                            if (outTxt == "OK") {
+                                                            val backupPath = trashDir.absolutePath + "/" + (idx + 1) + "_" + name
+                                                            val dstPath = dir + "/" + name
+                                                            // su 复制回去（root 读 /sdcard 回收站、写回原目录都没问题）
+                                                            val outTxt = runCatching {
+                                                                val qb = "'" + backupPath.replace("'", "'\''") + "'"
+                                                                val qd = "'" + dstPath.replace("'", "'\''") + "'"
+                                                                val pr = ProcessBuilder(
+                                                                    suBin(), "-c",
+                                                                    "if [ -e " + qb + " ]; then rm -rf " + qd + " ; cp -a " + qb + " " + qd +
+                                                                        " 2>&1; test -e " + qd + " && echo __OK__ || echo __FAIL__; else echo __SKIP__; fi"
+                                                                ).redirectErrorStream(true).start()
+                                                                val o = pr.inputStream.bufferedReader().readText(); pr.waitFor(); o
+                                                            }.getOrDefault("__FAIL__")
+                                                            if (outTxt.contains("__OK__")) {
                                                                 okN++
-                                                                detail.append("恢复" + name + "←" + backup + "→" + dir + "/ .OK; ")
+                                                                detail.append("恢复" + name + "←" + backupPath + "→" + dir + "/ .OK; ")
                                                             } else if (outTxt.contains("__SKIP__")) {
                                                                 okN++
                                                                 detail.append("跳过" + name + "（无备份，解压产物无需恢复） .OK; ")
                                                             } else {
                                                                 failN++
                                                                 failed.append(name).append(" ")
-                                                                detail.append("恢复" + name + "←" + backup + "→" + dir + "/ .NO(" + outTxt.take(80).replace("\n", " ") + "); ")
+                                                                detail.append("恢复" + name + "←" + backupPath + "→" + dir + "/ .NO(" + outTxt.take(80).replace("\n", " ") + "); ")
                                                             }
                                                         }
                                                         // 只有全部成功才清回收站（否则保留，能再试）
