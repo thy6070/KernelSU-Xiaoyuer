@@ -8541,7 +8541,8 @@ private fun BrowserPane(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = path,
-                modifier = Modifier.weight(1f),
+                // 左栏占满剩余（箭头固定左侧）；右栏 wrap，配合 Arrangement.End 让「< 路径」整块贴右
+                modifier = if (pathAlignRight) Modifier else Modifier.weight(1f),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF007AFF),
