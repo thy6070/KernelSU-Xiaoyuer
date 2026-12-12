@@ -8840,26 +8840,37 @@ private fun DustOverlay(
         p.animateTo(
             1f,
             androidx.compose.animation.core.tween(
-                900,
+                1300,
                 easing = androidx.compose.animation.core.LinearEasing
             )
         )
     }
-    // 粒子参数只生成一次（之前每帧重建 Random，粒子会乱跳）
+    // 照 Telegram「灰飞消散」规格：按 5px 网格取样成沙粒（不再只有 48 颗）
     val grains = androidx.compose.runtime.remember(seed) {
         val rnd = java.util.Random(seed.toLong())
-        List(48) {
-            Grain(
-                u = rnd.nextFloat(),          // 横向位置比例
-                v = rnd.nextFloat(),          // 纵向位置比例
-                dx = 18f + rnd.nextFloat() * 34f,   // 向右飘（dp）
-                dy = -(8f + rnd.nextFloat() * 22f),  // 向上飘（dp）
-                w = 2.2f + rnd.nextFloat() * 1.6f,   // 粒子宽（dp）
-                h = 1.6f + rnd.nextFloat() * 1.2f    // 粒子高（dp）
-            )
+        val cols = 56          // 横向 56 列
+        val rows = 9           // 纵向 9 行（一行文件 ≈ 44dp）
+        val out = ArrayList<Grain>(cols * rows)
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val u = (c + 0.5f) / cols
+                val v = (r + 0.5f) / rows
+                // 从左往右依次脱离，前后错开约 0.4 秒
+                val delay = u * 0.4f
+                out.add(
+                    Grain(
+                        u = u + (rnd.nextFloat() - 0.5f) * 0.012f,
+                        v = v + (rnd.nextFloat() - 0.5f) * 0.10f,
+                        delay = delay,
+                        dur = 0.6f + rnd.nextFloat() * 0.3f,
+                        dx = 12f + rnd.nextFloat() * 26f,
+                        dy = -(6f + rnd.nextFloat() * 18f)
+                    )
+                )
+            }
         }
+        out
     }
-    // 固定高度画布（不依赖父级测量，之前 fillMaxSize 在 wrap 高度里可能量成 0）
     androidx.compose.foundation.Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -8868,33 +8879,35 @@ private fun DustOverlay(
         val pv = p.value
         val w = size.width
         val h = size.height
-        android.util.Log.e("FPSD", "dust canvas w=$w h=$h p=$pv")
         if (w <= 0f || h <= 0f) return@Canvas
+        // 沙粒尺寸：扁椭圆，约 5px
+        val gw = 4.5.dp.toPx()
+        val gh = 2.2.dp.toPx()
         grains.forEach { g ->
-            // 从左往右依次脱离（错开 0.4），每粒飞 0.6
-            val delayF = g.u * 0.4f
-            val tt = ((pv - delayF) / 0.6f).coerceIn(0f, 1f)
+            val tt = ((pv - g.delay) / g.dur).coerceIn(0f, 1f)
             if (tt <= 0f) return@forEach
+            // 缓动 ease-out: 1-(1-p)^2.1
             val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
             val x = g.u * w + e * g.dx.dp.toPx()
             val y = g.v * h + e * g.dy.dp.toPx()
-            val a = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f)
+            // 过半后淡出
+            val a = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f).coerceAtLeast(0f)
             drawOval(
-                color = color.copy(alpha = a * 0.85f),
+                color = color.copy(alpha = a),
                 topLeft = androidx.compose.ui.geometry.Offset(x, y),
-                size = androidx.compose.ui.geometry.Size(g.w.dp.toPx(), g.h.dp.toPx())
+                size = androidx.compose.ui.geometry.Size(gw, gh)
             )
         }
     }
 }
 
 private data class Grain(
-    val u: Float,
-    val v: Float,
-    val dx: Float,
-    val dy: Float,
-    val w: Float,
-    val h: Float
+    val u: Float,      // 横向位置比例
+    val v: Float,      // 纵向位置比例
+    val delay: Float,  // 出发延迟（0~0.4）
+    val dur: Float,    // 飞行时长（0.6~0.9）
+    val dx: Float,     // 往右飘（dp）
+    val dy: Float      // 往上飘（dp）
 )
 
 @Composable
@@ -9055,7 +9068,8 @@ private fun FsRow(
         // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）
         if (dissolving) {
             DustOverlay(
-                color = androidx.compose.ui.graphics.Color(0xFFB0B0B5),
+                // 沿用行文字的颜色（白底上看得清）
+                color = Color(TEXT_COLOR),
                 seed = fullPath.hashCode()
             )
         }
