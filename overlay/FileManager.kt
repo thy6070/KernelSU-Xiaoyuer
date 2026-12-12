@@ -8855,7 +8855,12 @@ private fun DustOverlay(
             )
         }
     }
-    androidx.compose.foundation.Canvas(modifier = modifier.fillMaxSize()) {
+    // 固定高度画布（不依赖父级测量，之前 fillMaxSize 在 wrap 高度里可能量成 0）
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+    ) {
         val pv = p.value
         val w = size.width
         val h = size.height
