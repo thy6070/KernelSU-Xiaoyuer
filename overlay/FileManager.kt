@@ -8426,7 +8426,9 @@ private fun BrowserPane(
                         fadeOut(tween(200)))
             },
             label = "dirTransition"
-        ) { _ ->
+        ) { p ->
+        // 关键：内容必须跟着 targetState 走，否则新旧两屏都是同一个目录 → 看不到转场
+        val path = p
         // 下拉进度（果冻拉伸与指示器共用）
         val pullProgress = (pullDy / 260f).coerceIn(0f, 1f)
         // 去掉整体旋转（用户反馈"感觉会倾斜"）；下拉时整列轻微纵向拉伸（果冻感）
