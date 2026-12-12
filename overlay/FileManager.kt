@@ -8993,9 +8993,9 @@ private fun FsRow(
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
                     if (animateIn) {
-                        // 新行：从本行中心 50% → 100% 向四周放大
+                        // 新行：从本行中心「像 1 一样」只向左右展开（横向 0→1），高度不变
                         scaleX = rowScale
-                        scaleY = rowScale
+                        scaleY = 1f
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     }
                 }
