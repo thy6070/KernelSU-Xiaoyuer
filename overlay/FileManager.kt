@@ -871,6 +871,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
+    // 全局粒子层（画在面板之上，行消失后粒子继续飞）
+    DustLayer()
     // 仿 Dopamine 首页盖在最上层
     if (showDopamine) {
         DopamineScreen(
@@ -8982,8 +8984,78 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
 // ===== 删除「灰飞消散」动效 =====
 // 气泡按 5px 取样成沙粒（扁椭圆、沿用项目色），从左往右依次脱离（错开 0.4s），
 // 每粒飞 0.6~0.9s 往右上飘、过半后淡出，缓动 1-(1-p)^2.1，固定随机种子。
+/** 一条正在飞的粒子（全局层用，独立于行） */
+data class DustParticle(
+    val x0: Float,       // 起始 x（屏幕坐标 px）
+    val y0: Float,       // 起始 y（屏幕坐标 px）
+    val w: Float,        // 行宽 px
+    val h: Float,        // 行高 px
+    val dir: Float,      // +1 向右 -1 向左
+    val colorA: androidx.compose.ui.graphics.Color,
+    val colorB: androidx.compose.ui.graphics.Color,
+    val seed: Int,
+    val startMs: Long
+)
+
 object DustState {
     var paths by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+    // 全局粒子（行消失后仍继续飞）
+    var particles by androidx.compose.runtime.mutableStateOf<List<DustParticle>>(emptyList())
+}
+
+/**
+ * 全局粒子层：铺满整个面板，画所有正在消散的粒子。
+ * 粒子独立于行 —— 行消失后它们继续向左/右飞远、逐渐淡出。
+ */
+@androidx.compose.runtime.Composable
+private fun DustLayer() {
+    val list = DustState.particles
+    if (list.isEmpty()) return
+    // 每帧刷新一次（否则不会动）
+    var frame by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { frame = it }
+        }
+    }
+    val now = frame / 1_000_000L   // ns → ms
+    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        list.forEach { dp ->
+            val t = ((now - dp.startMs).toFloat() / 1100f).coerceIn(0f, 1f)
+            if (t >= 1f) return@forEach
+            val rnd = java.util.Random(dp.seed.toLong())
+            // 60 粒 × 9 行网格，向一侧大范围飘散
+            for (i in 0 until 60 * 9) {
+                val u = (i % 60) / 60f + 0.008f
+                val v = (i / 60) / 9f + 0.05f
+                val delay = u * 0.4f
+                val dur = 0.6f + (rnd.nextFloat() * 0.3f)
+                val tt = ((t - delay) / dur).coerceIn(0f, 1f)
+                if (tt <= 0f) continue
+                val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
+                val dx = dp.dir * (40f + rnd.nextFloat() * 140f) * e
+                val dy = -(30f + rnd.nextFloat() * 70f) * e
+                val a = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f).coerceAtLeast(0f)
+                val mix = rnd.nextFloat()
+                val col = androidx.compose.ui.graphics.Color(
+                    red = dp.colorA.red + (dp.colorB.red - dp.colorA.red) * mix,
+                    green = dp.colorA.green + (dp.colorB.green - dp.colorA.green) * mix,
+                    blue = dp.colorA.blue + (dp.colorB.blue - dp.colorA.blue) * mix,
+                    alpha = a
+                )
+                val x = dp.x0 + dp.w * u + dx
+                val y = dp.y0 + dp.h * v + dy
+                drawOval(
+                    color = col,
+                    topLeft = androidx.compose.ui.geometry.Offset(x, y),
+                    size = androidx.compose.ui.geometry.Size(2.4.dp.toPx(), 1.3.dp.toPx())
+                )
+            }
+        }
+    }
 }
 
 @androidx.compose.runtime.Composable
@@ -9107,6 +9179,8 @@ private fun FsRow(
     onLongClick: () -> Unit = {}
 ) {
 
+    var rowTop by remember { mutableStateOf(0f) }
+    var rowWidth by remember { mutableStateOf(0f) }
     val dissolving = fullPath in DustState.paths
     // 消散：整行同步淡出（粒子之外再保一层可见效果，避免只有细小粒子看不清）
     val dissolveAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -9155,6 +9229,8 @@ private fun FsRow(
                 .onGloballyPositioned { coords ->
                     // 上报该行在屏幕上的 y（菜单贴分割线用）
                     onRowPos(coords.positionInWindow().y)
+                    rowTop = coords.positionInWindow().y
+                    rowWidth = coords.size.width.toFloat()
                 }
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
@@ -9245,12 +9321,23 @@ private fun FsRow(
                 name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
                 else -> Color(0xFF8E8E93)                        // 普通文件灰
             }
-            DustOverlay(
-                colorA = iconColor,
-                colorB = Color(TEXT_COLOR),
-                dir = flyDir,
-                seed = fullPath.hashCode()
-            )
+            // 注册到全局粒子层（行消失后粒子继续飞）
+            LaunchedEffect(fullPath) {
+                DustState.particles = DustState.particles + DustParticle(
+                    x0 = 0f,
+                    y0 = rowTop,
+                    w = rowWidth,
+                    h = 44f,
+                    dir = flyDir,
+                    colorA = iconColor,
+                    colorB = Color(TEXT_COLOR),
+                    seed = fullPath.hashCode(),
+                    startMs = System.currentTimeMillis()
+                )
+                // 1.4 秒后清掉这一条，避免无限累积
+                kotlinx.coroutines.delay(1500)
+                DustState.particles = DustState.particles.filterNot { it.seed == fullPath.hashCode() && it.startMs <= System.currentTimeMillis() - 1200 }
+            }
         }
         }
         if (!isLast) {
