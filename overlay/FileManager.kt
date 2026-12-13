@@ -872,7 +872,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
     // 全局粒子层（画在面板之上，行消失后粒子继续飞）
-    DustLayer()
+    // DustLayer()   // 全局层暂不启用（行内粒子已可见）
     // 仿 Dopamine 首页盖在最上层
     if (showDopamine) {
         DopamineScreen(
@@ -9368,6 +9368,13 @@ private fun FsRow(
             }
             // 注册到全局粒子层（行消失后粒子继续飞）
             LaunchedEffect(fullPath) {
+                // 行内粒子（之前是好的，全局层不显示先回退到这里）
+                DustOverlay(
+                    colorA = iconColor,
+                    colorB = Color(TEXT_COLOR),
+                    dir = flyDir,
+                    seed = fullPath.hashCode()
+                )
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
                 DustState.particles = DustState.particles + DustParticle(
                     x0 = 0f,
