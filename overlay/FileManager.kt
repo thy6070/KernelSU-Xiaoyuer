@@ -8455,20 +8455,15 @@ private fun SlidingPane(
         modifier = modifier
             .clipToBounds()
     ) {
-        // 铺开裁剪：右栏从左边（分割线）往右展开；左栏从右边往左展开
+        // 整块从分割线一侧滑入，盖住当前界面（不是展开）
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    val w = size.width
+                .graphicsLayer {
                     val r = reveal.value.coerceIn(0f, 1f)
-                    if (fromLeft) {
-                        // 从左侧边缘往右展开
-                        clipRect(right = w * r) { this@drawWithContent.drawContent() }
-                    } else {
-                        // 从左栏（右边那条分割线）往左展开
-                        clipRect(left = w * (1f - r)) { this@drawWithContent.drawContent() }
-                    }
+                    val w = size.width
+                    // 右栏分割线在左 → 从左滑入；左栏分割线在右 → 从右滑入
+                    translationX = if (fromLeft) -(1f - r) * w else (1f - r) * w
                 }
         ) { content(shown) }
     }
