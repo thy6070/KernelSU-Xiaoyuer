@@ -5211,7 +5211,7 @@ private fun DopamineScreen(
             // 玻璃卡片菜单：居中、宽 72%（照截图左右留白）
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.72f)
+                    .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0x66000000))
@@ -5228,7 +5228,7 @@ private fun DopamineScreen(
             // 底部状态条
             Row(
                 modifier = Modifier
-                    .fillMaxWidth(0.72f)
+                    .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(16.dp))
                     // 和中间卡片同一个颜色
