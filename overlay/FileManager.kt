@@ -8439,18 +8439,9 @@ private fun SlidingPane(
         targetState = current,
         modifier = modifier,
         transitionSpec = {
-            // iOS UINavigationController 细节：350ms、标准 easeInOut(0.42,0,0.58,1)、
-            // 新页整屏推入、旧页只退 1/3 且不变透明（iOS 是压暗，不做淡出）
-            val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
-            val ease = androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
-            val slide = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(350, easing = ease)
-            if (forward) {
-                (androidx.compose.animation.slideInHorizontally(slide) { w -> w }) togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(slide) { w -> -w / 3 })
-            } else {
-                (androidx.compose.animation.slideInHorizontally(slide) { w -> -w / 3 }) togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(slide) { w -> w })
-            }
+            // 动画已删：直接切换，无过渡
+            androidx.compose.animation.EnterTransition.None togetherWith
+                androidx.compose.animation.ExitTransition.None
         },
         label = "paneSwitch"
     ) { p ->
