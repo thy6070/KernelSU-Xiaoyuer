@@ -5149,40 +5149,20 @@ private fun DopamineScreen(
         // 必须盖在最上层（胶囊/面板都在它前面）
         modifier = Modifier.fillMaxSize().zIndex(100f)
     ) {
-        // 背景：截屏模糊（和弹窗同一套，保证一定可见）
-        var glassBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-        LaunchedEffect(Unit) {
-            runCatching {
-                val act = xyFindActivity(ctx)
-                if (act != null) {
-                    val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
-                    }
-                    if (raw != null) {
-                        glassBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                            runCatching { xyBlurBitmap(raw, radius = 20, saturation = 1.3f) }.getOrNull()
-                        }
-                    }
-                }
+        // 背景：我们自己的 App 图标放大铺满 + 模糊；底下垫纯色，保证图标加载失败也不是透明
+        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize().background(Color(0xFF123B3A))) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(24.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+            )
+            // 轻压暗，保证白字可读
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(Color(0x40000000))
             }
-        }
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val b = glassBg
-            if (b != null && !b.isRecycled) {
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawBitmap(
-                        b, null,
-                        android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                        null
-                    )
-                }
-            } else {
-                drawRect(Color(0xFFEFEFF4))
-            }
-            // 叠一层 Dopamine 那种青绿（不是灰）
-            drawRect(Color(0x4010B7C4))
-            // 青绿上再轻压暗，保证白字可读
-            drawRect(Color(0x40000000))
         }
         Column(
             modifier = Modifier
