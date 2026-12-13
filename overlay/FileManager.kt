@@ -8774,8 +8774,8 @@ private fun BrowserPane(
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
                 // 进目录 1.6 秒内 = 波浪入场；之后（滚动）一律 0→1 放大
-                // 进场/滚动都立即播（之前 1.6s 窗口内不播 → 刚进目录没动画）
-                scrolling = true,
+                // 只有滚动出现的新行才播动画（进目录/返回不播）
+                scrolling = !rowAnimWindow,
                 // 用「离开该目录时记录的第一行」当基准：同步可取，
                 // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
                 realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
