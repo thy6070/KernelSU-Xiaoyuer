@@ -5201,8 +5201,8 @@ private fun DopamineScreen(
                 color = Color(0xCCFFFFFF)
             )
             Text(
-                // 第三行：作者 THY
-                text = "作者 THY",
+                // 第三行：作者：THY
+                text = "作者：THY",
                 fontSize = 12.sp,
                 color = Color(0x99FFFFFF)
             )
