@@ -5135,12 +5135,14 @@ private fun DopamineScreen(
     androidx.compose.foundation.layout.Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        // 背景：App 图标放大撑满屏幕
+        // 背景：App 图标放大铺满 + 一层模糊（Dopamine 那种）
         androidx.compose.foundation.Image(
             painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(36.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
         )
         // 压暗，保证白字可读
         androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
