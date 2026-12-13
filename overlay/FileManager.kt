@@ -1584,7 +1584,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // su 既能读 /sdcard，也能写 App 私有目录（不带 --mount-master，命名空间一致）
                             runCatching {
                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
-                                val sb = StringBuilder("i=0; ")
+                                // 先建回收站目录（之前漏了，cp 直接失败 → 撤回永远无备份）
+                                val sb = StringBuilder("mkdir -p ").append(q(trash.absolutePath)).append("; rm -rf ")
+                                    .append(q(trash.absolutePath)).append("; mkdir -p ").append(q(trash.absolutePath)).append("; i=0; ")
                                 paths.forEach { sp ->
                                     sb.append("i=\$((i+1)); n=\$(basename ").append(q(sp)).append("); ")
                                         .append("cp -a ").append(q(sp)).append(" ").append(q(trash.absolutePath + "/"))
