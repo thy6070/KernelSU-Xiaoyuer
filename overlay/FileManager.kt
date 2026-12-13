@@ -174,6 +174,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.InsertDriveFile
@@ -5225,10 +5226,10 @@ private fun DopamineScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.CheckCircle,
+                    imageVector = Icons.Outlined.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(17.dp)   // 和 15sp 文字视觉对齐（照截图比例）
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
