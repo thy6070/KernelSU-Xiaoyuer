@@ -874,8 +874,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
-    // 全局粒子层（画在面板之上，行消失后粒子继续飞）
-    DustLayer()
     // 仿 Dopamine 首页盖在最上层
     if (showDopamine) {
         DopamineScreen(
@@ -893,6 +891,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     } else null
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
+        // 全局粒子层（和页面同父，zIndex 才生效；之前在外面被盖住了）
+        DustLayer()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
