@@ -5170,7 +5170,7 @@ private fun DopamineScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 22.dp)
         ) {
-            Spacer(modifier = Modifier.height(110.dp))
+            Spacer(modifier = Modifier.height(102.dp))   // ≈14.6% 屏高
             // 大标题
             Text(
                 text = "Emperor",
@@ -5192,7 +5192,7 @@ private fun DopamineScreen(
                 fontSize = 12.sp,
                 color = Color(0x99FFFFFF)
             )
-            Spacer(modifier = Modifier.height(64.dp))
+            Spacer(modifier = Modifier.height(52.dp))   // 卡片起点 ≈30% 屏高
 
             // 玻璃卡片菜单：居中、宽 72%（照截图左右留白）
             Column(
