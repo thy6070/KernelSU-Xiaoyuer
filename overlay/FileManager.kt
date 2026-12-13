@@ -5144,15 +5144,7 @@ private fun DopamineScreen(
                 .fillMaxSize()
                 .blur(36.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
         )
-        // 压暗，保证白字可读
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(Color(0x59000000))
-            drawRect(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color(0x44000000), 1f to Color(0x99000000)
-                )
-            )
-        }
+        // Dopamine 背景没有压暗，这里也不加
         Column(
             modifier = Modifier
                 .fillMaxSize()
