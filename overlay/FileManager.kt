@@ -8674,7 +8674,7 @@ private fun BrowserPane(
         Column(
             modifier = Modifier
                 .background(Color(0xFFF2F2F7))
-                .height(44.dp)
+                .height(36.dp)   // 之前 44dp 上下空白太多
         ) {
         Row(
             modifier = Modifier
