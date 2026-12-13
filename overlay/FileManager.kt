@@ -882,10 +882,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         ) {
     Row(modifier = Modifier.fillMaxSize()) {
         // 不再 key(path) 包裹：那会强制重建面板，AnimatedContent 永远没有转场
-        run {
+        SlidingPane(current = leftPath) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
-                path = leftPath,
+                path = panePath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
                 pathAlignRight = false,
@@ -1013,10 +1013,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             )
         }
         Column(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0xFF4A4A4A))) {}
-        run {
+        SlidingPane(current = rightPath) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
-                path = rightPath,
+                path = panePath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
                 pathAlignRight = true,
@@ -8264,6 +8264,54 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 }
             }
         )
+    }
+}
+
+/**
+ * 目录切换：浮点双页滑动（严格按 iOS UINavigationController）
+ * 350ms / easeInOut(0.42,0,0.58,1) / 新页从右整页推入 / 旧页左移 1/3 / 不缩放不淡出。
+ * 不用 AnimatedContent 的 slideInHorizontally —— 它是 IntOffset，只能整像素跳，会抖。
+ */
+@Composable
+private fun SlidingPane(
+    current: String,
+    content: @Composable (String) -> Unit
+) {
+    var prevPath by remember { mutableStateOf(current) }
+    var targetPath by remember { mutableStateOf(current) }
+    var forward by remember { mutableStateOf(true) }
+    val progress = remember { androidx.compose.animation.core.Animatable(1f) }
+    val easeInOut = androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+    LaunchedEffect(current) {
+        if (current != targetPath) {
+            prevPath = targetPath
+            forward = current.startsWith(targetPath) || current.length > targetPath.length
+            targetPath = current
+            progress.snapTo(0f)
+            progress.animateTo(1f, androidx.compose.animation.core.tween(350, easing = easeInOut))
+        }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val p = progress.value
+        // 旧页（动画期间才画）
+        if (p < 1f) {
+            androidx.compose.runtime.key(prevPath) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        translationX = if (forward) -w / 3f * p else w * p
+                    }
+                ) { content(prevPath) }
+            }
+        }
+        // 新页
+        androidx.compose.runtime.key(targetPath) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    translationX = if (forward) w * (1f - p) else -w / 3f * (1f - p)
+                }
+            ) { content(targetPath) }
+        }
     }
 }
 
