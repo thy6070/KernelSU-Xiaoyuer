@@ -8422,9 +8422,8 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 }
 
 /**
- * 目录切换：浮点双页滑动（严格按 iOS UINavigationController）
- * 350ms / easeInOut(0.42,0,0.58,1) / 新页从右整页推入 / 旧页左移 1/3 / 不缩放不淡出。
- * 不用 AnimatedContent 的 slideInHorizontally —— 它是 IntOffset，只能整像素跳，会抖。
+ * 目录切换：单页滑入滑出（性能优先，不再同时渲染两套列表）
+ * 进入：新页从右滑入、旧页左移 1/3；返回：反向。
  */
 @Composable
 private fun SlidingPane(
@@ -8432,41 +8431,22 @@ private fun SlidingPane(
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    var prevPath by remember { mutableStateOf(current) }
-    var targetPath by remember { mutableStateOf(current) }
-    var forward by remember { mutableStateOf(true) }
-    val progress = remember { androidx.compose.animation.core.Animatable(1f) }
-    val easeInOut = androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
-    LaunchedEffect(current) {
-        if (current != targetPath) {
-            prevPath = targetPath
-            forward = current.startsWith(targetPath) || current.length > targetPath.length
-            targetPath = current
-            progress.snapTo(0f)
-            progress.animateTo(1f, androidx.compose.animation.core.tween(350, easing = easeInOut))
-        }
-    }
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier) {
-        val w = constraints.maxWidth.toFloat()
-        val p = progress.value
-        // 旧页（动画期间才画）
-        if (p < 1f) {
-            androidx.compose.runtime.key(prevPath) {
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        translationX = if (forward) -w / 3f * p else w * p
-                    }
-                ) { content(prevPath) }
-            }
-        }
-        // 新页
-        androidx.compose.runtime.key(targetPath) {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    translationX = if (forward) w * (1f - p) else -w / 3f * (1f - p)
-                }
-            ) { content(targetPath) }
-        }
+    androidx.compose.animation.AnimatedContent(
+        targetState = current,
+        modifier = modifier,
+        transitionSpec = {
+            // 只做最轻的滑入 + 淡出：旧页不滑动（少一层变换，最流畅）
+            val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
+            val slide = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(
+                260, easing = androidx.compose.animation.core.FastOutSlowInEasing
+            )
+            (androidx.compose.animation.slideInHorizontally(slide) { w -> if (forward) w else -w } +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120))) togetherWith
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+        },
+        label = "paneSwitch"
+    ) { p ->
+        content(p)
     }
 }
 
