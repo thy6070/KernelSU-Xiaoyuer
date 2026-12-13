@@ -13042,7 +13042,9 @@ fun AppConfirmDialog(
         )
     ) {
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0x1A000000)),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x1A000000)),
             contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
@@ -13064,31 +13066,53 @@ fun AppConfirmDialog(
                     }
                     .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
                     .clip(SmoothCornerShape(20.dp))
-                    // 玻璃：模糊背景裁到卡片区域 + 半透明白
+                    // 和长按弹窗完全同款：裁剪模糊图 + 48% 白 + 顶部内高光 + 底部内阴影 + 1px 描边
                     .drawBehind {
-                        val b = glassBg
-                        val wpx = size.width.toInt().coerceAtLeast(1)
-                        val hpx = size.height.toInt().coerceAtLeast(1)
-                        if (b != null && !b.isRecycled) {
+                        val w = size.width
+                        val h = size.height
+                        val bmp = glassBg
+                        if (bmp != null && !bmp.isRecycled) {
                             drawIntoCanvas { canvas ->
-                                val screenW = glassCtx.resources.displayMetrics.widthPixels.coerceAtLeast(1)
-                                val k = b.width.toFloat() / screenW.toFloat()
-                                val sx = (glassPos.x * k).toInt().coerceIn(0, (b.width - 1).coerceAtLeast(0))
-                                val sy = (glassPos.y * k).toInt().coerceIn(0, (b.height - 1).coerceAtLeast(0))
-                                val sw = (wpx * k).toInt().coerceIn(1, (b.width - sx).coerceAtLeast(1))
-                                val sh = (hpx * k).toInt().coerceIn(1, (b.height - sy).coerceAtLeast(1))
+                                val screenW = popView.resources.displayMetrics.widthPixels
+                                val k = if (screenW > 0) bmp.width.toFloat() / screenW.toFloat() else 1f
+                                val px = glassPos.x * k
+                                val py = glassPos.y * k
+                                val pw = w * k
+                                val ph = h * k
+                                val sx = px.toInt().coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
+                                val sy = py.toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+                                val ex = (px + pw).toInt().coerceIn(sx + 1, bmp.width)
+                                val ey = (py + ph).toInt().coerceIn(sy + 1, bmp.height)
                                 canvas.nativeCanvas.drawBitmap(
-                                    b,
-                                    android.graphics.Rect(sx, sy, sx + sw, sy + sh),
-                                    android.graphics.Rect(0, 0, wpx, hpx),
+                                    bmp,
+                                    android.graphics.Rect(sx, sy, ex, ey),
+                                    android.graphics.Rect(0, 0, w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1)),
                                     null
                                 )
                             }
                         }
-                        // 叠一层半透明白（保证文字可读）
-                        drawRect(Color(0xB3FFFFFF))
+                        // 半透明白（和长按一样 48%）
+                        drawRect(Color(0x7AFFFFFF))
+                        // 顶部内高光
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color(0x4DFFFFFF),
+                                3.2.dp.toPx() to Color(0x00FFFFFF)
+                            ),
+                            size = androidx.compose.ui.geometry.Size(w, h)
+                        )
+                        // 底部内阴影
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color(0x00FFFFFF),
+                                h to Color(0x14FFFFFF),
+                                startY = 0f,
+                                endY = h
+                            ),
+                            size = androidx.compose.ui.geometry.Size(w, h)
+                        )
                     }
-                    .border(0.6.dp, Color(0x66FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
                     text = androidx.compose.ui.text.buildAnnotatedString {
