@@ -173,7 +173,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.LockOpenCircle
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.Folder
@@ -5146,6 +5149,15 @@ private fun DopamineScreen(
     onOpenAbout: () -> Unit
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 检测 root：能拿到 su 的 uid=0 才算
+    var rooted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        rooted = runCatching {
+            val pr = ProcessBuilder(suBin(), "-c", "id").redirectErrorStream(true).start()
+            val out = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+            out.contains("uid=0")
+        }.getOrDefault(false)
+    }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
         modifier = Modifier.fillMaxSize().zIndex(100f)
@@ -5226,14 +5238,15 @@ private fun DopamineScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
+                    // 有 root 是解锁的锁；没 root 就是锁着的
+                    imageVector = if (rooted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    "已 Root",
+                    if (rooted) "已 Root" else "未 Root",
                     fontSize = 15.sp,
                     color = Color.White,
                     modifier = Modifier.align(Alignment.CenterVertically)
