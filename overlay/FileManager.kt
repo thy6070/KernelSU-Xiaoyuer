@@ -8454,11 +8454,6 @@ private fun SlidingPane(
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .clipToBounds()
-            // 新页左侧投影：盖上来时有层次
-            .then(
-                if (reveal.value < 1f) Modifier.shadow(10.dp, androidx.compose.ui.graphics.RectangleShape)
-                else Modifier
-            )
     ) {
         // 铺开裁剪：右栏从左边（分割线）往右展开；左栏从右边往左展开
         androidx.compose.foundation.layout.Box(
@@ -8624,28 +8619,8 @@ private fun BrowserPane(
         }
     }
 
-        // 目录切换转场：进下一层从右侧滑入，返回从左侧滑入（iOS Files 手感）
-        androidx.compose.animation.AnimatedContent(
-            targetState = path,
-            modifier = modifier,
-            transitionSpec = {
-                // 严格按 iOS UINavigationController：
-                // 350ms、easeInOut(0.42,0,0.58,1)、新页从右整页推入、旧页左移 1/3 并变暗、不缩放
-                val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
-                val easeInOut = androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(350, easing = easeInOut)
-                if (forward) {
-                    (androidx.compose.animation.slideInHorizontally(slideSpec) { w -> w }) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(slideSpec) { w -> -w / 3 })
-                } else {
-                    (androidx.compose.animation.slideInHorizontally(slideSpec) { w -> -w / 3 }) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(slideSpec) { w -> w })
-                }
-            },
-            label = "dirTransition"
-        ) { p ->
-        // 关键：内容必须跟着 targetState 走，否则新旧两屏都是同一个目录 → 看不到转场
-        val path = p
+        run {
+        // 旧 AnimatedContent 已删：这里直接用外层 path 参数
         // 下拉进度（果冻拉伸与指示器共用）
         val pullProgress = (pullDy / 260f).coerceIn(0f, 1f)
         // 去掉整体旋转（用户反馈"感觉会倾斜"）；下拉时整列轻微纵向拉伸（果冻感）
@@ -8810,7 +8785,7 @@ private fun BrowserPane(
         }
         }   // 外层 Column（返回行 + 列表）结束
         }   // Box（下拉指示器容器）结束
-        }   // AnimatedContent 结束
+        }   // run 结束
     }
 }
 
