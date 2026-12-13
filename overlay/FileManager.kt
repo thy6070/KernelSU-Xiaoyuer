@@ -8465,6 +8465,7 @@ private fun SlidingPane(
     var leaving by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var entering by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(current) {
+        android.util.Log.e("FPSD", "slide effect current=" + current + " shown=" + shown)
         if (current == shown) return@LaunchedEffect
         val back = shown.startsWith(current)   // 目标路径是当前路径的父级 → 返回
         val prev = shown
