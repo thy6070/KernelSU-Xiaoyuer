@@ -12940,6 +12940,11 @@ fun AppConfirmDialog(
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
+    // 玻璃背景：截屏 + 模糊（Dialog 跨窗口只能这么采样）
+    val glassCtx = androidx.compose.ui.platform.LocalContext.current
+    var glassBg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
+    var glassPos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var glassSize by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         runCatching {
             val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
@@ -12949,6 +12954,20 @@ fun AppConfirmDialog(
             )
         }
         applyImmersiveToDialog(popView)
+        // 模糊背景（主线程截屏 + 后台模糊）
+        runCatching {
+            val act = xyFindActivity(glassCtx)
+            if (act != null) {
+                val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
+                }
+                if (raw != null) {
+                    glassBg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching { xyBlurBitmap(raw, radius = 12, saturation = 1.7f) }.getOrNull()
+                    }
+                }
+            }
+        }
         pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
     androidx.compose.ui.window.Dialog(
@@ -12977,9 +12996,36 @@ fun AppConfirmDialog(
                         scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
+                    .onGloballyPositioned { coords ->
+                        glassPos = coords.positionInWindow()
+                        glassSize = coords.size
+                    }
                     .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xF2F2F2F7))
+                    // 玻璃：模糊背景裁到卡片区域 + 半透明白
+                    .drawBehind {
+                        val b = glassBg
+                        val wpx = size.width.toInt().coerceAtLeast(1)
+                        val hpx = size.height.toInt().coerceAtLeast(1)
+                        if (b != null && !b.isRecycled) {
+                            drawIntoCanvas { canvas ->
+                                val screenW = glassCtx.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+                                val k = b.width.toFloat() / screenW.toFloat()
+                                val sx = (glassPos.x * k).toInt().coerceIn(0, (b.width - 1).coerceAtLeast(0))
+                                val sy = (glassPos.y * k).toInt().coerceIn(0, (b.height - 1).coerceAtLeast(0))
+                                val sw = (wpx * k).toInt().coerceIn(1, (b.width - sx).coerceAtLeast(1))
+                                val sh = (hpx * k).toInt().coerceIn(1, (b.height - sy).coerceAtLeast(1))
+                                canvas.nativeCanvas.drawBitmap(
+                                    b,
+                                    android.graphics.Rect(sx, sy, sx + sw, sy + sh),
+                                    android.graphics.Rect(0, 0, wpx, hpx),
+                                    null
+                                )
+                            }
+                        }
+                        // 叠一层半透明白（保证文字可读）
+                        drawRect(Color(0xB3FFFFFF))
+                    }
                     .border(0.6.dp, Color(0x66FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
