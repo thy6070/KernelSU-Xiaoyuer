@@ -2930,11 +2930,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 菜单贴在长按行的分割线附近：优先下方，空间不够则上方，避免遮住放大的行
             // 从长按位置（右下角）展开：scale 0.86 → 1 + 淡入
             // 不做缩放动画（之前会先闪在角落再回中间）：只做淡入，窗口位置稳定后出现
-            val cmScale = remember { androidx.compose.animation.core.Animatable(1f) }
+            val cmScale = remember { androidx.compose.animation.core.Animatable(0.92f) }
             val cmAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
             LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(32)   // 等窗口布局稳定
-                cmAlpha.animateTo(1f, tween(120))
+                // 等窗口布局稳定再播（否则会从右下角闪一下）
+                kotlinx.coroutines.delay(32)
+                kotlinx.coroutines.launch {
+                    cmAlpha.animateTo(1f, tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                }
+                // iOS 菜单：0.92 → 1 轻微放大（中心为原点）
+                cmScale.animateTo(1f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             }
             // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
             LaunchedEffect(ctxMenuClosing) {
