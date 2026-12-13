@@ -5165,7 +5165,8 @@ private fun DopamineScreen(
         // 背景：我们自己的 App 图标放大铺满 + 模糊；底下垫纯色，保证图标加载失败也不是透明
         androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize().background(Color(0xFF123B3A))) {
             androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
+                // 用本 App 自己的图标（不是 KSU 的 mod_icon）
+                painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.ic_modules_foreground),
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier
