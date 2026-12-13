@@ -9032,7 +9032,9 @@ private fun DustLayer() {
             androidx.compose.runtime.withFrameNanos { frame = it }
         }
     }
-    val now = frame / 1_000_000L   // ns → ms
+    // 注意：withFrameNanos 给的是开机后的纳秒（不是纪元时间），只能用它触发重组，
+    // 真实当前时间必须用 System.currentTimeMillis() 和 DustParticle.startMs 对齐
+    val now = System.currentTimeMillis()
     androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize().zIndex(50f)) {
         val w = size.width
         val h = size.height
