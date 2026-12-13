@@ -8490,7 +8490,7 @@ private fun BrowserPane(
         // 顶部路径行：截屏模糊做背景（和长按弹窗同款，不再依赖 textureBlur）
         var rowBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
         LaunchedEffect(path) {
-            val act = xyFindActivity(navCtx)
+            val act = xyFindActivity(paneCtx)
             if (act != null) {
                 val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
                     runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
