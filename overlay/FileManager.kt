@@ -6109,11 +6109,12 @@ updScope.launch {
                     Icon(
                         imageVector = if (!rootChecked || rootOk) Icons.Rounded.TaskAlt
                                       else Icons.Rounded.Lock,
-                        contentDescription = if (rootChecked && !rootOk) "root unavailable" else "install",
+                        contentDescription = "home",
                         tint = if (rootChecked && !rootOk) Color(0xFFFF3B30) else Color.White,
                         modifier = Modifier
                             .size(22.dp)
-                            .clickable { onNavigate("install") }
+                            // 右边勾号 → 进 Dopamine 页
+                            .clickable { onOpenDopamine() }
                     )
                 }
             }
@@ -9343,6 +9344,7 @@ private fun FsRow(
             }
             // 注册到全局粒子层（行消失后粒子继续飞）
             LaunchedEffect(fullPath) {
+                android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
                 DustState.particles = DustState.particles + DustParticle(
                     x0 = 0f,
                     y0 = rowTop,
