@@ -8880,9 +8880,9 @@ private fun DustOverlay(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        // 沙粒尺寸：扁椭圆，约 5px
-        val gw = 4.5.dp.toPx()
-        val gh = 2.2.dp.toPx()
+        // 沙粒尺寸：扁椭圆，约 5px（之前 4.5dp 偏大）
+        val gw = 2.2.dp.toPx()
+        val gh = 1.2.dp.toPx()
         grains.forEach { g ->
             val tt = ((pv - g.delay) / g.dur).coerceIn(0f, 1f)
             if (tt <= 0f) return@forEach
