@@ -8454,7 +8454,12 @@ private fun SlidingPane(
         },
         label = "paneSwitch"
     ) { p ->
-        content(p)
+        // 新页左侧阴影：看起来像盖在旧页上（iOS 推入那种层次）
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .shadow(10.dp, androidx.compose.foundation.shape.RectangleShape)
+        ) { content(p) }
     }
 }
 
