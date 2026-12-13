@@ -8487,58 +8487,10 @@ private fun BrowserPane(
             )
         }
         Column(modifier = Modifier.fillMaxSize()) {
-        // 顶部路径行：截屏模糊做背景（和长按弹窗同款，不再依赖 textureBlur）
-        var rowBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-        LaunchedEffect(path) {
-            val act = xyFindActivity(paneCtx)
-            if (act != null) {
-                val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
-                }
-                if (raw != null) {
-                    rowBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        runCatching { xyBlurBitmap(raw, radius = 10, saturation = 1.8f) }.getOrNull()
-                    }
-                }
-            }
-        }
+        // 顶部路径行：纯色底（不要玻璃）
         Column(
             modifier = Modifier
-                // 背景：截屏模糊图裁顶部一条（和弹窗同一套模糊）
-                .drawBehind {
-                    val bmp = rowBg
-                    if (bmp != null && !bmp.isRecycled) {
-                        drawIntoCanvas { canvas ->
-                            val screenW = size.width
-                            val k = if (bmp.width > 0) bmp.width.toFloat() / (screenW.coerceAtLeast(1f)) else 1f
-                            val srcH = (bmp.height * k.coerceIn(0.1f, 1f)).toInt().coerceIn(1, bmp.height)
-                            val src = android.graphics.Rect(0, 0, bmp.width, srcH)
-                            val dst = android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
-                            canvas.nativeCanvas.drawBitmap(bmp, src, dst, null)
-                        }
-                    } else {
-                        drawRect(Color(0x7AFFFFFF))
-                    }
-                    // 再叠一层 48% 白（和弹窗一致）
-                    drawRect(Color(0x7AFFFFFF))
-                }
-                // 和长按弹窗完全同款：顶部内高光 + 底部内阴影 + 1px 白描边
-                .drawBehind {
-                    val h = size.height
-                    drawLine(
-                        color = Color(0x4DFFFFFF),
-                        start = androidx.compose.ui.geometry.Offset(0f, 0.9.dp.toPx()),
-                        end = androidx.compose.ui.geometry.Offset(size.width, 0.9.dp.toPx()),
-                        strokeWidth = 1.6.dp.toPx()
-                    )
-                    drawLine(
-                        color = Color(0x14FFFFFF),
-                        start = androidx.compose.ui.geometry.Offset(0f, h - 1f),
-                        end = androidx.compose.ui.geometry.Offset(size.width, h - 1f),
-                        strokeWidth = 1.5.dp.toPx()
-                    )
-                }
-                .border(1.dp, Color(0x24FFFFFF))
+                .background(Color(0xFFF2F2F7))
         ) {
         Row(
             modifier = Modifier
