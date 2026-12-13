@@ -8612,6 +8612,7 @@ private fun BrowserPane(
                 },
                 onLongPressEnterMulti = { multiMode = true },
                 onRowPos = { y -> onRowPos(rowPath, y) },
+                flyDir = if (pathAlignRight) 1f else -1f,
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
                 // 进目录 1.6 秒内 = 波浪入场；之后（滚动）一律 0→1 放大
@@ -8853,7 +8854,9 @@ object DustState {
 
 @androidx.compose.runtime.Composable
 private fun DustOverlay(
-    color: androidx.compose.ui.graphics.Color,
+    colorA: androidx.compose.ui.graphics.Color,   // 图标色
+    colorB: androidx.compose.ui.graphics.Color,   // 文字色
+    dir: Float,                                    // +1 向右飞出，-1 向左飞出
     seed: Int,
     modifier: Modifier = Modifier
 ) {
@@ -8863,31 +8866,30 @@ private fun DustOverlay(
         p.animateTo(
             1f,
             androidx.compose.animation.core.tween(
-                1300,
+                1100,
                 easing = androidx.compose.animation.core.LinearEasing
             )
         )
     }
-    // 照 Telegram「灰飞消散」规格：按 5px 网格取样成沙粒（不再只有 48 颗）
+    // 鸿蒙式：整行炸成沙粒，向一侧一直飘到屏幕外；每粒颜色在「图标色 ↔ 文字色」之间融合
     val grains = androidx.compose.runtime.remember(seed) {
         val rnd = java.util.Random(seed.toLong())
-        val cols = 56          // 横向 56 列
-        val rows = 9           // 纵向 9 行（一行文件 ≈ 44dp）
+        val cols = 60
+        val rows = 9
         val out = ArrayList<Grain>(cols * rows)
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val u = (c + 0.5f) / cols
                 val v = (r + 0.5f) / rows
-                // 从左往右依次脱离，前后错开约 0.4 秒
-                val delay = u * 0.4f
                 out.add(
                     Grain(
-                        u = u + (rnd.nextFloat() - 0.5f) * 0.012f,
-                        v = v + (rnd.nextFloat() - 0.5f) * 0.10f,
-                        delay = delay,
-                        dur = 0.6f + rnd.nextFloat() * 0.3f,
-                        dx = 12f + rnd.nextFloat() * 26f,
-                        dy = -(6f + rnd.nextFloat() * 18f)
+                        u = u + (rnd.nextFloat() - 0.5f) * 0.02f,
+                        v = v + (rnd.nextFloat() - 0.5f) * 0.15f,
+                        delay = u * 0.35f,
+                        dur = 0.55f + rnd.nextFloat() * 0.35f,
+                        dx = dir * (60f + rnd.nextFloat() * 220f),   // 一直飘到屏幕外
+                        dy = (rnd.nextFloat() - 0.5f) * 46f,          // 上下散开，不只在行里
+                        mix = rnd.nextFloat()                          // 0=图标色 1=文字色
                     )
                 )
             }
@@ -8903,20 +8905,24 @@ private fun DustOverlay(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        // 沙粒尺寸：扁椭圆，约 5px（之前 4.5dp 偏大）
         val gw = 2.2.dp.toPx()
         val gh = 1.2.dp.toPx()
         grains.forEach { g ->
             val tt = ((pv - g.delay) / g.dur).coerceIn(0f, 1f)
             if (tt <= 0f) return@forEach
-            // 缓动 ease-out: 1-(1-p)^2.1
             val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
             val x = g.u * w + e * g.dx.dp.toPx()
             val y = g.v * h + e * g.dy.dp.toPx()
-            // 过半后淡出
-            val a = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f).coerceAtLeast(0f)
+            val a = if (tt < 0.55f) 1f else (1f - (tt - 0.55f) / 0.45f).coerceAtLeast(0f)
+            // 图标色和文字色按比例混合
+            val col = androidx.compose.ui.graphics.Color(
+                red = colorA.red + (colorB.red - colorA.red) * g.mix,
+                green = colorA.green + (colorB.green - colorA.green) * g.mix,
+                blue = colorA.blue + (colorB.blue - colorA.blue) * g.mix,
+                alpha = a
+            )
             drawOval(
-                color = color.copy(alpha = a),
+                color = col,
                 topLeft = androidx.compose.ui.geometry.Offset(x, y),
                 size = androidx.compose.ui.geometry.Size(gw, gh)
             )
@@ -8927,10 +8933,11 @@ private fun DustOverlay(
 private data class Grain(
     val u: Float,      // 横向位置比例
     val v: Float,      // 纵向位置比例
-    val delay: Float,  // 出发延迟（0~0.4）
-    val dur: Float,    // 飞行时长（0.6~0.9）
-    val dx: Float,     // 往右飘（dp）
-    val dy: Float      // 往上飘（dp）
+    val delay: Float,  // 出发延迟
+    val dur: Float,    // 飞行时长
+    val dx: Float,     // 横向飘移（dp，方向由 dir 决定）
+    val dy: Float,     // 纵向飘移（dp）
+    val mix: Float     // 图标色→文字色的混合比例
 )
 
 @Composable
@@ -8954,6 +8961,7 @@ private fun FsRow(
     onToggleSelect: () -> Unit = {},
     onLongPressEnterMulti: () -> Unit = {},
     onRowPos: (Float) -> Unit = {},
+    flyDir: Float = 1f,          // 消散方向：1 向右飞出，-1 向左
     isPressed: Boolean = false,
     alignRight: Boolean = false,
     scrolling: Boolean = false,
@@ -9090,9 +9098,15 @@ private fun FsRow(
         }
         // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）
         if (dissolving) {
+            val iconColor = when {
+                isDir -> Color(0xFF3478F6)                       // 文件夹蓝
+                name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
+                else -> Color(0xFF8E8E93)                        // 普通文件灰
+            }
             DustOverlay(
-                // 沿用行文字的颜色（白底上看得清）
-                color = Color(TEXT_COLOR),
+                colorA = iconColor,
+                colorB = Color(TEXT_COLOR),
+                dir = flyDir,
                 seed = fullPath.hashCode()
             )
         }
