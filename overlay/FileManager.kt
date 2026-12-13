@@ -8413,17 +8413,25 @@ private fun BrowserPane(
             modifier = modifier,
             transitionSpec = {
                 val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
-                val dir = if (forward) 1 else -1
-                // iOS 导航转场：进入时新页从右边整页滑入、旧页往左退 1/3；
-                // 返回时反过来（当前页向右滑出，上一页从左侧 1/3 处滑回）
-                (androidx.compose.animation.slideInHorizontally(
-                    animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                ) { w -> dir * w } +
-                    fadeIn(tween(200))) togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(
-                        animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                    ) { w -> -dir * w / 3 } +
-                        fadeOut(tween(200)))
+                val spec = tween<Float>(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    360, easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+                if (forward) {
+                    // 进入下一级：新页从右往左盖上来；被盖住的旧页往左退 + 缩到 80% + 变暗
+                    (androidx.compose.animation.slideInHorizontally(slideSpec) { w -> w } +
+                        fadeIn(tween(120))) togetherWith
+                        (androidx.compose.animation.slideOutHorizontally(slideSpec) { w -> -w / 4 } +
+                            androidx.compose.animation.scaleOut(spec, targetScale = 0.8f) +
+                            fadeOut(tween(360)))
+                } else {
+                    // 返回上一级：当前页往右滑走；被盖住的上一页一边回来一边恢复 100%
+                    (androidx.compose.animation.slideInHorizontally(slideSpec) { w -> -w / 4 } +
+                        androidx.compose.animation.scaleIn(spec, initialScale = 0.8f) +
+                        fadeIn(tween(120))) togetherWith
+                        (androidx.compose.animation.slideOutHorizontally(slideSpec) { w -> w } +
+                            fadeOut(tween(200)))
+                }
             },
             label = "dirTransition"
         ) { p ->
