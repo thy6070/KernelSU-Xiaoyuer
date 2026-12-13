@@ -8458,7 +8458,7 @@ private fun SlidingPane(
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
-                .shadow(10.dp, androidx.compose.foundation.shape.RectangleShape)
+                .shadow(10.dp, androidx.compose.ui.graphics.RectangleShape)
         ) { content(p) }
     }
 }
