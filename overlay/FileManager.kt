@@ -5161,13 +5161,15 @@ private fun DopamineScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Android · KernelSU",
+                // 第二行：内核版本
+                text = "Kernel " + (System.getProperty("os.version") ?: ""),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xCCFFFFFF)
             )
             Text(
-                text = "作者 thy6070",
+                // 第三行：THY
+                text = "THY",
                 fontSize = 12.sp,
                 color = Color(0x99FFFFFF)
             )
