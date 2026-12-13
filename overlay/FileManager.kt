@@ -6109,11 +6109,12 @@ updScope.launch {
                     Icon(
                         imageVector = if (!rootChecked || rootOk) Icons.Rounded.TaskAlt
                                       else Icons.Rounded.Lock,
-                        contentDescription = if (rootChecked && !rootOk) "root unavailable" else "install",
+                        contentDescription = "home",
                         tint = if (rootChecked && !rootOk) Color(0xFFFF3B30) else Color.White,
                         modifier = Modifier
                             .size(22.dp)
-                            .clickable { onNavigate("install") }
+                            // 胶囊右边的勾号 → 进入 Dopamine 页
+                            .clickable { onOpenDopamine() }
                     )
                 }
             }
