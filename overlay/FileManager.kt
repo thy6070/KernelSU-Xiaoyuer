@@ -5190,21 +5190,30 @@ private fun DopamineScreen(
                 text = "Emperor",
                 fontSize = 40.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color.White,
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .align(Alignment.CenterHorizontally)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                // 第二行：内核版本
+                // 第二行：内核版本（和卡片同宽同左边界）
                 text = "Kernel " + (System.getProperty("os.version") ?: ""),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xCCFFFFFF)
+                color = Color(0xCCFFFFFF),
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .align(Alignment.CenterHorizontally)
             )
             Text(
                 // 第三行：作者：THY
                 text = "作者：THY",
                 fontSize = 12.sp,
-                color = Color(0x99FFFFFF)
+                color = Color(0x99FFFFFF),
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .align(Alignment.CenterHorizontally)
             )
             Spacer(modifier = Modifier.height(52.dp))   // 卡片起点 ≈30% 屏高
 
