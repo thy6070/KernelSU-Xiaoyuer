@@ -8980,7 +8980,13 @@ private fun FsRow(
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     }
                 }
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                // iOS 没有点击涟漪，只有按压高亮
+                .combinedClickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
                 .fillMaxWidth()
                 // 列表第一行圆左上/右上，最后一行圆左下/右下（iOS 连续曲率）
                 .clip(
