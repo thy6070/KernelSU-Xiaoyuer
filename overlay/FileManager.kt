@@ -8885,8 +8885,9 @@ private fun DustOverlay(
                         v = v + (rnd.nextFloat() - 0.5f) * 0.15f,
                         delay = u * 0.35f,
                         dur = 0.55f + rnd.nextFloat() * 0.35f,
-                        dx = dir * (60f + rnd.nextFloat() * 220f),   // 一直飘到屏幕外
-                        dy = (rnd.nextFloat() - 0.5f) * 46f,          // 上下散开，不只在行里
+                        // 右栏往右上飘、左栏往左上飘（TG 那种轻盈飘散，不飞出屏幕）
+                        dx = dir * (10f + rnd.nextFloat() * 26f),
+                        dy = -(6f + rnd.nextFloat() * 20f),
                         mix = rnd.nextFloat()                          // 0=图标色 1=文字色
                     )
                 )
