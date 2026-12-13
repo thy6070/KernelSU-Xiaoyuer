@@ -176,7 +176,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.LockOpenCircle
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.Folder
@@ -9394,15 +9393,15 @@ private fun FsRow(
                 name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
                 else -> Color(0xFF8E8E93)                        // 普通文件灰
             }
+            // 行内粒子（在 composable 作用域里画）
+            DustOverlay(
+                colorA = iconColor,
+                colorB = Color(TEXT_COLOR),
+                dir = flyDir,
+                seed = fullPath.hashCode()
+            )
             // 注册到全局粒子层（行消失后粒子继续飞）
             LaunchedEffect(fullPath) {
-                // 行内粒子（之前是好的，全局层不显示先回退到这里）
-                DustOverlay(
-                    colorA = iconColor,
-                    colorB = Color(TEXT_COLOR),
-                    dir = flyDir,
-                    seed = fullPath.hashCode()
-                )
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
                 DustState.particles = DustState.particles + DustParticle(
                     x0 = 0f,
