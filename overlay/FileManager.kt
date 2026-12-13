@@ -5181,10 +5181,11 @@ private fun DopamineScreen(
             )
             Spacer(modifier = Modifier.height(40.dp))
 
-            // 玻璃卡片菜单
+            // 玻璃卡片菜单：居中、宽 72%（照截图左右留白）
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(0.72f)
+                    .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0x4D0B3A3F))
             ) {
@@ -5200,9 +5201,11 @@ private fun DopamineScreen(
             // 底部状态条
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(0.72f)
+                    .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(16.dp))
-                    .background(Color(0x4D0B3A3F))
+                    // 截图里底部这条几乎是透明的
+                    .background(Color(0x1A0B3A3F))
                     .clickable { onClose() }
                     .padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -5237,7 +5240,8 @@ private fun DopamineRow(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
