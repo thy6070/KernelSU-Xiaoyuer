@@ -9158,9 +9158,10 @@ private fun FsRow(
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
                     if (animateIn) {
-                        // 新行：从本行中心「像 1 一样」只向左右展开（横向 0→1），高度不变
-                        scaleX = rowScale
-                        scaleY = 1f
+                        // 新行：从 70% 大小开始，以本行中心向四周延伸到 100%
+                        val sc = 0.7f + 0.3f * rowScale
+                        scaleX = sc
+                        scaleY = sc
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                     }
                 }
