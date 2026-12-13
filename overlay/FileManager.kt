@@ -9053,15 +9053,16 @@ private fun DustLayer() {
                 val dy = -(30f + rnd.nextFloat() * 70f) * e
                 // 边飞边淡：从出发就一路渐隐（不是过半才淡）
                 val a = (1f - tt).coerceAtLeast(0f)
-                // 多种颜色混合：从调色板随机取两色再随机混合
+                // 从调色板随机抽 4 个颜色融合（每粒都不一样）
                 val pal = DUST_PALETTE
                 val c1 = pal[rnd.nextInt(pal.size)]
                 val c2 = pal[rnd.nextInt(pal.size)]
-                val mix = rnd.nextFloat()
+                val c3 = pal[rnd.nextInt(pal.size)]
+                val c4 = pal[rnd.nextInt(pal.size)]
                 val col = androidx.compose.ui.graphics.Color(
-                    red = c1.red + (c2.red - c1.red) * mix,
-                    green = c1.green + (c2.green - c1.green) * mix,
-                    blue = c1.blue + (c2.blue - c1.blue) * mix,
+                    red = (c1.red + c2.red + c3.red + c4.red) / 4f,
+                    green = (c1.green + c2.green + c3.green + c4.green) / 4f,
+                    blue = (c1.blue + c2.blue + c3.blue + c4.blue) / 4f,
                     alpha = a
                 )
                 val x = dp.x0 + dp.w * u + dx
