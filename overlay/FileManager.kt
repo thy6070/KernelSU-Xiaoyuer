@@ -8487,10 +8487,11 @@ private fun BrowserPane(
             )
         }
         Column(modifier = Modifier.fillMaxSize()) {
-        // 顶部路径行：纯色底（不要玻璃）
+        // 顶部导航栏：iOS 那种（背景与内容同色、无分割线、44dp）
         Column(
             modifier = Modifier
-                .background(Color(0xFFF2F2F7))
+                .background(Color.White)
+                .height(44.dp)
         ) {
         Row(
             modifier = Modifier
@@ -8515,11 +8516,11 @@ private fun BrowserPane(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = path,
-                // 左栏占满剩余（箭头固定左侧）；右栏 wrap，配合 Arrangement.End 让「< 路径」整块贴右
+                // iOS 导航栏显示上一级的名字（不是完整路径）
+                text = if (parent == path) "" else parent.substringAfterLast('/').ifBlank { parent },
                 modifier = if (pathAlignRight) Modifier else Modifier.weight(1f),
                 fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Normal,
                 color = Color(0xFF007AFF),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
