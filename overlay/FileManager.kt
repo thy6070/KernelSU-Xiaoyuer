@@ -5231,8 +5231,8 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.72f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(16.dp))
-                    // 截图里底部这条几乎是透明的
-                    .background(Color(0x33000000))
+                    // 和中间卡片同一个颜色
+                    .background(Color(0x66000000))
                     .clickable { onClose() }
                     .padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
