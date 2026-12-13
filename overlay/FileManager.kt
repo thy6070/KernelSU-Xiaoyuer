@@ -5132,42 +5132,22 @@ private fun DopamineScreen(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var bg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(Unit) {
-        val act = xyFindActivity(ctx)
-        if (act != null) {
-            val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
-                runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
-            }
-            if (raw != null) {
-                bg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching { xyBlurBitmap(raw, radius = 18, saturation = 1.4f) }.getOrNull()
-                }
-            }
-        }
-    }
     androidx.compose.foundation.layout.Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        // 背景：截屏模糊 + 青色调（照截图那种氛围）
+        // 背景：App 图标放大撑满屏幕
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // 压暗，保证白字可读
         androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val b = bg
-            if (b != null && !b.isRecycled) {
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawBitmap(
-                        b, null,
-                        android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt()), null
-                    )
-                }
-            } else {
-                drawRect(Color(0xFF0E5C63))
-            }
-            // 青色压一层 + 顶部略暗
-            drawRect(Color(0x3310B7C4))
+            drawRect(Color(0x59000000))
             drawRect(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color(0x66000000), 1f to Color(0x99000000)
+                    0f to Color(0x44000000), 1f to Color(0x99000000)
                 )
             )
         }
