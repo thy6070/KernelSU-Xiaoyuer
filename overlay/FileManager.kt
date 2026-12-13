@@ -9038,7 +9038,8 @@ private fun DustLayer() {
                 val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
                 val dx = dp.dir * (40f + rnd.nextFloat() * 140f) * e
                 val dy = -(30f + rnd.nextFloat() * 70f) * e
-                val a = if (tt < 0.5f) 1f else (1f - (tt - 0.5f) * 2f).coerceAtLeast(0f)
+                // 边飞边淡：从出发就一路渐隐（不是过半才淡）
+                val a = (1f - tt).coerceAtLeast(0f)
                 val mix = rnd.nextFloat()
                 val col = androidx.compose.ui.graphics.Color(
                     red = dp.colorA.red + (dp.colorB.red - dp.colorA.red) * mix,
