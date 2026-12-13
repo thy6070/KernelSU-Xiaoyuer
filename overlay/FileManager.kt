@@ -900,7 +900,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         ) {
     Row(modifier = Modifier.fillMaxSize()) {
         // 不再 key(path) 包裹：那会强制重建面板，AnimatedContent 永远没有转场
-        SlidingPane(current = leftPath, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
+        SlidingPane(current = leftPath, fromLeft = false, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
                 path = panePath,
@@ -1031,7 +1031,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             )
         }
         Column(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0xFF4A4A4A))) {}
-        SlidingPane(current = rightPath, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
+        SlidingPane(current = rightPath, fromLeft = true, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
                 path = panePath,
@@ -8432,25 +8432,50 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 @Composable
 private fun SlidingPane(
     current: String,
+    fromLeft: Boolean = true,   // 右栏：分割线在左 → 从左边往右铺开；左栏镜像
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    androidx.compose.animation.AnimatedContent(
-        targetState = current,
-        modifier = modifier,
-        transitionSpec = {
-            // 动画已删：直接切换，无过渡
-            androidx.compose.animation.EnterTransition.None togetherWith
-                androidx.compose.animation.ExitTransition.None
-        },
-        label = "paneSwitch"
-    ) { p ->
-        // 新页左侧阴影：看起来像盖在旧页上（iOS 推入那种层次）
+    // 用 reveal 进度做「从分割线一侧铺开」的擦除动画
+    val reveal = androidx.compose.animation.core.Animatable(1f)
+    var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(current) }
+    androidx.compose.runtime.LaunchedEffect(current) {
+        if (current == shown) return@LaunchedEffect
+        // 新目录内容先就位，再从分割线一侧铺开
+        shown = current
+        reveal.snapTo(0f)
+        reveal.animateTo(
+            1f,
+            androidx.compose.animation.core.tween(
+                320, easing = androidx.compose.animation.core.FastOutSlowInEasing
+            )
+        )
+    }
+    androidx.compose.foundation.layout.Box(
+        modifier = modifier
+            .clipToBounds()
+            // 新页左侧投影：盖上来时有层次
+            .then(
+                if (reveal.value < 1f) Modifier.shadow(10.dp, androidx.compose.ui.graphics.RectangleShape)
+                else Modifier
+            )
+    ) {
+        // 铺开裁剪：右栏从左边（分割线）往右展开；左栏从右边往左展开
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
-                .shadow(10.dp, androidx.compose.ui.graphics.RectangleShape)
-        ) { content(p) }
+                .drawWithContent {
+                    val w = size.width
+                    val r = reveal.value.coerceIn(0f, 1f)
+                    if (fromLeft) {
+                        // 从左侧边缘往右展开
+                        clipRect(right = w * r) { this@drawWithContent.drawContent() }
+                    } else {
+                        // 从左栏（右边那条分割线）往左展开
+                        clipRect(left = w * (1f - r)) { this@drawWithContent.drawContent() }
+                    }
+                }
+        ) { content(shown) }
     }
 }
 
