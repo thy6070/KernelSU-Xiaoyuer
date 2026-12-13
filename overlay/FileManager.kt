@@ -9049,8 +9049,9 @@ private fun DustLayer() {
                 val tt = ((t - delay) / dur).coerceIn(0f, 1f)
                 if (tt <= 0f) continue
                 val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
-                val dx = dp.dir * (40f + rnd.nextFloat() * 140f) * e
-                val dy = -(30f + rnd.nextFloat() * 70f) * e
+                // 幅度尽量大：一路飘到屏幕外
+                val dx = dp.dir * (120f + rnd.nextFloat() * 420f) * e
+                val dy = -(60f + rnd.nextFloat() * 200f) * e
                 // 边飞边淡：从出发就一路渐隐（不是过半才淡）
                 val a = (1f - tt).coerceAtLeast(0f)
                 // 从调色板随机抽 4 个颜色融合（每粒都不一样）
