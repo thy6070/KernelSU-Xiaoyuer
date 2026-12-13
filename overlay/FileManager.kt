@@ -859,10 +859,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
     }
 
+    // 仿 Dopamine 首页（点胶囊左边的 App 图标进入）
+    var showDopamine by remember { mutableStateOf(false) }
     // 目录滚动位置（根层共享，避免 key 重建丢状态）
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
+    // 仿 Dopamine 首页盖在最上层
+    if (showDopamine) {
+        DopamineScreen(
+            onClose = { showDopamine = false },
+            onOpenSettings = { showDopamine = false },   // 功能后加
+            onOpenAbout = { showDopamine = false }
+        )
+    }
     // KSU 同款模糊：自己建 LayerBackdrop（不用 KSU 那个 helper，它依赖 MiuixTheme 主题色）
     val blurBackdrop = if (top.yukonga.miuix.kmp.shader.isRenderEffectSupported()) {
         top.yukonga.miuix.kmp.blur.rememberLayerBackdrop {
@@ -1917,6 +1927,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
 
     androidx.compose.material3.MaterialTheme(typography = AppTypography) {
     ProMaxIsland(
+        onOpenDopamine = { showDopamine = true },
         onNavigate = onNavigate,
         panelOpen = panel,
         selectedFile = selectedFile,
@@ -5110,6 +5121,157 @@ private fun ansiAnnotated(src: String): androidx.compose.ui.text.AnnotatedString
     return b.toAnnotatedString()
 }
 
+
+/**
+ * 仿 Dopamine 的首页：模糊背景 + 大标题 + 深色玻璃卡片菜单 + 底部状态。
+ * 从胶囊左边的 App 图标进入。
+ */
+@Composable
+private fun DopamineScreen(
+    onClose: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAbout: () -> Unit
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var bg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(Unit) {
+        val act = xyFindActivity(ctx)
+        if (act != null) {
+            val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
+                runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
+            }
+            if (raw != null) {
+                bg = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching { xyBlurBitmap(raw, radius = 18, saturation = 1.4f) }.getOrNull()
+                }
+            }
+        }
+    }
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier.fillMaxSize()
+    ) {
+        // 背景：截屏模糊 + 青色调（照截图那种氛围）
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val b = bg
+            if (b != null && !b.isRecycled) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawBitmap(
+                        b, null,
+                        android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt()), null
+                    )
+                }
+            } else {
+                drawRect(Color(0xFF0E5C63))
+            }
+            // 青色压一层 + 顶部略暗
+            drawRect(Color(0x3310B7C4))
+            drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color(0x66000000), 1f to Color(0x99000000)
+                )
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 22.dp)
+        ) {
+            Spacer(modifier = Modifier.height(36.dp))
+            // 大标题
+            Text(
+                text = "Emperor",
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Android · KernelSU",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xCCFFFFFF)
+            )
+            Text(
+                text = "作者 thy6070",
+                fontSize = 12.sp,
+                color = Color(0x99FFFFFF)
+            )
+            Spacer(modifier = Modifier.height(40.dp))
+
+            // 玻璃卡片菜单
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color(0x4D0B3A3F))
+            ) {
+                DopamineRow(Icons.Rounded.Settings, "设置", true) { onOpenSettings() }
+                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
+                DopamineRow(Icons.Rounded.Refresh, "重启 SpringBoard", false) { }
+                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
+                DopamineRow(Icons.Rounded.Refresh, "重启用户空间", false) { }
+                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
+                DopamineRow(Icons.Rounded.Info, "关于", true) { onOpenAbout() }
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            // 底部状态条
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(SmoothCornerShape(16.dp))
+                    .background(Color(0x4D0B3A3F))
+                    .clickable { onClose() }
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("已 Root", fontSize = 16.sp, color = Color.White)
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun DopamineRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    chevron: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(title, fontSize = 17.sp, color = Color.White, modifier = Modifier.weight(1f))
+        if (chevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = Color(0x88FFFFFF),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun ProMaxIsland(
     onBack: () -> Unit = {},
@@ -5157,7 +5319,8 @@ private fun ProMaxIsland(
     onOpenTerminal: () -> Unit,
     onPreview: (String) -> Unit,
     onOpen: () -> Unit = {},
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    onOpenDopamine: () -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(false) }
     // 只有点胶囊「撤回」图标进入时，才显示「撤回上一个事件」面板
@@ -5782,7 +5945,8 @@ updScope.launch {
                         onOpenTerminal()
                     } else {
                         undoPanelOnly = false
-                        onOpen()
+                        // 点胶囊左边的 App 图标 → 打开仿 Dopamine 首页
+                        onOpenDopamine()
                     }
                     }
                 ),
