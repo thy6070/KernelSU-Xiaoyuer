@@ -12960,7 +12960,8 @@ fun AppConfirmDialog(
         applyImmersiveToDialog(popView)
         // 模糊背景（主线程截屏 + 后台模糊）
         runCatching {
-            val act = xyFindActivity(glassCtx)
+            // Dialog 里的 LocalContext 是 Dialog 自己的，找 Activity 要用 Dialog 的 View 的 context
+            val act = xyFindActivity(popView.context)
             if (act != null) {
                 val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
