@@ -5143,7 +5143,8 @@ private fun DopamineScreen(
     onOpenAbout: () -> Unit
 ) {
     androidx.compose.foundation.layout.Box(
-        modifier = Modifier.fillMaxSize()
+        // 必须盖在最上层（胶囊/面板都在它前面）
+        modifier = Modifier.fillMaxSize().zIndex(100f)
     ) {
         // 背景：App 图标放大铺满 + 一层模糊（Dopamine 那种）
         androidx.compose.foundation.Image(
