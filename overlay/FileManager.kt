@@ -8984,6 +8984,19 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
 // ===== 删除「灰飞消散」动效 =====
 // 气泡按 5px 取样成沙粒（扁椭圆、沿用项目色），从左往右依次脱离（错开 0.4s），
 // 每粒飞 0.6~0.9s 往右上飘、过半后淡出，缓动 1-(1-p)^2.1，固定随机种子。
+/** 消散粒子的调色板（多种颜色随机混合） */
+private val DUST_PALETTE = listOf(
+    androidx.compose.ui.graphics.Color(0xFF3478F6),  // 蓝
+    androidx.compose.ui.graphics.Color(0xFF34C759),  // 绿
+    androidx.compose.ui.graphics.Color(0xFFFF9500),  // 橙
+    androidx.compose.ui.graphics.Color(0xFFFF3B30),  // 红
+    androidx.compose.ui.graphics.Color(0xFFAF52DE),  // 紫
+    androidx.compose.ui.graphics.Color(0xFF5AC8FA),  // 青
+    androidx.compose.ui.graphics.Color(0xFFFFCC00),  // 黄
+    androidx.compose.ui.graphics.Color(0xFFFF2D55),  // 粉
+    androidx.compose.ui.graphics.Color(0xFF8E8E93)   // 灰
+)
+
 /** 一条正在飞的粒子（全局层用，独立于行） */
 data class DustParticle(
     val x0: Float,       // 起始 x（屏幕坐标 px）
@@ -9040,11 +9053,15 @@ private fun DustLayer() {
                 val dy = -(30f + rnd.nextFloat() * 70f) * e
                 // 边飞边淡：从出发就一路渐隐（不是过半才淡）
                 val a = (1f - tt).coerceAtLeast(0f)
+                // 多种颜色混合：从调色板随机取两色再随机混合
+                val pal = DUST_PALETTE
+                val c1 = pal[rnd.nextInt(pal.size)]
+                val c2 = pal[rnd.nextInt(pal.size)]
                 val mix = rnd.nextFloat()
                 val col = androidx.compose.ui.graphics.Color(
-                    red = dp.colorA.red + (dp.colorB.red - dp.colorA.red) * mix,
-                    green = dp.colorA.green + (dp.colorB.green - dp.colorA.green) * mix,
-                    blue = dp.colorA.blue + (dp.colorB.blue - dp.colorA.blue) * mix,
+                    red = c1.red + (c2.red - c1.red) * mix,
+                    green = c1.green + (c2.green - c1.green) * mix,
+                    blue = c1.blue + (c2.blue - c1.blue) * mix,
                     alpha = a
                 )
                 val x = dp.x0 + dp.w * u + dx
