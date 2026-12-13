@@ -5228,10 +5228,15 @@ private fun DopamineScreen(
                     imageVector = Icons.Outlined.CheckCircle,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(17.dp)   // 和 15sp 文字视觉对齐（照截图比例）
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("已 Root", fontSize = 16.sp, color = Color.White)
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    "已 Root",
+                    fontSize = 15.sp,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
