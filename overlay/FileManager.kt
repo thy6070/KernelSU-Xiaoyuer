@@ -898,7 +898,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         ) {
     Row(modifier = Modifier.fillMaxSize()) {
         // 不再 key(path) 包裹：那会强制重建面板，AnimatedContent 永远没有转场
-        SlidingPane(current = leftPath) { panePath ->
+        SlidingPane(current = leftPath, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
                 path = panePath,
@@ -1029,7 +1029,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             )
         }
         Column(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0xFF4A4A4A))) {}
-        SlidingPane(current = rightPath) { panePath ->
+        SlidingPane(current = rightPath, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
                 path = panePath,
@@ -8429,6 +8429,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 @Composable
 private fun SlidingPane(
     current: String,
+    modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
     var prevPath by remember { mutableStateOf(current) }
@@ -8445,7 +8446,7 @@ private fun SlidingPane(
             progress.animateTo(1f, androidx.compose.animation.core.tween(350, easing = easeInOut))
         }
     }
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier) {
         val w = constraints.maxWidth.toFloat()
         val p = progress.value
         // 旧页（动画期间才画）
