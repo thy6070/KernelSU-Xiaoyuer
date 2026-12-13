@@ -8883,12 +8883,12 @@ private fun DustOverlay(
                     Grain(
                         u = u + (rnd.nextFloat() - 0.5f) * 0.02f,
                         v = v + (rnd.nextFloat() - 0.5f) * 0.15f,
-                        delay = u * 0.35f,
-                        dur = 0.55f + rnd.nextFloat() * 0.35f,
+                        delay = u * 0.4f,                              // TG：前后错开 0.4s
+                        dur = 0.6f + rnd.nextFloat() * 0.3f,           // TG：每粒飞 0.6~0.9s
                         // 右栏往右上飘、左栏往左上飘（TG 那种轻盈飘散，不飞出屏幕）
                         dx = dir * (10f + rnd.nextFloat() * 26f),
                         dy = -(6f + rnd.nextFloat() * 20f),
-                        mix = rnd.nextFloat()                          // 0=图标色 1=文字色
+                        mix = 0.35f + rnd.nextFloat() * 0.3f           // 颜色偏统一（不再每粒乱跳）
                     )
                 )
             }
