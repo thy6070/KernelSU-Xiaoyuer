@@ -169,6 +169,11 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Refresh
@@ -5183,13 +5188,13 @@ private fun DopamineScreen(
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0x4D0B3A3F))
             ) {
-                DopamineRow(Icons.Rounded.Settings, "设置", true) { onOpenSettings() }
+                DopamineRow(Icons.Outlined.Settings, "设置", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Rounded.Refresh, "重启 SpringBoard", false) { }
+                DopamineRow(Icons.Outlined.Refresh, "重启 SpringBoard", false) { }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Rounded.Refresh, "重启用户空间", false) { }
+                DopamineRow(Icons.Outlined.Refresh, "重启用户空间", false) { }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Rounded.Info, "关于", true) { onOpenAbout() }
+                DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
             Spacer(modifier = Modifier.weight(1f))
             // 底部状态条
@@ -5206,7 +5211,7 @@ private fun DopamineScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = Icons.Outlined.CheckCircle,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
