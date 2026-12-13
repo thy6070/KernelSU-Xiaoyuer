@@ -5282,16 +5282,16 @@ private fun IosLock(open: Boolean, size: androidx.compose.ui.unit.Dp = 18.dp, co
         val shackleR = w * 0.24f
         val path = androidx.compose.ui.graphics.Path().apply {
             if (open) {
-                // 右侧竖直往下接锁体
-                moveTo(shackleCx + shackleR, bodyTop)
-                lineTo(shackleCx + shackleR, shackleTop + shackleR)
+                // 开锁：左侧接锁体，右侧抬起脱开（iOS lock.open 的方向）
+                moveTo(shackleCx - shackleR, bodyTop)
+                lineTo(shackleCx - shackleR, shackleTop + shackleR)
                 arcTo(
                     androidx.compose.ui.geometry.Rect(
                         left = shackleCx - shackleR, top = shackleTop,
                         right = shackleCx + shackleR, bottom = shackleTop + shackleR * 2f
-                    ), 0f, 180f, false
+                    ), 180f, 180f, false
                 )
-                lineTo(shackleCx - shackleR, shackleTop + shackleR)
+                lineTo(shackleCx + shackleR, shackleTop + shackleR)
             } else {
                 // 两侧都接锁体
                 moveTo(shackleCx - shackleR, bodyTop)
