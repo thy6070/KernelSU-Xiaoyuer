@@ -8432,40 +8432,66 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 @Composable
 private fun SlidingPane(
     current: String,
-    fromLeft: Boolean = true,   // 右栏：分割线在左 → 从左边往右铺开；左栏镜像
+    fromLeft: Boolean = true,   // 右栏：分割线在左；左栏镜像
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    // 用 reveal 进度做「从分割线一侧铺开」的擦除动画
-    val reveal = androidx.compose.animation.core.Animatable(1f)
+    val progress = androidx.compose.animation.core.Animatable(1f)
     var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(current) }
+    var leaving by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var entering by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(current) {
         if (current == shown) return@LaunchedEffect
-        // 新目录内容先就位，再从分割线一侧铺开
+        val back = shown.startsWith(current)   // 目标路径是当前路径的父级 → 返回
+        val prev = shown
         shown = current
-        reveal.snapTo(0f)
-        reveal.animateTo(
+        if (back) {
+            // 返回：当前界面滑出去，上一级不动（露出来）
+            leaving = prev
+            entering = false
+        } else {
+            // 进入：新界面从分割线一侧滑入，盖住当前
+            leaving = null
+            entering = true
+        }
+        progress.snapTo(0f)
+        progress.animateTo(
             1f,
             androidx.compose.animation.core.tween(
                 320, easing = androidx.compose.animation.core.FastOutSlowInEasing
             )
         )
+        leaving = null
     }
-    androidx.compose.foundation.layout.Box(
-        modifier = modifier
-            .clipToBounds()
-    ) {
-        // 整块从分割线一侧滑入，盖住当前界面（不是展开）
+    androidx.compose.foundation.layout.Box(modifier = modifier.clipToBounds()) {
+        // 底层：目标页（返回时不动；进入时先藏在分割线一侧）
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val r = reveal.value.coerceIn(0f, 1f)
+                    val r = progress.value.coerceIn(0f, 1f)
                     val w = size.width
-                    // 右栏分割线在左 → 从左滑入；左栏分割线在右 → 从右滑入
-                    translationX = if (fromLeft) -(1f - r) * w else (1f - r) * w
+                    translationX = when {
+                        !entering -> 0f                       // 返回：目标页不动
+                        fromLeft -> -(1f - r) * w             // 进入：从左侧滑入
+                        else -> (1f - r) * w                  // 进入：从右侧滑入
+                    }
                 }
         ) { content(shown) }
+        // 上层：正在离开的旧页（只有返回时存在，往分割线一侧滑出）
+        leaving?.let { old ->
+            androidx.compose.runtime.key(old) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val r = progress.value.coerceIn(0f, 1f)
+                            val w = size.width
+                            translationX = if (fromLeft) r * w else -r * w
+                        }
+                ) { content(old) }
+            }
+        }
     }
 }
 
