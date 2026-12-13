@@ -9032,7 +9032,8 @@ private fun DustLayer() {
         }
     }
     val now = frame / 1_000_000L   // ns → ms
-    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+    // zIndex 必须在列表之上，否则被面板盖住 → 看不到粒子
+    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize().zIndex(50f)) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
