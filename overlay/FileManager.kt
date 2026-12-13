@@ -872,7 +872,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
     // 全局粒子层（画在面板之上，行消失后粒子继续飞）
-    // DustLayer()   // 全局层暂不启用（行内粒子已可见）
+    DustLayer()
     // 仿 Dopamine 首页盖在最上层
     if (showDopamine) {
         DopamineScreen(
@@ -9061,6 +9061,9 @@ private fun DustLayer() {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        list.firstOrNull()?.let { f ->
+            android.util.Log.e("FPSD", "dust draw n=" + list.size + " x0=" + f.x0 + " y0=" + f.y0 + " w=" + f.w + " dir=" + f.dir + " canvas=" + w + "x" + h)
+        }
         list.forEach { dp ->
             val t = ((now - dp.startMs).toFloat() / 1100f).coerceIn(0f, 1f)
             if (t >= 1f) return@forEach
