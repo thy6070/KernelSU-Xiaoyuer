@@ -5144,20 +5144,46 @@ private fun DopamineScreen(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
         modifier = Modifier.fillMaxSize().zIndex(100f)
     ) {
-        // 背景：App 图标放大铺满 + 一层模糊（Dopamine 那种）
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
-            contentDescription = null,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(36.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
-        )
-        // Dopamine 背景没有压暗，这里也不加
+        // 背景：截屏模糊（和弹窗同一套，保证一定可见）
+        var glassBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+        LaunchedEffect(Unit) {
+            runCatching {
+                val act = xyFindActivity(ctx)
+                if (act != null) {
+                    val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
+                    }
+                    if (raw != null) {
+                        glassBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            runCatching { xyBlurBitmap(raw, radius = 20, saturation = 1.3f) }.getOrNull()
+                        }
+                    }
+                }
+            }
+        }
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val b = glassBg
+            if (b != null && !b.isRecycled) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawBitmap(
+                        b, null,
+                        android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                        null
+                    )
+                }
+            } else {
+                drawRect(Color(0xFFEFEFF4))
+            }
+            // 叠一层 Dopamine 那种青绿（不是灰）
+            drawRect(Color(0x4010B7C4))
+            // 青绿上再轻压暗，保证白字可读
+            drawRect(Color(0x40000000))
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -5194,7 +5220,7 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.72f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0x4D0B3A3F))
+                    .background(Color(0x66000000))
             ) {
                 DopamineRow(Icons.Outlined.Settings, "设置", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
@@ -5212,7 +5238,7 @@ private fun DopamineScreen(
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(16.dp))
                     // 截图里底部这条几乎是透明的
-                    .background(Color(0x1A0B3A3F))
+                    .background(Color(0x33000000))
                     .clickable { onClose() }
                     .padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
