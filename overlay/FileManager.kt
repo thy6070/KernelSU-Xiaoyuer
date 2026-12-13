@@ -8487,10 +8487,10 @@ private fun BrowserPane(
             )
         }
         Column(modifier = Modifier.fillMaxSize()) {
-        // 顶部导航栏：iOS 那种（背景与内容同色、无分割线、44dp）
+        // 顶部导航栏：和页面背景同一个色（iOS 那种同色导航栏）
         Column(
             modifier = Modifier
-                .background(Color.White)
+                .background(Color(0xFFF2F2F7))
                 .height(44.dp)
         ) {
         Row(
