@@ -5253,7 +5253,7 @@ private fun DopamineScreen(
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(46.dp))   // 底部按钮往上移一点
         }
     }
 }
