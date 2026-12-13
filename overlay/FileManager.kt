@@ -127,6 +127,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -2953,11 +2954,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             LaunchedEffect(Unit) {
                 // 等窗口布局稳定再播（否则会从右下角闪一下）
                 kotlinx.coroutines.delay(32)
-                kotlinx.coroutines.launch {
-                    cmAlpha.animateTo(1f, tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        cmAlpha.animateTo(1f, tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                    // iOS 菜单：0.92 → 1 轻微放大（中心为原点）
+                    cmScale.animateTo(1f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                 }
-                // iOS 菜单：0.92 → 1 轻微放大（中心为原点）
-                cmScale.animateTo(1f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             }
             // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
             LaunchedEffect(ctxMenuClosing) {
