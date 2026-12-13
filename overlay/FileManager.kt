@@ -5238,13 +5238,8 @@ private fun DopamineScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    // 有 root 是解锁的锁；没 root 就是锁着的
-                    imageVector = if (rooted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
+                // iOS 风格的锁（有 root 开锁，没 root 上锁）
+                IosLock(open = rooted, size = 18.dp)
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     if (rooted) "已 Root" else "未 Root",
@@ -5255,6 +5250,62 @@ private fun DopamineScreen(
             }
             Spacer(modifier = Modifier.height(46.dp))   // 底部按钮往上移一点
         }
+    }
+}
+
+/** iOS 风格锁图标（SF Symbols 的 lock / lock.open 那种细线圆角锁） */
+@Composable
+private fun IosLock(open: Boolean, size: androidx.compose.ui.unit.Dp = 18.dp, color: androidx.compose.ui.graphics.Color = Color.White) {
+    androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
+        val w = size.toPx()
+        val h = size.toPx()
+        val stroke = w * 0.11f
+        val bodyTop = h * 0.46f
+        val bodyBottom = h * 0.90f
+        val bodyLeft = w * 0.16f
+        val bodyRight = w * 0.84f
+        // 锁体（圆角矩形）
+        val body = androidx.compose.ui.geometry.RoundRect(
+            left = bodyLeft, top = bodyTop, right = bodyRight, bottom = bodyBottom,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.14f)
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = androidx.compose.ui.geometry.Offset(bodyLeft, bodyTop),
+            size = androidx.compose.ui.geometry.Size(bodyRight - bodyLeft, bodyBottom - bodyTop),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.14f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+        )
+        // 锁梁：闭合时正中；打开时往右偏一点（并留缺口）
+        val shackleCx = if (open) w * 0.72f else w * 0.50f
+        val shackleTop = h * 0.14f
+        val shackleR = w * 0.24f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            if (open) {
+                // 右侧竖直往下接锁体
+                moveTo(shackleCx + shackleR, bodyTop)
+                lineTo(shackleCx + shackleR, shackleTop + shackleR)
+                arcTo(
+                    androidx.compose.ui.geometry.Rect(
+                        left = shackleCx - shackleR, top = shackleTop,
+                        right = shackleCx + shackleR, bottom = shackleTop + shackleR * 2f
+                    ), 0f, 180f, false
+                )
+                lineTo(shackleCx - shackleR, shackleTop + shackleR)
+            } else {
+                // 两侧都接锁体
+                moveTo(shackleCx - shackleR, bodyTop)
+                lineTo(shackleCx - shackleR, shackleTop + shackleR)
+                arcTo(
+                    androidx.compose.ui.geometry.Rect(
+                        left = shackleCx - shackleR, top = shackleTop,
+                        right = shackleCx + shackleR, bottom = shackleTop + shackleR * 2f
+                    ), 180f, 180f, false
+                )
+                lineTo(shackleCx + shackleR, bodyTop)
+            }
+        }
+        drawPath(path, color = color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 
