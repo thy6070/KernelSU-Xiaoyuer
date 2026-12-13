@@ -8696,8 +8696,8 @@ private fun BrowserPane(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                // iOS 导航栏显示上一级的名字（不是完整路径）
-                text = if (parent == path) "" else parent.substringAfterLast('/').ifBlank { parent },
+                // 显示当前完整路径
+                text = path,
                 modifier = if (pathAlignRight) Modifier else Modifier.weight(1f),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Normal,
