@@ -2754,7 +2754,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x66000000))
+                    .background(Color(0x1A000000))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
@@ -4435,7 +4435,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x66000000)),
+                    .background(Color(0x1A000000)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -4704,7 +4704,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x66000000))
+                .background(Color(0x1A000000))
                 .imePadding()
                 .padding(24.dp)
         ) {
@@ -7527,7 +7527,7 @@ private fun TerminalOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x66000000))
+                .background(Color(0x1A000000))
                 .padding(12.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -12985,7 +12985,7 @@ fun AppConfirmDialog(
         )
     ) {
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0x66000000)),
+            modifier = Modifier.fillMaxSize().background(Color(0x1A000000)),
             contentAlignment = androidx.compose.ui.Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
