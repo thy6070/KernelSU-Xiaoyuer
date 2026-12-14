@@ -589,6 +589,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var ctxMenuRow by remember { mutableStateOf(-1) }
     // 各行在屏幕上的真实 y（px），长按时取目标行
     val rowYs = remember { mutableStateMapOf<String, Float>() }
+    val rowHs = remember { mutableStateMapOf<String, Float>() }
     // 长按背景截图（模拟 iOS 背景模糊）
     var ctxBlurBmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val ctxMenuView = androidx.compose.ui.platform.LocalView.current
@@ -959,6 +960,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 pressedPath = longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
                 onRowPos = { p, y -> rowYs[p] = y },
+                onRowH = { p, h -> rowHs[p] = h },
                 onNavigate = { np ->
                     runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick) }
                     longPressFromRight = false
@@ -1091,6 +1093,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 pressedPath = longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
                 onRowPos = { p, y -> rowYs[p] = y },
+                onRowH = { p, h -> rowHs[p] = h },
                 onNavigate = { np2 ->
                     runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick) }
                     longPressFromRight = true
@@ -2974,6 +2977,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val cmName = cmPath.substringAfterLast('/')
             // iOS 长按：整个背景模糊 + 变暗
             var cmBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+            var cmRaw by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
             LaunchedEffect(Unit) {
                 runCatching {
                     val act = xyFindActivity(cmView.context)
@@ -2982,6 +2986,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
                         }
                         if (raw != null) {
+                            cmRaw = raw
                             cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
                                 runCatching { xyBlurBitmap(raw, radius = 14, saturation = 1.4f) }.getOrNull()
                             }
@@ -3004,6 +3009,26 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     // iOS 长按：背景压暗
                     drawRect(Color(0x66000000))
+                    // iOS：被长按的那一行保持清晰（从原截图里抠出来盖回去）
+                    val rawBmp = cmRaw
+                    val rowY = rowYs[cmPath]
+                    val rowH = rowHs[cmPath]
+                    if (rawBmp != null && !rawBmp.isRecycled && rowY != null && rowH != null && rowH > 0f) {
+                        val sy = rawBmp.height / size.height
+                        val srcTop = (rowY * sy).toInt().coerceIn(0, rawBmp.height - 1)
+                        val srcBot = ((rowY + rowH) * sy).toInt().coerceIn(srcTop + 1, rawBmp.height)
+                        val inLeft = cmPath.startsWith(leftPath)
+                        val dstLeft = if (inLeft) 0 else size.width.toInt() / 2
+                        val dstRight = if (inLeft) size.width.toInt() / 2 else size.width.toInt()
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawBitmap(
+                                rawBmp,
+                                android.graphics.Rect(0, srcTop, rawBmp.width, srcBot),
+                                android.graphics.Rect(dstLeft, rowY.toInt(), dstRight, (rowY + rowH).toInt()),
+                                null
+                            )
+                        }
+                    }
                 }
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -8645,6 +8670,7 @@ private fun BrowserPane(
     onLongPress: (String, Boolean) -> Unit = { _, _ -> },
     onLongPressRow: (String, Int) -> Unit = { _, _ -> },
     onRowPos: (String, Float) -> Unit = { _, _ -> },
+    onRowH: (String, Float) -> Unit = { _, _ -> },
     pathAlignRight: Boolean = false,
     pressedPath: String? = null,
     onRefresh: () -> Unit = {},
@@ -8912,6 +8938,7 @@ private fun BrowserPane(
                 },
                 onLongPressEnterMulti = { multiMode = true },
                 onRowPos = { y -> onRowPos(rowPath, y) },
+                onRowH = { h -> onRowH(rowPath, h) },
                 onRowZoom = onRowZoom,
                 flyDir = if (pathAlignRight) 1f else -1f,
                 isPressed = pressedPath == rowPath,
@@ -9360,6 +9387,7 @@ private fun FsRow(
     onToggleSelect: () -> Unit = {},
     onLongPressEnterMulti: () -> Unit = {},
     onRowPos: (Float) -> Unit = {},
+    onRowH: (Float) -> Unit = {},
     onRowZoom: (androidx.compose.ui.geometry.Rect) -> Unit = {},   // 点击行时上报它的屏幕区域（iOS zoom 用）
     flyDir: Float = 1f,          // 消散方向：1 向右飞出，-1 向左
     isPressed: Boolean = false,
@@ -9424,6 +9452,7 @@ private fun FsRow(
                 .onGloballyPositioned { coords ->
                     // 上报该行在屏幕上的 y（菜单贴分割线用）
                     onRowPos(coords.positionInWindow().y)
+                    onRowH(coords.size.height.toFloat())
                     rowTop = coords.positionInWindow().y
                     rowWidth = coords.size.width.toFloat()
                     rowLeft = coords.positionInWindow().x
