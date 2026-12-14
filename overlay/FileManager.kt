@@ -908,6 +908,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var showDopamine by remember { mutableStateOf(false) }
     // 目录滚动位置（根层共享，避免 key 重建丢状态）
     val dirScroll = remember { mutableStateMapOf<String, Int>() }
+    // 左右栏各自的目录缓存：转场时新旧两个 BrowserPane 实例共用，返回不会先闪空再加载
+    val leftDirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
+    val rightDirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
     // 仿 Dopamine 首页盖在最上层
@@ -1014,6 +1017,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 path = panePath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
+                dirCacheState = leftDirCache,
                 pathAlignRight = false,
                 pressedPath = longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
@@ -1147,6 +1151,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 path = panePath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
+                dirCacheState = rightDirCache,
                 pathAlignRight = true,
                 pressedPath = longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
@@ -9061,6 +9066,7 @@ private fun BrowserPane(
     path: String,
     dirScroll: MutableMap<String, Int>,
     dirScrollOff: MutableMap<String, Int>,
+    dirCacheState: androidx.compose.runtime.MutableState<Map<String, List<FsEntry>>>? = null,
     onNavigate: (String) -> Unit,
     onFileClick: (String) -> Unit,
     refreshTick: Int = 0,
@@ -9086,7 +9092,8 @@ private fun BrowserPane(
     val paneScope = androidx.compose.runtime.rememberCoroutineScope()
     // 目录内容缓存：返回上级时先用缓存渲染，LazyListState 才能按记下的位置落位
     // （entries 是异步加载的，初始为空时 listState 的初始 index 会被夹到 0）
-    val dirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
+    val localDirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
+    val dirCache = dirCacheState ?: localDirCache
     var entries by remember(path) { mutableStateOf(dirCache.value[path] ?: emptyList()) }
     // 刚进目录时播「行进入动画」，滚动时不播（窗口 1600ms）
     // 目录切换（进入文件夹/返回上级）时 +1，强制所有行重播入场波浪
