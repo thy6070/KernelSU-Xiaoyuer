@@ -6119,8 +6119,8 @@ updScope.launch {
                         onOpenTerminal()
                     } else {
                         undoPanelOnly = false
-                        // 点胶囊左边的 App 图标 → 打开仿 Dopamine 首页
-                        onOpenDopamine()
+                        // 分岛点击：打开模式面板（FPS+/禁用温控/执行此文件）
+                        onOpen()
                     }
                     }
                 ),
