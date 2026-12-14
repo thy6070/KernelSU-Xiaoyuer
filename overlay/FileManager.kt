@@ -868,6 +868,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
     }
 
+    // iOS zoom：记住点的那一行（左/右各自独立）
+    var zoomLeft by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var zoomRight by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     // 仿 Dopamine 首页（点胶囊左边的 App 图标进入）
     var showDopamine by remember { mutableStateOf(false) }
     // 目录滚动位置（根层共享，避免 key 重建丢状态）
@@ -904,9 +907,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         ) {
     Row(modifier = Modifier.fillMaxSize()) {
         // 不再 key(path) 包裹：那会强制重建面板，AnimatedContent 永远没有转场
-        SlidingPane(current = leftPath, fromLeft = false, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
+        SlidingPane(current = leftPath, fromLeft = false, zoomFrom = zoomLeft, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
+                onRowZoom = { zoomLeft = it },
                 path = panePath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
@@ -1035,9 +1039,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             )
         }
         Column(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0xFF4A4A4A))) {}
-        SlidingPane(current = rightPath, fromLeft = true, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
+        SlidingPane(current = rightPath, fromLeft = true, zoomFrom = zoomRight, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
             BrowserPane(
                 blurBackdrop = blurBackdrop,
+                onRowZoom = { zoomRight = it },
                 path = panePath,
                 dirScroll = dirScroll,
                 dirScrollOff = dirScrollOff,
@@ -8466,25 +8471,57 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
 private fun SlidingPane(
     current: String,
     fromLeft: Boolean = true,   // 右栏：分割线在左；左栏镜像
+    zoomFrom: androidx.compose.ui.geometry.Rect? = null,   // 点的那一行的屏幕区域（iOS zoom 起点）
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    // 共享元素展开：整个文件列表从 90% 放大到 100%（交叉淡入淡出）
-    androidx.compose.animation.AnimatedContent(
-        targetState = current,
-        modifier = modifier,
-        transitionSpec = {
-            (androidx.compose.animation.scaleIn(
-                animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                initialScale = 0.9f
-            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))) togetherWith
-                (androidx.compose.animation.scaleOut(
-                    animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                    targetScale = 0.92f
-                ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)))
-        },
-        label = "listExpand"
-    ) { p -> content(p) }
+    // iOS zoom：新列表从「那一行」的位置/大小放大铺满；返回时缩回那一行
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    var paneTopLeft by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    LaunchedEffect(current, zoomFrom) {
+        if (zoomFrom != null) {
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                androidx.compose.animation.core.tween(
+                    320, easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+            )
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+    androidx.compose.foundation.layout.Box(
+        modifier = modifier
+            .clipToBounds()
+            .onGloballyPositioned { paneTopLeft = it.positionInWindow() }
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val z = zoomFrom
+                    if (z != null && z.width > 0f && z.height > 0f && size.width > 0f && size.height > 0f) {
+                        val w = size.width
+                        val h = size.height
+                        // 行相对这一栏的位置
+                        val relX = (z.left - paneTopLeft.x).coerceIn(0f, w)
+                        val relY = (z.top - paneTopLeft.y).coerceIn(0f, h)
+                        val fromW = z.width.coerceAtMost(w)
+                        val fromH = z.height.coerceAtMost(h)
+                        val sx = (fromW / w).coerceIn(0.05f, 1f)
+                        val sy = (fromH / h).coerceIn(0.05f, 1f)
+                        val p = progress.value.coerceIn(0f, 1f)
+                        scaleX = sx + (1f - sx) * p
+                        scaleY = sy + (1f - sy) * p
+                        // 原点放左上：从行左上角开始放大
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                        translationX = relX * (1f - p)
+                        translationY = relY * (1f - p)
+                    }
+                }
+        ) { content(current) }
+    }
 }
 
 @Composable
