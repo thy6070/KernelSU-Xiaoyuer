@@ -4586,16 +4586,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 和文件管理器一致的入场：从小到大(0.90→1) + 淡入 + 模糊(3dp→0)，逐行错开
                         val lineAlpha = remember(i, ln) { androidx.compose.animation.core.Animatable(0f) }
                         val lineScale = remember(i, ln) { androidx.compose.animation.core.Animatable(0.90f) }
-                        // 歌词逐行聚焦（只用于安装内核的日志）：当前行高亮，其它行变淡缩小
+                        // 歌词逐行聚焦（只用于安装内核的日志）：越旧的行越淡越小，逐行渐变
                         val lyricFocus = termDrawerDark
-                        val focusedLine = i == lines.lastIndex
+                        val focusDist = (lines.lastIndex - i).coerceAtLeast(0)
                         val focusAlpha by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusedLine) 1f else 0.35f,
+                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.22f).coerceAtLeast(0.22f),
                             animationSpec = tween(220),
                             label = "lineFocusAlpha"
                         )
                         val focusScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusedLine) 1f else 0.96f,
+                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.03f).coerceAtLeast(0.90f),
                             animationSpec = tween(220),
                             label = "lineFocusScale"
                         )
