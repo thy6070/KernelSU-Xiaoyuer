@@ -5111,7 +5111,9 @@ private fun DopamineScreen(
                 painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.drawable.dopamine_bg),
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(18.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
             )
             // 轻压暗，保证白字可读
             androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
