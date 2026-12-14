@@ -9421,13 +9421,6 @@ private fun FsRow(
                 name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
                 else -> Color(0xFF8E8E93)                        // 普通文件灰
             }
-            // 行内粒子（之前生效的那套）
-            DustOverlay(
-                colorA = iconColor,
-                colorB = Color(TEXT_COLOR),
-                dir = flyDir,
-                seed = fullPath.hashCode()
-            )
             // 注册到全局粒子层（行消失后粒子继续飞）
             LaunchedEffect(fullPath) {
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
