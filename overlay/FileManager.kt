@@ -5542,6 +5542,23 @@ private fun DopamineScreen(
     onFlashKernel: () -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 这个界面也隐藏系统栏（沉浸）：系统栏一直在/不在，弹窗开合都不会让页面动
+    val sbView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val act = xyFindActivity(sbView.context)
+        val w = act?.window
+        if (w != null) {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (w != null) {
+                androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                    .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
     // 系统栏会被弹窗隐藏（insets 变化），页面不能跟着动：记住正常的状态栏高度，用固定 padding
     val densDp = androidx.compose.ui.platform.LocalDensity.current
     val liveBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(densDp)
