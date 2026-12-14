@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -3228,36 +3229,77 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 .fillMaxSize()
                 .drawBehind {
                     val b = cmBg
-                    if (b != null && !b.isRecycled) {
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawBitmap(
-                                b, null,
-                                android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                                null
-                            )
-                        }
-                    }
-                    // iOS 长按：背景压暗
-                    drawRect(Color(0x66000000))
-                    // iOS：被长按的那一行保持清晰（从原截图里抠出来盖回去）
                     val rawBmp = cmRaw
-                    val rowY = rowYs[cmPath]
-                    val rowH = rowHs[cmPath]
-                    if (rawBmp != null && !rawBmp.isRecycled && rowY != null && rowH != null && rowH > 0f) {
-                        val sy = rawBmp.height / size.height
-                        val srcTop = (rowY * sy).toInt().coerceIn(0, rawBmp.height - 1)
-                        val srcBot = ((rowY + rowH) * sy).toInt().coerceIn(srcTop + 1, rawBmp.height)
-                        val inLeft = cmPath.startsWith(leftPath)
-                        val dstLeft = if (inLeft) 0 else size.width.toInt() / 2
-                        val dstRight = if (inLeft) size.width.toInt() / 2 else size.width.toInt()
+                    val loc = IntArray(2)
+                    runCatching { cmView.getLocationOnScreen(loc) }
+                    val offX = loc[0].toFloat()
+                    val offY = loc[1].toFloat()
+                    val capW = (rawBmp?.width?.times(2) ?: size.width.toInt()).coerceAtLeast(1)
+                    val capH = (rawBmp?.height?.times(2) ?: size.height.toInt()).coerceAtLeast(1)
+                    if (rawBmp != null && !rawBmp.isRecycled) {
+                        // 1) 全屏原图（两栏都清晰）
                         drawIntoCanvas { canvas ->
                             canvas.nativeCanvas.drawBitmap(
-                                rawBmp,
-                                android.graphics.Rect(0, srcTop, rawBmp.width, srcBot),
-                                android.graphics.Rect(dstLeft, rowY.toInt(), dstRight, (rowY + rowH).toInt()),
+                                rawBmp, null,
+                                android.graphics.Rect(
+                                    (-offX).toInt(), (-offY).toInt(),
+                                    (capW - offX).toInt(), (capH - offY).toInt()
+                                ),
                                 null
                             )
                         }
+                        // 2) 只模糊长按的那一栏并压暗，另一栏保持清晰
+                        val leftPane = !ctxMenuRight
+                        val paneL = if (leftPane) -offX else capW / 2f - offX
+                        val paneR = if (leftPane) capW / 2f - offX else capW - offX
+                        clipRect(
+                            left = paneL, top = -offY, right = paneR, bottom = capH - offY
+                        ) {
+                            if (b != null && !b.isRecycled) {
+                                drawIntoCanvas { canvas ->
+                                    canvas.nativeCanvas.drawBitmap(
+                                        b, null,
+                                        android.graphics.Rect(
+                                            (-offX).toInt(), (-offY).toInt(),
+                                            (capW - offX).toInt(), (capH - offY).toInt()
+                                        ),
+                                        null
+                                    )
+                                }
+                            }
+                            drawRect(Color(0x66000000))
+                        }
+                        // 3) 被长按的那一行：从原图抠出来盖回，保持清晰
+                        val rowY = rowYs[cmPath]
+                        val rowH = rowHs[cmPath]
+                        if (rowY != null && rowH != null && rowH > 0f) {
+                            val sy = rawBmp.height.toFloat() / capH
+                            val srcTop = (rowY * sy).toInt().coerceIn(0, rawBmp.height - 1)
+                            val srcBot = ((rowY + rowH) * sy).toInt().coerceIn(srcTop + 1, rawBmp.height)
+                            drawIntoCanvas { canvas ->
+                                canvas.nativeCanvas.drawBitmap(
+                                    rawBmp,
+                                    android.graphics.Rect(0, srcTop, rawBmp.width, srcBot),
+                                    android.graphics.Rect(
+                                        paneL.toInt(), (rowY - offY).toInt(),
+                                        paneR.toInt(), (rowY - offY + rowH).toInt()
+                                    ),
+                                    null
+                                )
+                            }
+                        }
+                    } else {
+                        // 截图失败兜底：整屏模糊 + 压暗
+                        if (b != null && !b.isRecycled) {
+                            drawIntoCanvas { canvas ->
+                                canvas.nativeCanvas.drawBitmap(
+                                    b, null,
+                                    android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                                    null
+                                )
+                            }
+                        }
+                        drawRect(Color(0x66000000))
                     }
                 }
                 .clickable(
