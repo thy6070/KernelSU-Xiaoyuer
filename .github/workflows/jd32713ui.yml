@@ -147,6 +147,10 @@ jobs:
           cp overlay/CardLogin.kt $S/ui/screen/CardLogin.kt
           cp overlay/FileLocate.kt $S/ui/screen/FileLocate.kt
           cp overlay/IntentDispatcher.kt $S/ui/navigation3/IntentDispatcher.kt
+          # 自定义 drawable（Dopamine 页背景图等）
+          mkdir -p src/manager/app/src/main/res/drawable
+          cp -f manager/app/src/main/res/drawable/*.jpg src/manager/app/src/main/res/drawable/ 2>/dev/null || true
+          cp -f manager/app/src/main/res/drawable/*.png src/manager/app/src/main/res/drawable/ 2>/dev/null || true
           # 内置 device_faker 资源（按应用改机型）
           mkdir -p src/manager/app/src/main/assets
           cp -f overlay/assets/df_module.zip src/manager/app/src/main/assets/ 2>/dev/null || true
