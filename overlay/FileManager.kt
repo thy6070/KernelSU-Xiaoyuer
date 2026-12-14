@@ -8469,8 +8469,22 @@ private fun SlidingPane(
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    // 动画已彻底删除，直接显示当前目录（等新方案）
-    androidx.compose.foundation.layout.Box(modifier = modifier) { content(current) }
+    // 共享元素展开：整个文件列表从 90% 放大到 100%（交叉淡入淡出）
+    androidx.compose.animation.AnimatedContent(
+        targetState = current,
+        modifier = modifier,
+        transitionSpec = {
+            (androidx.compose.animation.scaleIn(
+                animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                initialScale = 0.9f
+            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))) togetherWith
+                (androidx.compose.animation.scaleOut(
+                    animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                    targetScale = 0.92f
+                ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)))
+        },
+        label = "listExpand"
+    ) { p -> content(p) }
 }
 
 @Composable
