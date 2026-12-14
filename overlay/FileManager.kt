@@ -566,6 +566,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var suAppsGlobal by remember { mutableStateOf<List<SuApp>>(emptyList()) }
     // 抽屉终端：非空时显示输出
     var termDrawer by remember { mutableStateOf<String?>(null) }
+    // 安装内核的日志终端：背景用 Dopamine 按钮同款半透明黑
+    var termDrawerDark by remember { mutableStateOf(false) }
     var termDrawerTitle by remember { mutableStateOf("终端输出") }
     // 抽屉首行图标（文件/应用图标）
     var termDrawerIcon by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -917,6 +919,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             onOpenAbout = { showDopamine = false },
             onFlashKernel = {
                 // 直接安装：刷入内核，日志进抽屉（不关 Dopamine 页，日志抽屉盖在它上面）
+                termDrawerDark = true
                 termDrawerTitle = "刷入内核"
                 termDrawer = "刷入内核…\n"
                 val ilog = { s: String ->
@@ -4470,6 +4473,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 termDrawer = null
                 termDrawerIcon = null        // 清空图标，避免下次显示上一个的
                 termDrawerConfirm = null
+                termDrawerDark = false
                 termHideTick += 1
             }
         }
@@ -4495,7 +4499,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { closeTerm() },
             sheetState = termSheetState,
-            containerColor = Color(0xFFF2F2F7),
+            containerColor = if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7),
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
             sheetGesturesEnabled = true,
@@ -4507,12 +4511,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                   .fillMaxWidth()
                   .shadow(28.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp), clip = false,
                       ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                  .background(Color(0xFFF2F2F7))
+                  .background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7))
           ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF2F2F7))
+                    .background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -4559,7 +4563,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
                 androidx.compose.foundation.lazy.LazyColumn(
                     state = termListState,
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFFF2F2F7)).height(
+                    modifier = Modifier.fillMaxWidth().background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7)).height(
                         // 固定高度（整体 73% - 顶栏 44dp），避免内容多少导致时高时低
                         (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.73f - 44f).dp
                     )
@@ -4618,7 +4622,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             Text(
                                 text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
-                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color.Unspecified,
+                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else if (termDrawerDark) Color(0xFFEDEDED) else Color.Unspecified,
                                 fontSize = 13.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 modifier = Modifier.weight(1f, fill = false)
