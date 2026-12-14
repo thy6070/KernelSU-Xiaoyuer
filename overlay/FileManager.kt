@@ -895,7 +895,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         // 全局粒子层（和页面同父，zIndex 才生效；之前在外面被盖住了）
-        // DustLayer()   // 全局层先不启用（行内粒子已生效）
+        DustLayer()   // 全局粒子层：行消失后粒子继续飘、继续淡化
 
         Box(
             modifier = Modifier
