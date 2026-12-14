@@ -8606,20 +8606,31 @@ private fun SlidingPane(
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    // iOS zoom：新列表从「那一行」的位置/大小放大铺满；返回时缩回那一行
+    // iOS zoom：进入下一级 → 从那一行放大铺满；返回上一级 → 缩回那一行后再切内容
+    var shown by remember { mutableStateOf(current) }
     val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
     var paneTopLeft by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     LaunchedEffect(current, zoomFrom) {
-        if (zoomFrom != null) {
-            progress.snapTo(0f)
-            progress.animateTo(
-                1f,
-                androidx.compose.animation.core.tween(
-                    320, easing = androidx.compose.animation.core.FastOutSlowInEasing
-                )
-            )
-        } else {
+        if (current == shown) return@LaunchedEffect
+        val cur = current.trimEnd('/').ifEmpty { "/" }
+        val sh = shown.trimEnd('/').ifEmpty { "/" }
+        val isPop = sh != cur && (cur == "/" || sh.startsWith("$cur/"))
+        val z = zoomFrom
+        if (z == null) {
+            shown = current
             progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (isPop) {
+            // 返回：先缩回那一行，再换内容
+            progress.animateTo(0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            shown = current
+            progress.snapTo(1f)
+        } else {
+            // 进入：先换内容，再从那一行放大
+            shown = current
+            progress.snapTo(0f)
+            progress.animateTo(1f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
     }
     androidx.compose.foundation.layout.Box(
@@ -8635,7 +8646,6 @@ private fun SlidingPane(
                     if (z != null && z.width > 0f && z.height > 0f && size.width > 0f && size.height > 0f) {
                         val w = size.width
                         val h = size.height
-                        // 行相对这一栏的位置
                         val relX = (z.left - paneTopLeft.x).coerceIn(0f, w)
                         val relY = (z.top - paneTopLeft.y).coerceIn(0f, h)
                         val fromW = z.width.coerceAtMost(w)
@@ -8645,13 +8655,13 @@ private fun SlidingPane(
                         val p = progress.value.coerceIn(0f, 1f)
                         scaleX = sx + (1f - sx) * p
                         scaleY = sy + (1f - sy) * p
-                        // 原点放左上：从行左上角开始放大
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
                         translationX = relX * (1f - p)
                         translationY = relY * (1f - p)
+                        alpha = p
                     }
                 }
-        ) { content(current) }
+        ) { content(shown) }
     }
 }
 
