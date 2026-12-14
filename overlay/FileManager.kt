@@ -8622,7 +8622,7 @@ private fun SlidingPane(
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     androidx.compose.animation.AnimatedContent(
         targetState = current,
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         transitionSpec = {
             val cur = targetState.trimEnd('/').ifEmpty { "/" }
             val old = initialState.trimEnd('/').ifEmpty { "/" }
@@ -8637,7 +8637,9 @@ private fun SlidingPane(
         },
         label = "pane"
     ) { p ->
-        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) { content(p) }
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))
+        ) { content(p) }
     }
 }
 
