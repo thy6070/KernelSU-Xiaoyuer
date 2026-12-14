@@ -67,6 +67,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -4563,6 +4564,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
                 if (termDrawerDark) {
                     // Dopamine 越狱同款：顶部状态 + 点状加载动画 + 步骤列表
+                    val stepDone = termLines.any { it.trim() == "已完成 .OK" }
+                    val stepFailed = termLines.any { it.trim() == "失败 .NO" }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4574,8 +4577,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // 只显示双螺旋点阵，居中；不显示文字
-                            DoubleHelixIndicator(size = 30.dp)
+                            // 只显示双螺旋点阵，居中；不显示文字。完成后停止转圈
+                            if (stepDone) {
+                                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                            } else if (stepFailed) {
+                                Icon(Icons.Filled.Error, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                            } else {
+                                DoubleHelixIndicator(size = 30.dp)
+                            }
                         }
                         androidx.compose.foundation.lazy.LazyColumn(
                             state = termListState,
@@ -4608,11 +4617,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         },
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (lastLine) {
+                                    if (lastLine && !stepDone && !stepFailed) {
                                         RingSpinner(size = 22.dp)
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Filled.Check,
+                                            imageVector = if (lastLine && stepFailed) Icons.Filled.Error else Icons.Filled.Check,
                                             contentDescription = null,
                                             tint = Color.White,
                                             modifier = Modifier.size(16.dp)
