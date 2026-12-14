@@ -4561,6 +4561,56 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         termListState.scrollToItem((termLines.size - 1).coerceAtLeast(0))
                     } catch (t: Throwable) {}
                 }
+                if (termDrawerDark) {
+                    // Dopamine 越狱同款：顶部状态 + 点状加载动画 + 步骤列表
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0x66000000))
+                            .height((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.73f - 44f).dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DoubleHelixIndicator(size = 30.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("正在安装内核", color = Color.White, fontSize = 18.sp)
+                        }
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            state = termListState,
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        ) {
+                            items(termLines.size) { i ->
+                                val ln = termLines[i]
+                                val lastLine = i == termLines.size - 1
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (lastLine) {
+                                        RingSpinner(size = 22.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.5f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = ln.removePrefix("- ").trim(),
+                                        color = if (lastLine) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.5f),
+                                        fontSize = if (lastLine) 16.sp else 14.sp,
+                                        fontFamily = AppFontFamily
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
                 androidx.compose.foundation.lazy.LazyColumn(
                     state = termListState,
                     modifier = Modifier.fillMaxWidth().background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7)).height(
@@ -4650,6 +4700,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                         }
                     }
+                }
                 }
                 if (termDrawerInput) {
                     Row(
@@ -5646,6 +5697,72 @@ private fun DopamineScreen(
 }
 
 /** iOS 风格锁图标（SF Symbols 的 lock / lock.open 那种细线圆角锁） */
+@Composable
+private fun DoubleHelixIndicator(size: androidx.compose.ui.unit.Dp = 30.dp, color: Color = Color.White) {
+    // 仿 Dopamine DODoubleHelixIndicator：上下两排点，波浪式摆动
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "helix")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(2300, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "helixT"
+    )
+    androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
+        val unit = this.size.width / 30f
+        val dot = 2f * unit
+        val h = 8f * unit
+        for (i in 0 until 10) {
+            val f = (t + i * 0.1f / 2.3f) % 1f
+            val wave = kotlin.math.sin(Math.PI.toFloat() * f)
+            val x = i * 3f * unit
+            // 上排（半透明）
+            drawRoundRect(
+                color = color.copy(alpha = 0.8f),
+                topLeft = androidx.compose.ui.geometry.Offset(x, (8f * unit) - h * wave),
+                size = androidx.compose.ui.geometry.Size(dot, dot),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(dot / 2f)
+            )
+            // 下排
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(x, h * wave),
+                size = androidx.compose.ui.geometry.Size(dot, dot),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(dot / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RingSpinner(size: androidx.compose.ui.unit.Dp = 22.dp, color: Color = Color.White) {
+    // 仿 Dopamine DOLoadingIndicator：旋转的一圈
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "ring")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(1000, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "ringAngle"
+    )
+    androidx.compose.foundation.Canvas(
+        modifier = Modifier.size(size).graphicsLayer { rotationZ = angle }
+    ) {
+        drawArc(
+            color = color,
+            startAngle = -90f,
+            sweepAngle = 280f,
+            useCenter = false,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = this.size.width * 0.12f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        )
+    }
+}
+
 @Composable
 private fun IosLock(open: Boolean, size: androidx.compose.ui.unit.Dp = 18.dp, color: androidx.compose.ui.graphics.Color = Color.White) {
     androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
