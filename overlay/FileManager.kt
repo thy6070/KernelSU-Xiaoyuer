@@ -4529,6 +4529,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.clickable { closeTerm() }
                     )
                     Spacer(modifier = Modifier.weight(1f))
+                    DoubleHelixIndicator(size = 22.dp)
+                    Spacer(modifier = Modifier.weight(1f))
                     val dlgConfirm = termDrawerConfirm
                     if (dlgConfirm != null) {
                         Text(
@@ -5649,7 +5651,9 @@ private fun DoubleHelixIndicator(size: androidx.compose.ui.unit.Dp = 30.dp, colo
         val h = 8f * unit
         for (i in 0 until 10) {
             val f = (t + i * 0.1f / 2.3f) % 1f
-            val wave = kotlin.math.sin(Math.PI.toFloat() * f)
+            // Dopamine 的 keyframe 节奏：0 → 1 → 0，easeInOut（约等于 smoothstep）
+            val u = if (f <= 0.5f) f * 2f else (1f - f) * 2f
+            val wave = u * u * (3f - 2f * u)
             val x = i * 3f * unit
             // 上排（半透明）
             drawRoundRect(
