@@ -568,7 +568,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // 抽屉终端：非空时显示输出
     var termDrawer by remember { mutableStateOf<String?>(null) }
     // 安装内核的日志终端：背景用 Dopamine 按钮同款半透明黑
-    var termDrawerDark by remember { mutableStateOf(false) }
     var termDrawerTitle by remember { mutableStateOf("终端输出") }
     // 抽屉首行图标（文件/应用图标）
     var termDrawerIcon by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -920,7 +919,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             onOpenAbout = { showDopamine = false },
             onFlashKernel = {
                 // 直接安装：刷入内核，日志进抽屉（不关 Dopamine 页，日志抽屉盖在它上面）
-                termDrawerDark = true
                 termDrawerTitle = "刷入内核"
                 termDrawer = "刷入内核…\n"
                 val ilog = { s: String ->
@@ -4474,7 +4472,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 termDrawer = null
                 termDrawerIcon = null        // 清空图标，避免下次显示上一个的
                 termDrawerConfirm = null
-                termDrawerDark = false
                 termHideTick += 1
             }
         }
@@ -4500,7 +4497,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { closeTerm() },
             sheetState = termSheetState,
-            containerColor = if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7),
+            containerColor = Color(0xFFF2F2F7),
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
             sheetGesturesEnabled = true,
@@ -4512,12 +4509,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                   .fillMaxWidth()
                   .shadow(28.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp), clip = false,
                       ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                  .background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7))
+                  .background(Color(0xFFF2F2F7))
           ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7))
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -4564,7 +4561,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
                 androidx.compose.foundation.lazy.LazyColumn(
                     state = termListState,
-                    modifier = Modifier.fillMaxWidth().background(if (termDrawerDark) Color(0x66000000) else Color(0xFFF2F2F7)).height(
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFFF2F2F7)).height(
                         // 固定高度（整体 73% - 顶栏 44dp），避免内容多少导致时高时低
                         (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.73f - 44f).dp
                     )
@@ -4587,19 +4584,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 和文件管理器一致的入场：从小到大(0.90→1) + 淡入 + 模糊(3dp→0)，逐行错开
                         val lineAlpha = remember(i, ln) { androidx.compose.animation.core.Animatable(0f) }
                         val lineScale = remember(i, ln) { androidx.compose.animation.core.Animatable(0.90f) }
-                        // 歌词逐行聚焦（只用于安装内核的日志）：越旧的行越淡越小，逐行渐变
-                        val lyricFocus = termDrawerDark
-                        val focusDist = (lines.lastIndex - i).coerceAtLeast(0)
-                        val focusAlpha by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.12f).coerceAtLeast(0.22f),
-                            animationSpec = tween(220),
-                            label = "lineFocusAlpha"
-                        )
-                        val focusScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.10f).coerceAtLeast(0.30f),
-                            animationSpec = tween(220),
-                            label = "lineFocusScale"
-                        )
                         LaunchedEffect(i, ln) {
                             kotlinx.coroutines.delay((i % 12) * 32L)
                             kotlinx.coroutines.coroutineScope {
@@ -4617,8 +4601,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     } else Modifier
                                 )
                                 .graphicsLayer {
-                                    alpha = lineAlpha.value * focusAlpha
-                                    val ls = lineScale.value * focusScale
+                                    alpha = lineAlpha.value
+                                    val ls = lineScale.value
                                     scaleX = ls
                                     scaleY = ls
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
@@ -4636,7 +4620,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             Text(
                                 text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
-                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else if (termDrawerDark) Color.White else Color.Unspecified,
+                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color.Unspecified,
                                 fontSize = 13.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 modifier = Modifier.weight(1f, fill = false)
