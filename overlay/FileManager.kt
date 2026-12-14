@@ -2931,11 +2931,39 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
-            // 不做玻璃：纯白卡片
+            // iOS 长按：整个背景模糊 + 变暗
+            var cmBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+            LaunchedEffect(Unit) {
+                runCatching {
+                    val act = xyFindActivity(cmView.context)
+                    if (act != null) {
+                        val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
+                        }
+                        if (raw != null) {
+                            cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                runCatching { xyBlurBitmap(raw, radius = 14, saturation = 1.4f) }.getOrNull()
+                            }
+                        }
+                    }
+                }
+            }
             Box(modifier = Modifier
                 .fillMaxSize()
-                // 苹果长按菜单：背景轻微压暗（只一点点，不是全黑）
-                .background(Color(0x1A000000))
+                .drawBehind {
+                    val b = cmBg
+                    if (b != null && !b.isRecycled) {
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawBitmap(
+                                b, null,
+                                android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                                null
+                            )
+                        }
+                    }
+                    // iOS 长按：背景压暗
+                    drawRect(Color(0x66000000))
+                }
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
