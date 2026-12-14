@@ -4622,7 +4622,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             Text(
                                 text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
-                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else if (termDrawerDark) Color(0xFFEDEDED) else Color.Unspecified,
+                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else if (termDrawerDark) Color.White else Color.Unspecified,
                                 fontSize = 13.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 modifier = Modifier.weight(1f, fill = false)
