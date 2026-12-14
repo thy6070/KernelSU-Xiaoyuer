@@ -9736,33 +9736,31 @@ private fun DustLayer() {
             android.util.Log.e("FPSD", "dust draw n=" + list.size + " x0=" + f.x0 + " y0=" + f.y0 + " w=" + f.w + " dir=" + f.dir + " canvas=" + w + "x" + h)
         }
         list.forEach { dp ->
-            val t = ((now - dp.startMs).toFloat() / 1100f).coerceIn(0f, 1f)
+            val t = ((now - dp.startMs).toFloat() / 1500f).coerceIn(0f, 1f)
             if (t >= 1f) return@forEach
             val rnd = java.util.Random(dp.seed.toLong())
-            // 60 粒 × 9 行网格，向一侧大范围飘散
-            for (i in 0 until 60 * 9) {
+            // 60 粒 × 12 行网格，向一侧大范围飘散
+            for (i in 0 until 60 * 12) {
                 val u = (i % 60) / 60f + 0.008f
-                val v = (i / 60) / 9f + 0.05f
+                val v = (i / 60) / 12f + 0.05f
                 val delay = u * 0.4f
                 val dur = 0.6f + (rnd.nextFloat() * 0.3f)
                 val tt = ((t - delay) / dur).coerceIn(0f, 1f)
                 if (tt <= 0f) continue
                 val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
                 // 幅度尽量大：一路飘到屏幕外
-                val dx = dp.dir * (120f + rnd.nextFloat() * 420f) * e
-                val dy = -(60f + rnd.nextFloat() * 200f) * e
-                // 边飞边淡：从出发就一路渐隐（不是过半才淡）
-                val a = (1f - tt).coerceAtLeast(0f)
-                // 从调色板随机抽 4 个颜色融合（每粒都不一样）
+                val dx = dp.dir * (180f + rnd.nextFloat() * 620f) * e
+                val dy = -(100f + rnd.nextFloat() * 320f) * e
+                // 边飞边淡：从出发就一路渐隐，但衰减慢一点（^0.7），更明显
+                val a = Math.pow((1f - tt).toDouble(), 0.7).toFloat().coerceAtLeast(0f)
+                // 从调色板随机抽 2 个颜色融合（每粒都不一样，颜色更鲜艳明显）
                 val pal = DUST_PALETTE
                 val c1 = pal[rnd.nextInt(pal.size)]
                 val c2 = pal[rnd.nextInt(pal.size)]
-                val c3 = pal[rnd.nextInt(pal.size)]
-                val c4 = pal[rnd.nextInt(pal.size)]
                 val col = androidx.compose.ui.graphics.Color(
-                    red = (c1.red + c2.red + c3.red + c4.red) / 4f,
-                    green = (c1.green + c2.green + c3.green + c4.green) / 4f,
-                    blue = (c1.blue + c2.blue + c3.blue + c4.blue) / 4f,
+                    red = (c1.red + c2.red) / 2f,
+                    green = (c1.green + c2.green) / 2f,
+                    blue = (c1.blue + c2.blue) / 2f,
                     alpha = a
                 )
                 val x = dp.x0 + dp.w * u + dx
@@ -9770,7 +9768,7 @@ private fun DustLayer() {
                 drawOval(
                     color = col,
                     topLeft = androidx.compose.ui.geometry.Offset(x, y),
-                    size = androidx.compose.ui.geometry.Size(2.4.dp.toPx(), 1.3.dp.toPx())
+                    size = androidx.compose.ui.geometry.Size(3.6.dp.toPx(), 2.0.dp.toPx())
                 )
             }
         }
@@ -10071,9 +10069,9 @@ private fun FsRow(
                     seed = fullPath.hashCode(),
                     startMs = System.currentTimeMillis()
                 )
-                // 1.4 秒后清掉这一条，避免无限累积
-                kotlinx.coroutines.delay(1500)
-                DustState.particles = DustState.particles.filterNot { it.seed == fullPath.hashCode() && it.startMs <= System.currentTimeMillis() - 1200 }
+                // 清掉这一条，避免无限累积（动画 1.5s）
+                kotlinx.coroutines.delay(2000)
+                DustState.particles = DustState.particles.filterNot { it.seed == fullPath.hashCode() && it.startMs <= System.currentTimeMillis() - 1500 }
             }
         }
         }
