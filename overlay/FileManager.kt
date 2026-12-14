@@ -5193,6 +5193,24 @@ private fun DopamineScreen(
             out.contains("uid=0")
         }.getOrDefault(false)
     }
+    // SUSFS 状态：ksud susfs status（SukiSU ksud 才有这个命令）
+    var susfsText by remember { mutableStateOf("SUSFS：检测中…") }
+    var susfsEnabled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val r = runCatching {
+            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
+            val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs status").redirectErrorStream(true).start()
+            val out = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+            out.trim()
+        }.getOrDefault("")
+        susfsEnabled = r.equals("true", ignoreCase = true)
+        susfsText = when {
+            r.equals("true", ignoreCase = true) -> "SUSFS：已启用"
+            r.equals("false", ignoreCase = true) -> "SUSFS：未启用"
+            r.isEmpty() -> "SUSFS：无响应"
+            else -> "SUSFS：" + r.lineSequence().firstOrNull().orEmpty().take(48)
+        }
+    }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
         // 并且要吃掉触摸：否则点空白会穿透到下面的文件列表
@@ -5240,6 +5258,15 @@ private fun DopamineScreen(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xCCFFFFFF),
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .align(Alignment.CenterHorizontally)
+            )
+            // SUSFS 状态（作者上面一行）
+            Text(
+                text = susfsText,
+                fontSize = 12.sp,
+                color = if (susfsEnabled) Color(0xFF34C759) else Color(0x99FFFFFF),
                 modifier = Modifier
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
