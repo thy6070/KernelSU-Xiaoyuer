@@ -4573,6 +4573,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val ln = lines[i]
                         val okMark = ln.endsWith(".OK")
                         val noMark = ln.endsWith(".NO")
+                        // 状态图标：最后一行未结束=加载中(0)，.OK=对号(1)，.NO=错号(2)
+                        val lineState = when {
+                            okMark -> 1
+                            noMark -> 2
+                            i == lines.lastIndex -> 0
+                            else -> 1
+                        }
                         // 「已完成」和绿色提示行作为分节点：上面画一条分割线
                         if (ln.startsWith("已完成") || ln.startsWith("▶")) {
                             Box(
@@ -4620,6 +4627,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
+                            // 图标形变切换（和 Dopamine 步骤项一样：加载中 → 对号/错号）
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = lineState,
+                                transitionSpec = {
+                                    (androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(180), initialScale = 0.4f)) togetherWith
+                                        (androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.4f))
+                                },
+                                label = "lineState"
+                            ) { st ->
+                                when (st) {
+                                    0 -> RingSpinner(size = 14.dp)
+                                    1 -> Icon(Icons.Filled.Check, contentDescription = null, tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
+                                    else -> Icon(Icons.Filled.Error, contentDescription = null, tint = Color(0xFFFF3B30), modifier = Modifier.size(14.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
                                 color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color.Unspecified,
@@ -4627,14 +4650,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (okMark || noMark) {
-                                Text(
-                                    text = if (okMark) "  .OK" else "  .NO",
-                                    fontSize = 13.5.sp,
-                                    color = if (okMark) Color(0xFF007AFF) else Color(0xFFFF3B30),
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                                )
-                            }
                         }
                     }
                 }
