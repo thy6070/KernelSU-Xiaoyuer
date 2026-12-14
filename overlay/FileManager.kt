@@ -8622,6 +8622,7 @@ private fun SlidingPane(
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     androidx.compose.animation.AnimatedContent(
         targetState = current,
+        modifier = modifier,
         transitionSpec = {
             val cur = targetState.trimEnd('/').ifEmpty { "/" }
             val old = initialState.trimEnd('/').ifEmpty { "/" }
