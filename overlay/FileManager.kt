@@ -5542,6 +5542,13 @@ private fun DopamineScreen(
     onFlashKernel: () -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 系统栏会被弹窗隐藏（insets 变化），页面不能跟着动：记住正常的状态栏高度，用固定 padding
+    val densDp = androidx.compose.ui.platform.LocalDensity.current
+    val liveBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(densDp)
+    val fixedBarTop = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(liveBarTop) {
+        if (fixedBarTop.intValue == 0 && liveBarTop > 0) fixedBarTop.intValue = liveBarTop
+    }
     // 进入动画：学分岛的（缩放 0.55→1 + 淡入，spring 0.7/130）；退出反向
     val enter = remember { androidx.compose.animation.core.Animatable(0f) }
     val doScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -5623,7 +5630,7 @@ private fun DopamineScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .padding(top = with(densDp) { fixedBarTop.intValue.toDp() })
                 .padding(horizontal = 22.dp)
         ) {
             Spacer(modifier = Modifier.height(102.dp))   // ≈14.6% 屏高
@@ -5682,7 +5689,6 @@ private fun DopamineScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .statusBarsPadding()
                 .padding(horizontal = 22.dp)
         ) {
             // 版本不匹配（KSU 原版检测）→ 底部按钮上面这一行「有更新可用」
