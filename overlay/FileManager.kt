@@ -5218,14 +5218,10 @@ private fun DopamineScreen(
     onFlashKernel: () -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    // 检测 root：能拿到 su 的 uid=0 才算
+    // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        rooted = runCatching {
-            val pr = ProcessBuilder(suBin(), "-c", "id").redirectErrorStream(true).start()
-            val out = pr.inputStream.bufferedReader().readText(); pr.waitFor()
-            out.contains("uid=0")
-        }.getOrDefault(false)
+        rooted = runCatching { me.weishu.kernelsu.Natives.isManager }.getOrDefault(false)
     }
     // SUSFS 状态：ksud susfs status（SukiSU ksud 才有这个命令）
     var susfsText by remember { mutableStateOf("SUSFS：检测中…") }
@@ -5345,7 +5341,7 @@ private fun DopamineScreen(
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    if (rooted) "已 Root" else "未 Root",
+                    if (rooted) "工作中" else "未安装",
                     fontSize = 15.sp,
                     color = Color.White,
                     modifier = Modifier.align(Alignment.CenterVertically)
