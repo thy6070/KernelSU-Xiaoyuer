@@ -882,7 +882,47 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         DopamineScreen(
             onClose = { showDopamine = false },
             onOpenSettings = { showDopamine = false },   // 功能后加
-            onOpenAbout = { showDopamine = false }
+            onOpenAbout = { showDopamine = false },
+            onFlashKernel = {
+                // 直接安装：刷入内核，日志进抽屉
+                showDopamine = false
+                termDrawerTitle = "刷入内核"
+                termDrawer = "刷入内核…\n"
+                uiScope.launch {
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val res = me.weishu.kernelsu.ui.screen.flash.flashIt(
+                                me.weishu.kernelsu.ui.screen.flash.FlashIt.FlashBoot(
+                                    boot = null,
+                                    lkm = me.weishu.kernelsu.ui.util.LkmSelection.KmiNone,
+                                    ota = false,
+                                    partition = null,
+                                    allowShell = false,
+                                    enableAdb = false,
+                                    backup = false
+                                ),
+                                onStdout = { line ->
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        termDrawer = (termDrawer ?: "") + line + "\n"
+                                    }
+                                },
+                                onStderr = { line ->
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        termDrawer = (termDrawer ?: "") + line + "\n"
+                                    }
+                                }
+                            )
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                termDrawer = (termDrawer ?: "") + (if (res.code == 0) "已完成 .OK\n" else "失败 .NO：" + res.err + "\n")
+                            }
+                        } catch (t: Throwable) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                termDrawer = (termDrawer ?: "") + "失败：" + (t.message ?: t.toString()) + "\n"
+                            }
+                        }
+                    }
+                }
+            }
         )
     }
     // KSU 同款模糊：自己建 LayerBackdrop（不用 KSU 那个 helper，它依赖 MiuixTheme 主题色）
@@ -2550,7 +2590,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
+                    .background(Color(0xFF1C1C1E))
                     .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
@@ -2649,7 +2689,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
+                    .background(Color(0xFF1C1C1E))
                     .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
@@ -3296,7 +3336,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { showSearch = false },
             sheetState = searchSheetState,
-            containerColor = Color(0xFFF2F2F7),
+            containerColor = Color(0xFF1C1C1E),
             // 与卡密登录同款：小连续曲率、全宽
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
@@ -4249,7 +4289,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
                 androidx.compose.foundation.lazy.LazyColumn(
                     state = termListState,
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFFF2F2F7)).height(
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).height(
                         // 固定高度（整体 73% - 顶栏 44dp），避免内容多少导致时高时低
                         (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.73f - 44f).dp
                     )
@@ -4308,7 +4348,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             Text(
                                 text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
-                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color.Unspecified,
+                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color(0xFFEDEDED),
                                 fontSize = 13.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -5140,7 +5180,8 @@ private fun ansiAnnotated(src: String): androidx.compose.ui.text.AnnotatedString
 private fun DopamineScreen(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onFlashKernel: () -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // 检测 root：能拿到 su 的 uid=0 才算
@@ -5224,7 +5265,7 @@ private fun DopamineScreen(
             ) {
                 DopamineRow(Icons.Outlined.Settings, "设置", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Outlined.Refresh, "重启 SpringBoard", false) { }
+                DopamineRow(Icons.Outlined.Refresh, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Refresh, "重启用户空间", false) { }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
