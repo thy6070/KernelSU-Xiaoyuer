@@ -2926,23 +2926,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
-            // 背景毛玻璃：截 Activity 背景 → 模糊 + 饱和度（对齐 backdrop-filter: blur + saturate）
-            var cmBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-            var cmPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-            LaunchedEffect(cmPath) {
-                val act = xyFindActivity(cmView.context)
-                if (act != null) {
-                    // 截屏（View.draw）必须在主线程；模糊再扔后台，避免线程不安全导致闪退
-                    val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
-                    }
-                    if (raw != null) {
-                        cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                            runCatching { xyBlurBitmap(raw, radius = 10, saturation = 1.8f) }.getOrNull()
-                        }
-                    }
-                }
-            }
+            // 不做玻璃：纯白卡片
             Box(modifier = Modifier
                 .fillMaxSize()
                 // 苹果长按菜单：背景轻微压暗（只一点点，不是全黑）
@@ -3004,51 +2988,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     )
                     .clip(SmoothCornerShape(14.dp))
                     .onGloballyPositioned { cmPos = it.positionInWindow() }
-                    // 背景毛玻璃：把截屏模糊图按屏幕坐标裁到卡片区域，再叠半透明白 + 内高光/内阴影
-                    .drawBehind {
-                        val w = size.width
-                        val h = size.height
-                        val bmp = cmBg
-                        if (bmp != null && !bmp.isRecycled) {
-                            drawIntoCanvas { canvas ->
-                                // 截屏图是屏幕的 1/2 分辨率：坐标要同比例缩放，否则裁出来是空白
-                                val screenW = cmView.resources.displayMetrics.widthPixels
-                                val k = if (screenW > 0) bmp.width.toFloat() / screenW.toFloat() else 1f
-                                val px = cmPos.x * k
-                                val py = cmPos.y * k
-                                val pw = w * k
-                                val ph = h * k
-                                val sx = px.toInt().coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
-                                val sy = py.toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
-                                val ex = (px + pw).toInt().coerceIn(sx + 1, bmp.width)
-                                val ey = (py + ph).toInt().coerceIn(sy + 1, bmp.height)
-                                val src = android.graphics.Rect(sx, sy, ex, ey)
-                                val dst = android.graphics.Rect(0, 0, w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
-                                canvas.nativeCanvas.drawBitmap(bmp, src, dst, null)
-                            }
-                        }
-                        // 半透明白：比背景更亮，才有“浮起来”的层次
-                        drawRect(Color(0x7AFFFFFF))
-                        // inset 0 1.2px 1.6px rgba(255,255,255,.30)
-                        drawRect(
-                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to Color(0x4DFFFFFF),
-                                3.2.dp.toPx() to Color(0x00FFFFFF)
-                            ),
-                            size = androidx.compose.ui.geometry.Size(w, h)
-                        )
-                        // inset 0 -1px 1.5px rgba(255,255,255,.08)
-                        drawRect(
-                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to Color(0x00FFFFFF),
-                                h to Color(0x14FFFFFF),
-                                startY = 0f,
-                                endY = h
-                            ),
-                            size = androidx.compose.ui.geometry.Size(w, h)
-                        )
-                    }
-                    // border: 1px solid rgba(255,255,255,.14)
+                    // 纯白不透明（不做玻璃）
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
                     .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 // 顶部：文件名（居中）
@@ -5169,9 +5111,7 @@ private fun DopamineScreen(
                 painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.drawable.dopamine_bg),
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(18.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                modifier = Modifier.fillMaxSize()
             )
             // 轻压暗，保证白字可读
             androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
@@ -5223,7 +5163,7 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0x66000000))
+                    .background(Color(0xFF1C1C1E))
             ) {
                 DopamineRow(Icons.Outlined.Settings, "设置", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
@@ -5241,7 +5181,7 @@ private fun DopamineScreen(
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(16.dp))
                     // 和中间卡片同一个颜色
-                    .background(Color(0x66000000))
+                    .background(Color(0xFF1C1C1E))
                     .clickable { onClose() }
                     .padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -13031,42 +12971,6 @@ fun AppConfirmDialog(
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
-    // 玻璃背景：截屏 + 模糊（Dialog 跨窗口只能这么采样）
-    val glassCtx = androidx.compose.ui.platform.LocalContext.current
-    var glassBg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
-    var glassPos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var glassSize by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching {
-            val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-            w?.setLayout(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        applyImmersiveToDialog(popView)
-        // 等 Dialog 窗口真正挂上再截屏（长按弹窗就是这个时序）
-        kotlinx.coroutines.delay(80)
-        // 模糊背景（主线程截屏 + 后台模糊）
-        runCatching {
-            // Dialog 里的 LocalContext 是 Dialog 自己的，找 Activity 要用 Dialog 的 View 的 context
-            val act = xyFindActivity(popView.context)
-            android.util.Log.e("FPSD", "confirm glass act=" + (act?.javaClass?.name ?: "null"))
-            if (act != null) {
-                val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
-                }
-                android.util.Log.e("FPSD", "confirm glass raw=" + (raw?.width ?: 0) + "x" + (raw?.height ?: 0))
-                if (raw != null) {
-                    glassBg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        runCatching { xyBlurBitmap(raw, radius = 12, saturation = 1.7f) }.getOrNull()
-                    }
-                    android.util.Log.e("FPSD", "confirm glass blurred=" + (glassBg?.width ?: 0) + "x" + (glassBg?.height ?: 0))
-                }
-            }
-        }
-        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { },
         properties = androidx.compose.ui.window.DialogProperties(
@@ -13101,52 +13005,8 @@ fun AppConfirmDialog(
                     }
                     .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
                     .clip(SmoothCornerShape(20.dp))
-                    // 和长按弹窗完全同款：裁剪模糊图 + 48% 白 + 顶部内高光 + 底部内阴影 + 1px 描边
-                    .drawBehind {
-                        val w = size.width
-                        val h = size.height
-                        val bmp = glassBg
-                        if (bmp != null && !bmp.isRecycled) {
-                            drawIntoCanvas { canvas ->
-                                val screenW = popView.resources.displayMetrics.widthPixels
-                                val k = if (screenW > 0) bmp.width.toFloat() / screenW.toFloat() else 1f
-                                val px = glassPos.x * k
-                                val py = glassPos.y * k
-                                val pw = w * k
-                                val ph = h * k
-                                val sx = px.toInt().coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
-                                val sy = py.toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
-                                val ex = (px + pw).toInt().coerceIn(sx + 1, bmp.width)
-                                val ey = (py + ph).toInt().coerceIn(sy + 1, bmp.height)
-                                canvas.nativeCanvas.drawBitmap(
-                                    bmp,
-                                    android.graphics.Rect(sx, sy, ex, ey),
-                                    android.graphics.Rect(0, 0, w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1)),
-                                    null
-                                )
-                            }
-                        }
-                        // 半透明白（和长按一样 48%）
-                        drawRect(Color(0x7AFFFFFF))
-                        // 顶部内高光
-                        drawRect(
-                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to Color(0x4DFFFFFF),
-                                3.2.dp.toPx() to Color(0x00FFFFFF)
-                            ),
-                            size = androidx.compose.ui.geometry.Size(w, h)
-                        )
-                        // 底部内阴影
-                        drawRect(
-                            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to Color(0x00FFFFFF),
-                                h to Color(0x14FFFFFF),
-                                startY = 0f,
-                                endY = h
-                            ),
-                            size = androidx.compose.ui.geometry.Size(w, h)
-                        )
-                    }
+                    // 纯白不透明（不做玻璃）
+                    .background(Color.White)
                     .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
