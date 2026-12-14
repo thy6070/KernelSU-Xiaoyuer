@@ -5261,7 +5261,8 @@ private fun DopamineScreen(
             Text(
                 text = susfsText,
                 fontSize = 12.sp,
-                color = if (susfsEnabled) Color(0xFF34C759) else Color(0xFF8E8E93),
+                // 和之前「作者」那行一样的颜色，不按状态变色
+                color = Color(0x99FFFFFF),
                 modifier = Modifier
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
