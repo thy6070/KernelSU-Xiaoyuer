@@ -41,7 +41,7 @@ jobs:
       - name: Clone SukiSU-Nova (SUSFS)
         run: |
           git clone -q https://github.com/thy6070/SukiSU-Nova.git src
-          cd src && git checkout a592278b8e28
+          cd src && git checkout c67677d6ee21
       - name: Remove ksud ASCII banner
         run: |
           # ksud 自带 KernelSU 的 ASCII logo（module.rs / boot_patch.rs 里 println!(include_str!("banner"))）
