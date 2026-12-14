@@ -895,7 +895,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         // 全局粒子层（和页面同父，zIndex 才生效；之前在外面被盖住了）
-        DustLayer()
+        // DustLayer()   // 全局层先不启用（行内粒子已生效）
 
         Box(
             modifier = Modifier
@@ -9420,6 +9420,13 @@ private fun FsRow(
                 name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
                 else -> Color(0xFF8E8E93)                        // 普通文件灰
             }
+            // 行内粒子（之前生效的那套）
+            DustOverlay(
+                colorA = iconColor,
+                colorB = Color(TEXT_COLOR),
+                dir = flyDir,
+                seed = fullPath.hashCode()
+            )
             // 注册到全局粒子层（行消失后粒子继续飞）
             LaunchedEffect(fullPath) {
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
