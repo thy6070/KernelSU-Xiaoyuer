@@ -8466,28 +8466,8 @@ private fun SlidingPane(
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    androidx.compose.animation.AnimatedContent(
-        targetState = current,
-        modifier = modifier.clipToBounds(),
-        transitionSpec = {
-            val forward = targetState.startsWith(initialState) || targetState.length >= initialState.length
-            val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(
-                320, easing = androidx.compose.animation.core.FastOutSlowInEasing
-            )
-            // 进入：新页从分割线一侧整块滑入；返回：当前页滑出、上一级不动
-            if (forward) {
-                (androidx.compose.animation.slideInHorizontally(spec) { w ->
-                    if (fromLeft) -w else w
-                }) togetherWith androidx.compose.animation.ExitTransition.None
-            } else {
-                androidx.compose.animation.EnterTransition.None togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(spec) { w ->
-                        if (fromLeft) w else -w
-                    })
-            }
-        },
-        label = "paneSwitch"
-    ) { p -> content(p) }
+    // 动画已彻底删除，直接显示当前目录（等新方案）
+    androidx.compose.foundation.layout.Box(modifier = modifier) { content(current) }
 }
 
 @Composable
