@@ -5193,13 +5193,8 @@ private fun DopamineScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Material 的细线锁（比手绘干净）
-                Icon(
-                    imageVector = if (rooted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
+                // iOS 风格的锁：没 root 上锁、有 root 右侧大开口
+                IosLock(open = rooted, size = 18.dp)
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     if (rooted) "已 Root" else "未 Root",
@@ -5251,7 +5246,8 @@ private fun IosLock(open: Boolean, size: androidx.compose.ui.unit.Dp = 18.dp, co
                         right = shackleCx + shackleR, bottom = shackleTop + shackleR * 2f
                     ), 180f, 180f, false
                 )
-                lineTo(shackleCx + shackleR, shackleTop + shackleR)
+                // 右端只画到一半高度就停——缺口大、明显朝右开（iOS lock.open）
+                lineTo(shackleCx + shackleR, shackleTop + shackleR * 0.55f)
             } else {
                 // 两侧都接锁体
                 moveTo(shackleCx - shackleR, bodyTop)
