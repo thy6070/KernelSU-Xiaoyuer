@@ -8490,6 +8490,7 @@ private fun SlidingPane(
 @Composable
 private fun BrowserPane(
     blurBackdrop: top.yukonga.miuix.kmp.blur.LayerBackdrop? = null,
+    onRowZoom: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     path: String,
     dirScroll: MutableMap<String, Int>,
     dirScrollOff: MutableMap<String, Int>,
@@ -8768,6 +8769,7 @@ private fun BrowserPane(
                 },
                 onLongPressEnterMulti = { multiMode = true },
                 onRowPos = { y -> onRowPos(rowPath, y) },
+                onRowZoom = onRowZoom,
                 flyDir = if (pathAlignRight) 1f else -1f,
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
@@ -9214,6 +9216,7 @@ private fun FsRow(
     onToggleSelect: () -> Unit = {},
     onLongPressEnterMulti: () -> Unit = {},
     onRowPos: (Float) -> Unit = {},
+    onRowZoom: (androidx.compose.ui.geometry.Rect) -> Unit = {},   // 点击行时上报它的屏幕区域（iOS zoom 用）
     flyDir: Float = 1f,          // 消散方向：1 向右飞出，-1 向左
     isPressed: Boolean = false,
     alignRight: Boolean = false,
@@ -9227,6 +9230,8 @@ private fun FsRow(
 
     var rowTop by remember { mutableStateOf(0f) }
     var rowWidth by remember { mutableStateOf(0f) }
+    var rowLeft by remember { mutableStateOf(0f) }
+    var rowHeight by remember { mutableStateOf(0f) }
     val dissolving = fullPath in DustState.paths
     // 消散：整行同步淡出（粒子之外再保一层可见效果，避免只有细小粒子看不清）
     val dissolveAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -9277,6 +9282,8 @@ private fun FsRow(
                     onRowPos(coords.positionInWindow().y)
                     rowTop = coords.positionInWindow().y
                     rowWidth = coords.size.width.toFloat()
+                    rowLeft = coords.positionInWindow().x
+                    rowHeight = coords.size.height.toFloat()
                 }
                 .graphicsLayer {
                     if (dissolving) alpha = dissolveAlpha
@@ -9292,7 +9299,16 @@ private fun FsRow(
                 .combinedClickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
-                    onClick = onClick,
+                    onClick = {
+                        // 点击时把这一行的屏幕区域报上去（iOS zoom 从这里放大）
+                        onRowZoom(
+                            androidx.compose.ui.geometry.Rect(
+                                left = rowLeft, top = rowTop,
+                                right = rowLeft + rowWidth, bottom = rowTop + rowHeight
+                            )
+                        )
+                        onClick()
+                    },
                     onLongClick = onLongClick
                 )
                 .fillMaxWidth()
