@@ -179,6 +179,7 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -573,6 +574,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var termDrawer by remember { mutableStateOf<String?>(null) }
     // 安装内核成功后弹「重启生效？」
     var pendingKernelRestart by remember { mutableStateOf(false) }
+    // assets/lkm 里我们能选的内核 ko
+    val kernelKoList = remember {
+        appCtx.assets.list("lkm")?.filter { it.endsWith(".ko") }?.sorted() ?: emptyList()
+    }
+    // 安装内核弹窗流程
+    var kernelChoice by remember { mutableStateOf(false) }
+    var kernelConfirm by remember { mutableStateOf(false) }
+    var kernelKoPick by remember { mutableStateOf(false) }
+    var kernelPathOpen by remember { mutableStateOf(false) }
+    var kernelKoName by remember { mutableStateOf("") }
+    var kernelPathText by remember { mutableStateOf("") }
     // 安装内核的日志终端：背景用 Dopamine 按钮同款半透明黑
     var termDrawerTitle by remember { mutableStateOf("终端输出") }
     // 抽屉首行图标（文件/应用图标）
@@ -917,17 +929,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val rightDirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
-    // 仿 Dopamine 首页盖在最上层
-    if (showDopamine) {
-        DopamineScreen(
-            onClose = { showDopamine = false },
-            onOpenSettings = {
-                // SUSFS → 隐藏目录列表（SukiSU 的方法：susfs config 的 sus_paths）
-                // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
-                openSusfsPicker()
-            },
-            onOpenAbout = { showDopamine = false },
-            onFlashKernel = {
+    val doInstallKernel: () -> Unit = {
                 // 直接安装：刷入内核，日志进抽屉（不关 Dopamine 页，日志抽屉盖在它上面）
                 termDrawerTitle = "刷入内核"
                 termDrawer = "刷入内核…\n"
@@ -973,7 +975,49 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                     }
                 }
+    }
+    // 选择修补：把选中的 ko 从 APK 抽到缓存，再用它 boot-patch 指定文件，输出到 /storage/emulated/0
+    val doPatchKernel: (String, String) -> Unit = { koName, bootPath ->
+        termDrawerTitle = "修补内核"
+        termDrawer = "内核：" + koName + "\n文件：" + bootPath + "\n"
+        val ilog = { str: String ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                termDrawer = (termDrawer ?: "") + str + "\n"
             }
+        }
+        uiScope.launch {
+            withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val koFile = java.io.File(appCtx.cacheDir, koName)
+                    appCtx.assets.open("lkm/" + koName).use { inp ->
+                        koFile.outputStream().use { out -> inp.copyTo(out) }
+                    }
+                    val q = { x: String -> "'" + x.replace("'", "'\\''") + "'" }
+                    val cmd = q(ksudPath) + " boot-patch -b " + q(bootPath) + " -m " + q(koFile.absolutePath) + " -o /storage/emulated/0"
+                    ilog("执行：" + cmd)
+                    val pr = ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start()
+                    val o = pr.inputStream.bufferedReader().readText()
+                    pr.waitFor()
+                    o.lines().filter { it.isNotBlank() }.forEach { ilog(it) }
+                    ilog(if (pr.exitValue() == 0) "已完成 .OK" else "失败 .NO")
+                } catch (t: Throwable) {
+                    ilog("异常：" + t.javaClass.simpleName + ": " + (t.message ?: ""))
+                }
+            }
+        }
+    }
+    // 仿 Dopamine 首页盖在最上层
+    if (showDopamine) {
+        DopamineScreen(
+            onClose = { showDopamine = false },
+            onOpenSettings = {
+                // SUSFS → 隐藏目录列表（SukiSU 的方法：susfs config 的 sus_paths）
+                // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
+                openSusfsPicker()
+            },
+            onOpenAbout = { showDopamine = false },
+            onFlashKernel = { kernelChoice = true }
         )
     }
     // 安装内核成功 → 弹重启确认
@@ -989,6 +1033,47 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
                     }
                 }
+            }
+        )
+    }
+    // 安装内核：先选 直接安装 / 选择修补
+    if (kernelChoice) {
+        KernelChoiceDialog(
+            onDismiss = { kernelChoice = false },
+            onDirect = { kernelChoice = false; kernelConfirm = true },
+            onPatch = { kernelChoice = false; kernelKoPick = true }
+        )
+    }
+    if (kernelConfirm) {
+        AppConfirmDialog(
+            title = "确定加载内核？",
+            okText = "确定",
+            onCancel = { kernelConfirm = false },
+            onOk = { kernelConfirm = false; doInstallKernel() }
+        )
+    }
+    // 选择修补：先选内核 ko
+    if (kernelKoPick) {
+        KernelKoDialog(
+            names = kernelKoList,
+            onDismiss = { kernelKoPick = false },
+            onPick = { n ->
+                kernelKoName = n
+                kernelKoPick = false
+                kernelPathText = ""
+                kernelPathOpen = true
+            }
+        )
+    }
+    // 再输入要修补的文件路径
+    if (kernelPathOpen) {
+        KernelPathDialog(
+            path = kernelPathText,
+            onPathChange = { kernelPathText = it },
+            onDismiss = { kernelPathOpen = false },
+            onOk = {
+                kernelPathOpen = false
+                doPatchKernel(kernelKoName, kernelPathText.trim())
             }
         )
     }
@@ -5697,7 +5782,7 @@ private fun DopamineScreen(
             ) {
                 DopamineRow(Icons.Outlined.Settings, "SUSFS", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Outlined.Refresh, "安装内核", false) { onFlashKernel() }
+                DopamineRow(Icons.Outlined.Memory, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Refresh, "重启用户空间", false) { }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
@@ -13649,6 +13734,228 @@ object PtyExec {
     fun isAlive(): Boolean = runCatching { nativeIsAlive() }.getOrDefault(false)
 }
 
+
+// 安装内核：两个按钮（直接安装 / 选择修补）
+@androidx.compose.runtime.Composable
+private fun KernelChoiceDialog(
+    onDismiss: () -> Unit,
+    onDirect: () -> Unit,
+    onPatch: () -> Unit
+) {
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
+    val popView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { applyImmersiveToDialog(popView) }
+        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = true,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().background(Color(0x1A000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .graphicsLayer {
+                        scaleX = pop.value; scaleY = pop.value
+                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    "安装内核",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onDirect() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("直接安装", fontSize = 15.sp, color = Color(0xFF007AFF))
+                    }
+                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onPatch() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("选择修补", fontSize = 15.sp, color = Color(0xFF007AFF))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 选择修补第一步：选择内核（我们 APK 里的那几个 ko）
+@androidx.compose.runtime.Composable
+private fun KernelKoDialog(
+    names: List<String>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
+    val popView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { applyImmersiveToDialog(popView) }
+        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = true,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().background(Color(0x1A000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(250.dp)
+                    .graphicsLayer {
+                        scaleX = pop.value; scaleY = pop.value
+                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    "选择内核",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.heightIn(max = 330.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
+                ) {
+                    names.forEach { n ->
+                        val label = n.removeSuffix("_kernelsu.ko")
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(40.dp).clickable { onPick(n) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 选择修补第二步：输入文件路径（重命名同款）
+@androidx.compose.runtime.Composable
+private fun KernelPathDialog(
+    path: String,
+    onPathChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onOk: () -> Unit
+) {
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
+    val popView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { applyImmersiveToDialog(popView) }
+        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().background(Color(0x1A000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .graphicsLayer {
+                        scaleX = pop.value; scaleY = pop.value
+                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    "文件路径",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .height(34.dp)
+                        .clip(SmoothCornerShape(10.dp))
+                        .background(Color(0x11000000))
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = path,
+                        onValueChange = onPathChange,
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = Color(0xFF1C1C1E), fontSize = 14.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onDismiss() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                    }
+                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onOk() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("确定", fontSize = 15.sp, color = Color(0xFF007AFF))
+                    }
+                }
+            }
+        }
+    }
+}
 
 // 公用确认弹窗：与文件页 pickConfirm 弹窗一比一（磨砂白边/28dp 投影/模糊缩放动画/38dp 按钮行）
 @androidx.compose.runtime.Composable
