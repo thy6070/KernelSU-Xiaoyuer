@@ -5221,15 +5221,22 @@ private fun DopamineScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
-    // 内核和管理器版本是否匹配（KSU 原版的 requiresNewKernel / requiresNewManager 同理）
+    // 有更新可用：1) UAPI 版本不匹配（需要更新内核/管理器） 2) 内核 ko 版本 != APK 内置 ko 版本（我们重编了内核）
     var verMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val isMgr = runCatching { me.weishu.kernelsu.Natives.isManager }.getOrDefault(false)
         rooted = isMgr
+        // APK 内置 ko 的版本（每次重编内核才更新）
+        val embedded = runCatching {
+            ctx.assets.open("lkm/lkm_version.txt").bufferedReader().use { it.readLine().trim().toInt() }
+        }.getOrNull()
         verMismatch = runCatching {
-            isMgr && me.weishu.kernelsu.Natives.kernelUAPIVersion != me.weishu.kernelsu.Natives.managerUAPIVersion
+            isMgr && (
+                me.weishu.kernelsu.Natives.kernelUAPIVersion != me.weishu.kernelsu.Natives.managerUAPIVersion ||
+                (embedded != null && me.weishu.kernelsu.Natives.version != embedded)
+            )
         }.getOrDefault(false)
-        android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " mismatch=" + verMismatch)
+        android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " kernelVer=" + me.weishu.kernelsu.Natives.version + " embeddedKo=" + embedded + " mismatch=" + verMismatch)
     }
     // SUSFS 状态：ksud susfs status（SukiSU ksud 才有这个命令）
     var susfsText by remember { mutableStateOf("SUSFS：检测中…") }
