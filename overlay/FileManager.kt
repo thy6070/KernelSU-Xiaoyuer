@@ -127,6 +127,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -3071,7 +3072,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000)
                     )
                     .clip(SmoothCornerShape(14.dp))
-                    .onGloballyPositioned { cmPos = it.positionInWindow() }
                     // 纯白不透明（不做玻璃）
                     .background(Color.White)
                     .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
@@ -13149,10 +13149,6 @@ fun AppConfirmDialog(
                         scaleX = pop.value
                         scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
-                    }
-                    .onGloballyPositioned { coords ->
-                        glassPos = coords.positionInWindow()
-                        glassSize = coords.size
                     }
                     .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
                     .clip(SmoothCornerShape(20.dp))
