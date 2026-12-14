@@ -5246,8 +5246,13 @@ private fun DopamineScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // iOS 风格的锁（有 root 开锁，没 root 上锁）
-                IosLock(open = rooted, size = 18.dp)
+                // Material 的细线锁（比手绘干净）
+                Icon(
+                    imageVector = if (rooted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
                     if (rooted) "已 Root" else "未 Root",
