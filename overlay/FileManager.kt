@@ -2810,6 +2810,68 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
     }
 
+    // 未激活 SUSFS → 「激活 SUSFS？」
+    if (susfsAskActivate) {
+        AppConfirmDialog(
+            title = "激活 SUSFS？",
+            okText = "确定",
+            onCancel = { susfsAskActivate = false },
+            onOk = {
+                susfsAskActivate = false
+                uiScope.launch {
+                    withContext(Dispatchers.IO) {
+                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                        fun sh(c: String) {
+                            runCatching {
+                                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
+                                pr.inputStream.bufferedReader().readText()
+                                pr.waitFor()
+                            }
+                        }
+                        fun shOut(c: String): String = runCatching {
+                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
+                            val o = pr.inputStream.bufferedReader().readText()
+                            pr.waitFor()
+                            o.trim()
+                        }.getOrDefault("")
+                        // 1) SUSFS LKM：没有就按 KMI 从下载目录复制到 /data/adb/loader
+                        if (!shOut("test -f /data/adb/loader/susfs_guard_lkm.ko && echo Y").contains("Y")) {
+                            val rel = shOut("uname -r")
+                            val and = Regex("-?(android\\d+)-").find(rel)?.groupValues?.get(1) ?: ""
+                            val mm = rel.split(".").take(2).joinToString(".")
+                            val kmi = if (and.isNotEmpty()) and + "-" + mm else ""
+                            if (kmi.isNotEmpty()) {
+                                sh("mkdir -p /data/adb/loader; cp -f '/sdcard/Download/DSH-Go/susfs_guard_lkm-" + kmi + ".ko' /data/adb/loader/susfs_guard_lkm.ko 2>/dev/null; chmod 644 /data/adb/loader/susfs_guard_lkm.ko 2>/dev/null")
+                            }
+                        }
+                        // 2) 开机自动加载 LKM（post-fs-data.d 脚本，原版 LKM 的加载方式）
+                        val bootScript = "#!/system/bin/sh\n" +
+                            "SRC=/data/adb/loader/susfs_guard_lkm.ko\n" +
+                            "[ -f \"\$SRC\" ] || exit 0\n" +
+                            "[ -d /sys/module/susfs_guard_lkm ] && exit 0\n" +
+                            "[ -e /proc/susfs_path ] && exit 0\n" +
+                            "KSUD=/data/adb/ksu/bin/ksud\n" +
+                            "[ -x \"\$KSUD\" ] || KSUD=/data/adb/ksud\n" +
+                            "[ -x \"\$KSUD\" ] || exit 1\n" +
+                            "\"\$KSUD\" insmod \"\$SRC\" >> /data/adb/susfs_load.log 2>&1\n"
+                        sh("mkdir -p /data/adb/post-fs-data.d; printf '%s' '" + bootScript.replace("'", "'\\''") + "' > /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh; chmod 755 /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh")
+                        // 3) 现在就加载（没有激活的话）
+                        if (!shOut(ksud + " susfs status").equals("true", ignoreCase = true)) {
+                            sh(ksud + " insmod /data/adb/loader/susfs_guard_lkm.ko")
+                        }
+                        // 4) 原版（SukiSU）的开机自启：生成 susfs 自启模块 + auto_start_enabled=true
+                        sh(ksud + " susfs module remove")
+                        sh(ksud + " susfs module install")
+                        sh(ksud + " susfs config set auto_start_enabled true")
+                    }
+                    // 装完继续：打开隐藏目录输入弹窗
+                    susfsAddText = ""
+                    susfsAddOpen = true
+                }
+            }
+        )
+    }
+
     // 隐藏目录输入弹窗（重命名同款）
     if (susfsAddOpen) {
         androidx.compose.ui.window.Dialog(
@@ -3980,8 +4042,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             modifier = Modifier.clickable {
                                 if (pickTitle == "SUSFS") {
                                     closePick()
-                                    susfsAddText = ""
-                                    susfsAddOpen = true
+                                    uiScope.launch {
+                                        val st = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs status").redirectErrorStream(true).start()
+                                                val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+                                                o.trim()
+                                            }.getOrDefault("")
+                                        }
+                                        if (st.equals("true", ignoreCase = true)) {
+                                            susfsAddText = ""
+                                            susfsAddOpen = true
+                                        } else {
+                                            // 未激活 → 提示「激活 SUSFS？」
+                                            susfsAskActivate = true
+                                        }
+                                    }
                                 } else {
                                 val sel = uiPickerSelected
                                 if (sel != null) {
@@ -11368,6 +11445,7 @@ var uiPickerMarks by androidx.compose.runtime.mutableStateOf<Map<String, String>
 // SUSFS 隐藏目录添加弹窗
 var susfsAddOpen by androidx.compose.runtime.mutableStateOf(false)
 var susfsAddText by androidx.compose.runtime.mutableStateOf("")
+var susfsAskActivate by androidx.compose.runtime.mutableStateOf(false)
 
 // 加密压缩包：密码输入弹窗（iOS 重命名同款）
 var pickCancelClosesDrawer by androidx.compose.runtime.mutableStateOf(false)
