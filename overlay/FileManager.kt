@@ -4586,6 +4586,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 和文件管理器一致的入场：从小到大(0.90→1) + 淡入 + 模糊(3dp→0)，逐行错开
                         val lineAlpha = remember(i, ln) { androidx.compose.animation.core.Animatable(0f) }
                         val lineScale = remember(i, ln) { androidx.compose.animation.core.Animatable(0.90f) }
+                        // 歌词逐行聚焦（只用于安装内核的日志）：当前行高亮，其它行变淡缩小
+                        val lyricFocus = termDrawerDark
+                        val focusedLine = i == lines.lastIndex
+                        val focusAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (!lyricFocus || focusedLine) 1f else 0.35f,
+                            animationSpec = tween(220),
+                            label = "lineFocusAlpha"
+                        )
+                        val focusScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (!lyricFocus || focusedLine) 1f else 0.96f,
+                            animationSpec = tween(220),
+                            label = "lineFocusScale"
+                        )
                         LaunchedEffect(i, ln) {
                             kotlinx.coroutines.delay((i % 12) * 32L)
                             kotlinx.coroutines.coroutineScope {
@@ -4603,8 +4616,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     } else Modifier
                                 )
                                 .graphicsLayer {
-                                    alpha = lineAlpha.value
-                                    val ls = lineScale.value
+                                    alpha = lineAlpha.value * focusAlpha
+                                    val ls = lineScale.value * focusScale
                                     scaleX = ls
                                     scaleY = ls
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
