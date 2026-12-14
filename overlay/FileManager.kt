@@ -9236,6 +9236,8 @@ private fun DustLayer() {
     }
     // 注意：withFrameNanos 给的是开机后的纳秒（不是纪元时间），只能用它触发重组，
     // 真实当前时间必须用 System.currentTimeMillis() 和 DustParticle.startMs 对齐
+    // 关键：必须读一下 frame，状态变化才会触发重组；否则 now 永远停在第一帧（粒子只登记、不画）
+    if (frame < 0L) return
     val now = System.currentTimeMillis()
     androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize().zIndex(50f)) {
         val w = size.width
