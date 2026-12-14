@@ -911,7 +911,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             onClose = { showDopamine = false },
             onOpenSettings = {
                 // SUSFS → 隐藏目录列表（SukiSU 的方法：susfs config 的 sus_paths）
-                showDopamine = false
+                // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
                 openSusfsPicker()
             },
             onOpenAbout = { showDopamine = false },
