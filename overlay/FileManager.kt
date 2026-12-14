@@ -4590,12 +4590,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val lyricFocus = termDrawerDark
                         val focusDist = (lines.lastIndex - i).coerceAtLeast(0)
                         val focusAlpha by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.22f).coerceAtLeast(0.22f),
+                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.12f).coerceAtLeast(0.22f),
                             animationSpec = tween(220),
                             label = "lineFocusAlpha"
                         )
                         val focusScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.03f).coerceAtLeast(0.90f),
+                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.015f).coerceAtLeast(0.90f),
                             animationSpec = tween(220),
                             label = "lineFocusScale"
                         )
