@@ -624,6 +624,27 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var activePtyFd by remember { mutableStateOf(-1) }
     val panelP = remember { Animatable(0f) }
     val uiScope = rememberCoroutineScope()
+    // SUSFS 隐藏目录列表：SukiSU 的方法 —— 读 susfs config 的 sus_paths（; 分隔）
+    fun openSusfsPicker() {
+        uiPickerTitle = "SUSFS"
+        uiPickerIcons = null
+        uiPickerSelected = null
+        uiPicker = listOf("加载中…")
+        uiPickerAction = null
+        uiScope.launch {
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs config get sus_paths").redirectErrorStream(true).start()
+                    val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+                    o.trim()
+                }.getOrDefault("")
+            }
+            if (uiPickerTitle != "SUSFS") return@launch
+            val paths = out.split(";").map { it.trim() }.filter { it.isNotEmpty() }
+            uiPicker = if (paths.isEmpty()) listOf("（暂无隐藏目录）") else paths
+        }
+    }
     // 日志逐行输出（每条之间留一点间隔，避免一下全冒出来）
     suspend fun appendLineTyped(line: String) {
         termDrawer = (termDrawer ?: "") + line + "\n"
@@ -889,39 +910,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         DopamineScreen(
             onClose = { showDopamine = false },
             onOpenSettings = {
-                // SUSFS：同款选择列表（复用改机型那个 picker 样式），内容为 SUSFS 信息
+                // SUSFS → 隐藏目录列表（SukiSU 的方法：susfs config 的 sus_paths）
                 showDopamine = false
-                uiPickerTitle = "SUSFS"
-                uiPickerIcons = null
-                uiPickerSelected = null
-                uiPicker = listOf("查询中…")
-                uiPickerAction = { sel ->
-                    termDrawerTitle = "SUSFS"
-                    termDrawer = sel + "\n"
-                }
-                uiScope.launch {
-                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
-                    val out = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        fun q(sub: String): String = runCatching {
-                            val pr = ProcessBuilder(suBin(), "-c", ksudPath + " susfs " + sub).redirectErrorStream(true).start()
-                            val o = pr.inputStream.bufferedReader().readText(); pr.waitFor(); o.trim()
-                        }.getOrDefault("")
-                        val st = q("status")
-                        listOf(
-                            "状态：" + when {
-                                st.equals("true", ignoreCase = true) -> "正常"
-                                st.equals("false", ignoreCase = true) -> "失效"
-                                st.isBlank() -> "无响应"
-                                else -> st.take(40)
-                            },
-                            "版本：" + q("version").ifBlank { "-" },
-                            "变体：" + q("variant").ifBlank { "-" },
-                            "实现：" + q("implementation").ifBlank { "-" },
-                            "特性：" + q("features").replace("\n", " ").ifBlank { "-" }
-                        )
-                    }
-                    if (uiPickerTitle == "SUSFS") uiPicker = out
-                }
+                openSusfsPicker()
             },
             onOpenAbout = { showDopamine = false },
             onFlashKernel = {
@@ -2819,6 +2810,111 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
     }
 
+    // 隐藏目录输入弹窗（重命名同款）
+    if (susfsAddOpen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { susfsAddOpen = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnClickOutside = false,
+                dismissOnBackPress = true,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color(0xFFF2F2F7))
+                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    text = "隐藏目录",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .height(34.dp)
+                        .clip(SmoothCornerShape(10.dp))
+                        .background(Color(0x11000000))
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = susfsAddText,
+                        onValueChange = { susfsAddText = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { susfsAddOpen = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                    }
+                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable {
+                                val np = susfsAddText.trim()
+                                if (np.isNotEmpty()) {
+                                    susfsAddOpen = false
+                                    uiScope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                            val q = { x: String -> "'" + x.replace("'", "'\\''") + "'" }
+                                            fun sh(c: String) {
+                                                runCatching {
+                                                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
+                                                    pr.inputStream.bufferedReader().readText()
+                                                    pr.waitFor()
+                                                }
+                                            }
+                                            fun shOut(c: String): String = runCatching {
+                                                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
+                                                val o = pr.inputStream.bufferedReader().readText()
+                                                pr.waitFor()
+                                                o.trim()
+                                            }.getOrDefault("")
+                                            sh(ksud + " susfs add-sus-path " + q(np))
+                                            val cur = shOut(ksud + " susfs config get sus_paths")
+                                            val list = cur.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                                            if (np !in list) list.add(np)
+                                            sh(ksud + " susfs config set sus_paths " + q(list.joinToString(";")))
+                                            if (shOut(ksud + " susfs config get auto_start_enabled") == "true") {
+                                                sh(ksud + " susfs module remove")
+                                                sh(ksud + " susfs module install")
+                                            }
+                                        }
+                                        openSusfsPicker()
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("确定", fontSize = 15.sp, color = Color(0xFF007AFF))
+                    }
+                }
+            }
+        }
+    }
+
     // 超级用户点应用 → 复用应用菜单
     LaunchedEffect(Unit) {
         suMenuHandler = { pkg, label, allowed ->
@@ -3857,8 +3953,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
-                            "确定",
+                            if (pickTitle == "SUSFS") "添加" else "确定",
                             modifier = Modifier.clickable {
+                                if (pickTitle == "SUSFS") {
+                                    closePick()
+                                    susfsAddText = ""
+                                    susfsAddOpen = true
+                                } else {
                                 val sel = uiPickerSelected
                                 if (sel != null) {
                                     when (pickTitle) {
@@ -4141,6 +4242,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             }   // pickConfirm to { 结束
                                         }
                                     }
+                                }
                                 }
                             },
                             fontSize = 15.sp,
@@ -11240,6 +11342,9 @@ var uiPickerIcons by androidx.compose.runtime.mutableStateOf<List<androidx.compo
 var uiPickerAction by androidx.compose.runtime.mutableStateOf<((String) -> Unit)?>(null)
 // 抽屉项右侧标记（如"已签名"）
 var uiPickerMarks by androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
+// SUSFS 隐藏目录添加弹窗
+var susfsAddOpen by androidx.compose.runtime.mutableStateOf(false)
+var susfsAddText by androidx.compose.runtime.mutableStateOf("")
 
 // 加密压缩包：密码输入弹窗（iOS 重命名同款）
 var pickCancelClosesDrawer by androidx.compose.runtime.mutableStateOf(false)
