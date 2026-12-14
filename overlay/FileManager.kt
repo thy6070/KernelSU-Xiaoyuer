@@ -1603,6 +1603,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     .redirectErrorStream(true).start()
                                 prepLog.append(pr.inputStream.bufferedReader().readText().replace("\n", " | "))
                                 pr.waitFor()
+                                android.util.Log.e("FPSD", "backup cmd=" + sb + " -> " + prepLog)
                             }
                             runCatching {
                                 java.io.File("/sdcard/撤回日志.txt").appendText(
