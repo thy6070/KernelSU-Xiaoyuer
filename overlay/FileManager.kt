@@ -5225,7 +5225,7 @@ private fun DopamineScreen(
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(18.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                    .blur(18.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
             )
             // 不压暗（之前 25% 黑让四周发暗）
         }
