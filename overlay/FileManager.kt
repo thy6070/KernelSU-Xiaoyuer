@@ -252,6 +252,8 @@ private const val FILE_ICON = 0xFF9A9A9A.toInt()
 // 回收站/解压/临时 HOME 这些数据文件放到 App 私有目录，避免积少成多。
 var xyFlagRoot: String = "/data/local/tmp"
 var xyWorkRoot: String = "/data/local/tmp"
+// 回收站统一放 App 私有目录（/data/user/0/<包名>/files/回收站）
+var xyTrashRoot: String = "/data/local/tmp/xy_trash"
 var xyArchRoot: String = "/data/local/tmp/yx_arch"
 
 private val apkIconCache = ConcurrentHashMap<String, ImageBitmap?>()
@@ -304,6 +306,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         xyFlagRoot = appCtx.cacheDir.absolutePath
         xyWorkRoot = appCtx.cacheDir.absolutePath + "/xy"
         xyArchRoot = appCtx.filesDir.absolutePath + "/解压"
+        xyTrashRoot = appCtx.filesDir.absolutePath + "/回收站"
         java.io.File(xyWorkRoot).mkdirs()
         java.io.File(xyArchRoot).mkdirs()
     }
@@ -343,7 +346,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // ① 回收站：只留 1 天
                 ProcessBuilder(
                     suBin(), "--mount-master", "-c",
-                    "find " + xyWorkRoot + "/xy_trash -mindepth 1 -mtime +1 -exec rm -rf {} + 2>/dev/null || true"
+                    "find " + xyTrashRoot + " -mindepth 1 -mtime +1 -exec rm -rf {} + 2>/dev/null || true"
                 ).redirectErrorStream(true).start().waitFor()
                 // ② App 缓存：单个日志超过 256KB 就清空，避免无限增长
                 runCatching {
@@ -1698,7 +1701,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // 而 su --mount-master 的命名空间里看不到 App 私有目录（之前备份一直失败）
                             // App 私有目录 root 写不进去（SELinux），App 自己写 /sdcard 又没权限；
                             // 所以回收站放 /sdcard，全程用 su 读写
-                            val trash = java.io.File("/sdcard/.xy_trash/last")
+                            val trash = java.io.File(xyTrashRoot)
                             val prepLog = StringBuilder()
                             // 用 su 备份：App 自己读 /sdcard 需要「所有文件访问」权限，没授权就静默失败；
                             // su 既能读 /sdcard，也能写 App 私有目录（不带 --mount-master，命名空间一致）
@@ -1862,8 +1865,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         "rename" -> "mv -f " + q(srcPath) + " " + q(dir + "/" + arg)
                         // 备份 + 删除合并到同一条 su -c 里（原来分两次启动 su，延迟 400ms+）
-                        "delete" -> "rm -rf " + q((xyWorkRoot + "/xy_trash/last")) + " ; mkdir -p " + q((xyWorkRoot + "/xy_trash/last")) + " ; " +
-                            "cp -a " + q(srcPath) + " " + q((xyWorkRoot + "/xy_trash/last")) + "/ 2>/dev/null ; rm -rf " + q(srcPath)
+                        "delete" -> "rm -rf " + q(xyTrashRoot) + " ; mkdir -p " + q(xyTrashRoot) + " ; " +
+                            "cp -a " + q(srcPath) + " " + q(xyTrashRoot) + "/ 2>/dev/null ; rm -rf " + q(srcPath)
                         "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
                         "edit" -> "chmod 644 " + q(srcPath)
                         else -> ""
@@ -6826,8 +6829,8 @@ updScope.launch {
                                         withContext(Dispatchers.IO) {
                                             try {
                                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
-                                                // 与备份一致：/sdcard/.xy_trash/last（用 su 读写）
-                                                val trashDir = java.io.File("/sdcard/.xy_trash/last")
+                                                // 与备份一致：App 私有目录 files/回收站（用 su 读写）
+                                                val trashDir = java.io.File(xyTrashRoot)
                                                 when (op.kind) {
                                                     "delete" -> {
                                                         // 逐个恢复并记录（之前 || true 会吞掉失败，看起来"只恢复了一个"）
