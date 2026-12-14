@@ -4595,7 +4595,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             label = "lineFocusAlpha"
                         )
                         val focusScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.015f).coerceAtLeast(0.90f),
+                            targetValue = if (!lyricFocus || focusDist == 0) 1f else (1f - focusDist * 0.015f).coerceAtLeast(0.30f),
                             animationSpec = tween(220),
                             label = "lineFocusScale"
                         )
