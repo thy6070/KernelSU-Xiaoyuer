@@ -13075,6 +13075,8 @@ fun AppConfirmDialog(
             )
         }
         applyImmersiveToDialog(popView)
+        // 等 Dialog 窗口真正挂上再截屏（长按弹窗就是这个时序）
+        kotlinx.coroutines.delay(80)
         // 模糊背景（主线程截屏 + 后台模糊）
         runCatching {
             // Dialog 里的 LocalContext 是 Dialog 自己的，找 Activity 要用 Dialog 的 View 的 context
