@@ -5103,7 +5103,14 @@ private fun DopamineScreen(
     }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
-        modifier = Modifier.fillMaxSize().zIndex(100f)
+        // 并且要吃掉触摸：否则点空白会穿透到下面的文件列表
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) { }
     ) {
         // 背景：粉色渐变图（Crop 铺满）+ 轻微模糊；底下垫黑
         androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
