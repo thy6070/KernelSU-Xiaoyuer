@@ -8640,11 +8640,17 @@ private fun BrowserPane(
     // 所以改回「数据到齐后 scrollToItem 恢复」（11-30 的做法），offset 也一起还原
     val listState = rememberLazyListState()
     var restoredPath by remember { mutableStateOf<String?>(null) }
+    // 程序化恢复滚动位置时 isScrollInProgress 也会是 true —— 用这个标志排除，
+    // 否则进目录/返回时会误触发「左右延伸」的行入场动画
+    var restoringScroll by remember { mutableStateOf(false) }
     LaunchedEffect(entries) {
         if (entries.isNotEmpty() && restoredPath != path) {
             val idx = (dirScroll[path] ?: 0).coerceAtLeast(0)
             val off = (dirScrollOff[path] ?: 0).coerceAtLeast(0)
+            restoringScroll = true
             listState.scrollToItem(idx.coerceIn(0, maxOf(0, entries.size - 1)), off)
+            kotlinx.coroutines.delay(120)
+            restoringScroll = false
             restoredPath = path
         }
     }
@@ -8866,8 +8872,8 @@ private fun BrowserPane(
                 isPressed = pressedPath == rowPath,
                 alignRight = pathAlignRight,
                 // 进目录 1.6 秒内 = 波浪入场；之后（滚动）一律 0→1 放大
-                // 只有手指真的在滑动时才播（进目录/返回不播）
-                scrolling = listState.isScrollInProgress,
+                // 只有手指真的在滑动、且不是程序化恢复滚动时才播
+                scrolling = listState.isScrollInProgress && !restoringScroll,
                 // 用「离开该目录时记录的第一行」当基准：同步可取，
                 // 而 listState.firstVisibleItemIndex 在 scrollToItem 完成前还是 0 → 动画会从列表顶部开始
                 realtimeBase = { (dirScroll[path] ?: 0).coerceAtLeast(0) },
