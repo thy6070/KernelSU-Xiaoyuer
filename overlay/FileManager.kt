@@ -5542,6 +5542,18 @@ private fun DopamineScreen(
     onFlashKernel: () -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 进入动画：学分岛的（缩放 0.55→1 + 淡入，spring 0.7/130）；退出反向
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    val doScope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        enter.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 130f))
+    }
+    val animatedClose: () -> Unit = {
+        doScope.launch {
+            runCatching { enter.animateTo(0f, tween(150)) }
+            onClose()
+        }
+    }
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
     // 有更新可用：1) UAPI 版本不匹配（需要更新内核/管理器） 2) 内核 ko 版本 != APK 内置 ko 版本（我们重编了内核）
@@ -5583,6 +5595,14 @@ private fun DopamineScreen(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(100f)
+            .graphicsLayer {
+                val p = enter.value
+                alpha = p.coerceIn(0f, 1f)
+                val sc = 0.55f + 0.45f * p
+                scaleX = sc
+                scaleY = sc
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+            }
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
@@ -5691,7 +5711,7 @@ private fun DopamineScreen(
                     .clip(SmoothCornerShape(16.dp))
                     // 和中间卡片同一个颜色（半透明黑）
                     .background(Color(0x66000000))
-                    .clickable { onClose() }
+                    .clickable { animatedClose() }
                     .padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
