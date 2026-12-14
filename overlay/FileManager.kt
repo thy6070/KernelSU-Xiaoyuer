@@ -13079,14 +13079,17 @@ fun AppConfirmDialog(
         runCatching {
             // Dialog 里的 LocalContext 是 Dialog 自己的，找 Activity 要用 Dialog 的 View 的 context
             val act = xyFindActivity(popView.context)
+            android.util.Log.e("FPSD", "confirm glass act=" + (act?.javaClass?.name ?: "null"))
             if (act != null) {
                 val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
                 }
+                android.util.Log.e("FPSD", "confirm glass raw=" + (raw?.width ?: 0) + "x" + (raw?.height ?: 0))
                 if (raw != null) {
                     glassBg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         runCatching { xyBlurBitmap(raw, radius = 12, saturation = 1.7f) }.getOrNull()
                     }
+                    android.util.Log.e("FPSD", "confirm glass blurred=" + (glassBg?.width ?: 0) + "x" + (glassBg?.height ?: 0))
                 }
             }
         }
