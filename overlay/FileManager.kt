@@ -8978,28 +8978,58 @@ private fun SlidingPane(
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (String) -> Unit
 ) {
-    // 栈式推进：进入下一级从右侧推入、旧页左侧让位；返回上一级则反向
-    val ease = androidx.compose.animation.core.FastOutSlowInEasing
-    androidx.compose.animation.AnimatedContent(
-        targetState = current,
-        modifier = modifier.clipToBounds(),
-        transitionSpec = {
-            val cur = targetState.trimEnd('/').ifEmpty { "/" }
-            val old = initialState.trimEnd('/').ifEmpty { "/" }
-            val isPop = old != cur && (cur == "/" || old.startsWith("$cur/"))
-            if (isPop) {
-                (androidx.compose.animation.slideInHorizontally(tween(340, easing = ease)) { -it / 4 }) togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(tween(340, easing = ease)) { it })
-            } else {
-                (androidx.compose.animation.slideInHorizontally(tween(340, easing = ease)) { it }) togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(tween(340, easing = ease)) { -it / 4 })
+    // 栈式推进（iOS 手感）：用 graphicsLayer 位移，不走 layout（AnimatedContent 的 slide 每帧 layout 会卡）
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(current) }
+    var leaving by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var forward by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(current) {
+        if (current == shown) return@LaunchedEffect
+        val cur0 = current.trimEnd('/').ifEmpty { "/" }
+        val old0 = shown.trimEnd('/').ifEmpty { "/" }
+        forward = !(old0 != cur0 && (cur0 == "/" || old0.startsWith("$cur0/")))
+        leaving = shown
+        shown = current
+        progress.snapTo(0f)
+        progress.animateTo(
+            1f,
+            androidx.compose.animation.core.tween(
+                340,
+                easing = androidx.compose.animation.core.CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+            )
+        )
+        leaving = null
+    }
+    androidx.compose.foundation.layout.Box(modifier = modifier.clipToBounds()) {
+        val lv = leaving
+        if (lv != null && !forward) {
+            // 返回：上一级（下层）从左侧视差滑入，当前页（上层）向右滑出
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).graphicsLayer {
+                    translationX = -size.width * 0.3f * (1f - progress.value)
+                }
+            ) { content(shown) }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    translationX = size.width * progress.value
+                }
+            ) { content(lv) }
+        } else {
+            if (lv != null) {
+                // 进入下一级：旧页（下层）左移 30% 视差
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        translationX = -size.width * 0.3f * progress.value
+                    }
+                ) { content(lv) }
             }
-        },
-        label = "pane"
-    ) { p ->
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))
-        ) { content(p) }
+            // 新页（上层）从右侧整屏推入
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).graphicsLayer {
+                    translationX = if (lv != null) size.width * (1f - progress.value) else 0f
+                }
+            ) { content(shown) }
+        }
     }
 }
 
