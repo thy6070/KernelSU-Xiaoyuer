@@ -9190,8 +9190,9 @@ private fun DustOverlay(
     }
     androidx.compose.foundation.Canvas(
         modifier = modifier
+            // 比行高很多：让粒子能往上飘出行外（不占列表高度）
             .fillMaxWidth()
-            .height(44.dp)
+            .requiredHeight(260.dp)
     ) {
         val pv = p.value
         val w = size.width
