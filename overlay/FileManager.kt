@@ -4574,9 +4574,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 只显示双螺旋点阵，居中；不显示文字
                             DoubleHelixIndicator(size = 30.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("正在安装内核", color = Color.White, fontSize = 18.sp)
                         }
                         androidx.compose.foundation.lazy.LazyColumn(
                             state = termListState,
