@@ -5162,20 +5162,19 @@ private fun DopamineScreen(
         // 必须盖在最上层（胶囊/面板都在它前面）
         modifier = Modifier.fillMaxSize().zIndex(100f)
     ) {
-        // 背景：我们自己的 App 图标放大铺满 + 模糊；底下垫纯色，保证图标加载失败也不是透明
-        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+        // 背景：粉色渐变图（Crop 铺满）+ 轻微模糊；底下垫黑
+        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             androidx.compose.foundation.Image(
-                // 用本 App 自己的图标（不是 KSU 的 mod_icon）
-                painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.mipmap.ic_modules_foreground),
+                painter = androidx.compose.ui.res.painterResource(id = me.weishu.kernelsu.R.drawable.dopamine_bg),
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(24.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                    .blur(18.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
             )
             // 轻压暗，保证白字可读
             androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(Color(0x40000000))
+                drawRect(Color(0x33000000))
             }
         }
         Column(
