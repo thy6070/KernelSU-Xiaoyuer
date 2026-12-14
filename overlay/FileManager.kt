@@ -5333,10 +5333,8 @@ private fun DopamineScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
                         .align(Alignment.CenterHorizontally)
-                        .clip(SmoothCornerShape(14.dp))
-                        .background(Color(0x66000000))
                         .clickable { onFlashKernel() }
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
