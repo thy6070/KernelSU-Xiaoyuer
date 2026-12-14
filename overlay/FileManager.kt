@@ -13555,6 +13555,18 @@ fun AppConfirmDialog(
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
+    // 动画：之前删玻璃时把这段一起删了，pop 停在 0.92 → alpha 恒为 0，弹窗内容看不见
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching {
+            val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            w?.setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        applyImmersiveToDialog(popView)
+        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { },
         properties = androidx.compose.ui.window.DialogProperties(
