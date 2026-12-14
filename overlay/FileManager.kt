@@ -67,6 +67,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -5326,6 +5327,34 @@ private fun DopamineScreen(
                 DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
             Spacer(modifier = Modifier.weight(1f))
+            // 版本不匹配（KSU 原版检测）→ 底部按钮上面这一行「有更新可用」
+            if (verMismatch) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth(0.68f)
+                        .align(Alignment.CenterHorizontally)
+                        .clip(SmoothCornerShape(14.dp))
+                        .background(Color(0x66000000))
+                        .clickable { onFlashKernel() }
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SystemUpdateAlt,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        "有更新可用",
+                        fontSize = 15.sp,
+                        color = Color.White
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             // 底部状态条
             Row(
                 modifier = Modifier
@@ -5341,14 +5370,14 @@ private fun DopamineScreen(
             ) {
                 // Material 的细线锁（换回以前的图标）
                 Icon(
-                    imageVector = if (rooted && !verMismatch) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    imageVector = if (rooted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    if (rooted && !verMismatch) "已激活" else if (rooted) "失效（版本不匹配）" else "失效",
+                    if (rooted) "已激活" else "失效",
                     fontSize = 15.sp,
                     color = Color.White,
                     modifier = Modifier.align(Alignment.CenterVertically)
