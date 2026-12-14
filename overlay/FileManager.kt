@@ -3937,6 +3937,29 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             }
                                         }
                                     }
+                                } else if (pickTitle == "SUSFS" && uiPickerSelected != null) {
+                                    // 取消隐藏：照 SukiSU 的 removeSusPath —— 只从 sus_paths 配置里移除（重启后生效）；auto_start 则更新模块
+                                    val sel = uiPickerSelected!!
+                                    if (!sel.startsWith("（")) {
+                                        uiScope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                fun shOut(c: String): String = runCatching {
+                                                    val pr = ProcessBuilder(suBin(), "-c", c).redirectErrorStream(true).start()
+                                                    val o = pr.inputStream.bufferedReader().readText(); pr.waitFor(); o.trim()
+                                                }.getOrDefault("")
+                                                val cur = shOut(ksud + " susfs config get sus_paths")
+                                                val list = cur.split(";").map { it.trim() }.filter { it.isNotEmpty() }.filter { it != sel }
+                                                val q = "'" + list.joinToString(";").replace("'", "'\\''") + "'"
+                                                shOut(ksud + " susfs config set sus_paths " + q)
+                                                if (shOut(ksud + " susfs config get auto_start_enabled") == "true") {
+                                                    shOut(ksud + " susfs module remove")
+                                                    shOut(ksud + " susfs module install")
+                                                }
+                                            }
+                                            openSusfsPicker()
+                                        }
+                                    }
                                 } else {
                                     closePick()
                                 }
