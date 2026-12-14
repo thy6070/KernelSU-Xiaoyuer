@@ -4225,7 +4225,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { closeTerm() },
             sheetState = termSheetState,
-            containerColor = Color(0xFF1C1C1E),
+            containerColor = Color(0xFFF2F2F7),
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
             sheetGesturesEnabled = true,
@@ -4237,12 +4237,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                   .fillMaxWidth()
                   .shadow(28.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp), clip = false,
                       ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                  .background(Color(0xFF1C1C1E))
+                  .background(Color(0xFFF2F2F7))
           ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF1C1C1E))
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -4289,7 +4289,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
                 androidx.compose.foundation.lazy.LazyColumn(
                     state = termListState,
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF1C1C1E)).height(
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFFF2F2F7)).height(
                         // 固定高度（整体 73% - 顶栏 44dp），避免内容多少导致时高时低
                         (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.73f - 44f).dp
                     )
@@ -4348,7 +4348,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             Text(
                                 text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
-                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color(0xFFEDEDED),
+                                color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color.Unspecified,
                                 fontSize = 13.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 modifier = Modifier.weight(1f, fill = false)
