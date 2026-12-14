@@ -5220,8 +5220,15 @@ private fun DopamineScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
+    // 内核和管理器版本是否匹配（KSU 原版的 requiresNewKernel / requiresNewManager 同理）
+    var verMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        rooted = runCatching { me.weishu.kernelsu.Natives.isManager }.getOrDefault(false)
+        val isMgr = runCatching { me.weishu.kernelsu.Natives.isManager }.getOrDefault(false)
+        rooted = isMgr
+        verMismatch = runCatching {
+            isMgr && me.weishu.kernelsu.Natives.kernelUAPIVersion != me.weishu.kernelsu.Natives.managerUAPIVersion
+        }.getOrDefault(false)
+        android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " mismatch=" + verMismatch)
     }
     // SUSFS 状态：ksud susfs status（SukiSU ksud 才有这个命令）
     var susfsText by remember { mutableStateOf("SUSFS：检测中…") }
@@ -5334,14 +5341,14 @@ private fun DopamineScreen(
             ) {
                 // Material 的细线锁（换回以前的图标）
                 Icon(
-                    imageVector = if (rooted) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    imageVector = if (rooted && !verMismatch) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    if (rooted) "已激活" else "失效",
+                    if (rooted && !verMismatch) "已激活" else if (rooted) "失效（版本不匹配）" else "失效",
                     fontSize = 15.sp,
                     color = Color.White,
                     modifier = Modifier.align(Alignment.CenterVertically)
