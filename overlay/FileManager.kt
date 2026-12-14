@@ -5204,12 +5204,7 @@ private fun DopamineScreen(
             out.trim()
         }.getOrDefault("")
         susfsEnabled = r.equals("true", ignoreCase = true)
-        susfsText = when {
-            r.equals("true", ignoreCase = true) -> "SUSFS：已启用"
-            r.equals("false", ignoreCase = true) -> "SUSFS：未启用"
-            r.isEmpty() -> "SUSFS：无响应"
-            else -> "SUSFS：" + r.lineSequence().firstOrNull().orEmpty().take(48)
-        }
+        susfsText = if (susfsEnabled) "SUSFS：正常" else "SUSFS：失效"
     }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
@@ -5262,20 +5257,11 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
             )
-            // SUSFS 状态（作者上面一行）
+            // 第三行：SUSFS 状态（正常/失效）
             Text(
                 text = susfsText,
                 fontSize = 12.sp,
-                color = if (susfsEnabled) Color(0xFF34C759) else Color(0x99FFFFFF),
-                modifier = Modifier
-                    .fillMaxWidth(0.68f)
-                    .align(Alignment.CenterHorizontally)
-            )
-            Text(
-                // 第三行：作者：THY
-                text = "作者：THY",
-                fontSize = 12.sp,
-                color = Color(0x99FFFFFF),
+                color = if (susfsEnabled) Color(0xFF34C759) else Color(0xFF8E8E93),
                 modifier = Modifier
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
