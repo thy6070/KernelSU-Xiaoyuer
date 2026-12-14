@@ -2966,14 +2966,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ctxMenuPath = null
                 }
             }
+            // iOS 长按：菜单贴在长按那一行上方（放不下就下方），水平居中于所在栏
+            val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val dens = androidx.compose.ui.platform.LocalDensity.current
+            val rowY = rowYs[cmPath] ?: 0f
+            val inLeftPane = cmPath.startsWith(leftPath)
+            val paneCenterX = (if (inLeftPane) cfg.screenWidthDp / 4f else cfg.screenWidthDp * 3f / 4f) * dens.density
+            val menuWpx = 260f * dens.density
+            val menuHpx = 300f * dens.density
+            val menuX = (paneCenterX - menuWpx / 2f).toInt()
+            val aboveY = rowY - menuHpx - 8f * dens.density
+            val menuY = (if (aboveY > 0f) aboveY else rowY + 52f * dens.density).toInt()
             Column(
                 modifier = Modifier
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) { }
-                    // 直接屏幕中间
-                    .align(Alignment.Center)
+                    // 贴行（不再居中）
+                    .offset { androidx.compose.ui.unit.IntOffset(menuX, menuY) }
                     .padding(horizontal = 16.dp)
                     .width(260.dp)
                     .graphicsLayer {
@@ -3223,10 +3234,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ) {
                         Text(
                             it.label,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             fontSize = 16.sp,
                             color = if (it.red) Color(0xFFFF3B30) else Color(0xFF1C1C1E),
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Start
+                        )
+                        // iOS 那种：图标在右侧
+                        androidx.compose.material3.Icon(
+                            imageVector = if (it.red) Icons.Rounded.Delete else Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = if (it.red) Color(0xFFFF3B30) else Color(0x66000000),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                     if (i < items.size - 1) {
