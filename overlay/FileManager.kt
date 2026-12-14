@@ -875,16 +875,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
     // 仿 Dopamine 首页盖在最上层
-    // 进入时整页从右滑入（像新页面推入），退出反向滑出
-    androidx.compose.animation.AnimatedVisibility(
-        visible = showDopamine,
-        enter = androidx.compose.animation.slideInHorizontally(
-            androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-        ) { it } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
-        exit = androidx.compose.animation.slideOutHorizontally(
-            androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-        ) { it } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
-    ) {
+    if (showDopamine) {
         DopamineScreen(
             onClose = { showDopamine = false },
             onOpenSettings = { showDopamine = false },   // 功能后加
