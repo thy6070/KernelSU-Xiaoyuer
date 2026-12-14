@@ -4584,8 +4584,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             items(termLines.size) { i ->
                                 val ln = termLines[i]
                                 val lastLine = i == termLines.size - 1
+                                // 逐行渐变：越旧的行越淡越小
+                                val dist = (termLines.size - 1 - i).coerceAtLeast(0)
+                                val fade by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (dist == 0) 1f else (1f - dist * 0.12f).coerceAtLeast(0.22f),
+                                    animationSpec = tween(220),
+                                    label = "stepFade"
+                                )
+                                val shrink by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (dist == 0) 1f else (1f - dist * 0.10f).coerceAtLeast(0.30f),
+                                    animationSpec = tween(220),
+                                    label = "stepShrink"
+                                )
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 5.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 5.dp)
+                                        .graphicsLayer {
+                                            alpha = fade
+                                            scaleX = shrink
+                                            scaleY = shrink
+                                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                        },
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (lastLine) {
@@ -4594,14 +4614,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         Icon(
                                             imageVector = Icons.Filled.Check,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.5f),
+                                            tint = Color.White,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
                                         text = ln.removePrefix("- ").trim(),
-                                        color = if (lastLine) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.5f),
+                                        color = Color.White,
                                         fontSize = if (lastLine) 16.sp else 14.sp,
                                         fontFamily = AppFontFamily
                                     )
