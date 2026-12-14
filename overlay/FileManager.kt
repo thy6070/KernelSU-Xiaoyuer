@@ -4069,7 +4069,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             if (pickTitle == "SUSFS") "添加" else "确定",
                             modifier = Modifier.clickable {
                                 if (pickTitle == "SUSFS") {
-                                    closePick()
+                                    // 不关列表：弹窗要压在列表上面
                                     uiScope.launch {
                                         val st = withContext(Dispatchers.IO) {
                                             runCatching {
