@@ -99,7 +99,11 @@ private fun pathFromProvider(context: Context, uri: Uri): String? {
                 val at = q.indexOf(marker, from)
                 if (at < 0) break
                 val tail = q.substring(at).substringBefore('?')
-                if (java.io.File(tail).exists()) return tail
+                // Android/data、Android/obb、/data/* 这些 App 没权限 exists()，但 root 能读
+                // 直接放行，让上层用 root 去验证/打开
+                val rootOnly = tail.contains("/Android/data/") || tail.contains("/Android/obb/") ||
+                    tail.startsWith("/data/")
+                if (rootOnly || java.io.File(tail).exists()) return tail
                 from = at + 1
             }
         }
