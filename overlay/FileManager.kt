@@ -567,6 +567,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var suAppsGlobal by remember { mutableStateOf<List<SuApp>>(emptyList()) }
     // 抽屉终端：非空时显示输出
     var termDrawer by remember { mutableStateOf<String?>(null) }
+    // 安装内核成功后弹「重启生效？」
+    var pendingKernelRestart by remember { mutableStateOf(false) }
     // 安装内核的日志终端：背景用 Dopamine 按钮同款半透明黑
     var termDrawerTitle by remember { mutableStateOf("终端输出") }
     // 抽屉首行图标（文件/应用图标）
@@ -956,9 +958,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             )
                             ilog("返回 code=" + res.code + (if (res.err.isNotBlank()) " err=" + res.err else ""))
                             ilog(if (res.code == 0) "已完成 .OK" else "失败 .NO")
+                            if (res.code == 0) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post { pendingKernelRestart = true }
+                            }
                         } catch (t: Throwable) {
                             ilog("异常：" + t.javaClass.simpleName + ": " + (t.message ?: ""))
                         }
+                    }
+                }
+            }
+        )
+    }
+    // 安装内核成功 → 弹重启确认
+    if (pendingKernelRestart) {
+        AppConfirmDialog(
+            title = "安装完成，重启生效？",
+            okText = "重启",
+            onCancel = { pendingKernelRestart = false },
+            onOk = {
+                pendingKernelRestart = false
+                uiScope.launch {
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
                     }
                 }
             }
