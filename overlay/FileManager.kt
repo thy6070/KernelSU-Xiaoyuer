@@ -894,7 +894,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 showDopamine = false
                 termDrawerTitle = "刷入内核"
                 termDrawer = "刷入内核…\n"
+                val ilog = { s: String ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        termDrawer = (termDrawer ?: "") + s + "\n"
+                    }
+                }
                 uiScope.launch {
+                    // 检查阶段（详细日志：哪一步出问题）
+                    ilog("── 安装内核 开始 ──")
+                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val ksudFile = java.io.File(ksudPath)
+                    ilog("ksud: " + ksudPath + "  exists=" + ksudFile.exists() + " execute=" + ksudFile.canExecute())
+                    ilog("kernel: " + (System.getProperty("os.version") ?: "?"))
+                    val kmi = runCatching { me.weishu.kernelsu.ui.util.getCurrentKmi() }.getOrNull()
+                    ilog("kmi: " + kmi)
+                    val part = runCatching { me.weishu.kernelsu.ui.util.getDefaultPartition() }.getOrNull()
+                    ilog("默认分区: " + part)
+                    ilog("开始刷入…")
                     withContext(kotlinx.coroutines.Dispatchers.IO) {
                         try {
                             val res = me.weishu.kernelsu.ui.screen.flash.flashIt(
@@ -902,29 +918,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     boot = null,
                                     lkm = me.weishu.kernelsu.ui.util.LkmSelection.KmiNone,
                                     ota = false,
-                                    partition = null,
+                                    partition = part?.takeIf { it.isNotBlank() },
                                     allowShell = false,
                                     enableAdb = false,
                                     backup = false
                                 ),
-                                onStdout = { line ->
-                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                        termDrawer = (termDrawer ?: "") + line + "\n"
-                                    }
-                                },
-                                onStderr = { line ->
-                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                        termDrawer = (termDrawer ?: "") + line + "\n"
-                                    }
-                                }
+                                onStdout = { line -> ilog(line) },
+                                onStderr = { line -> ilog("[err] " + line) }
                             )
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                termDrawer = (termDrawer ?: "") + (if (res.code == 0) "已完成 .OK\n" else "失败 .NO：" + res.err + "\n")
-                            }
+                            ilog("返回 code=" + res.code + (if (res.err.isNotBlank()) " err=" + res.err else ""))
+                            ilog(if (res.code == 0) "已完成 .OK" else "失败 .NO")
                         } catch (t: Throwable) {
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                termDrawer = (termDrawer ?: "") + "失败：" + (t.message ?: t.toString()) + "\n"
-                            }
+                            ilog("异常：" + t.javaClass.simpleName + ": " + (t.message ?: ""))
                         }
                     }
                 }
@@ -5228,12 +5233,15 @@ private fun DopamineScreen(
     LaunchedEffect(Unit) {
         val r = runCatching {
             val ksud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
-            val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs status").redirectErrorStream(true).start()
+            val cmd = ksud + " susfs status"
+            val pr = ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start()
             val out = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+            android.util.Log.e("XY", "susfs check cmd=" + cmd + " code=" + pr.exitValue() + " out=" + out.trim().take(120))
             out.trim()
-        }.getOrDefault("")
+        }.onFailure { android.util.Log.e("XY", "susfs check failed: " + it) }.getOrDefault("")
         susfsEnabled = r.equals("true", ignoreCase = true)
         susfsText = if (susfsEnabled) "SUSFS：正常" else "SUSFS：失效"
+        android.util.Log.e("XY", "susfs status raw=[" + r.take(80) + "] enabled=" + susfsEnabled)
     }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
