@@ -5341,7 +5341,7 @@ private fun DopamineScreen(
                 )
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    if (rooted) "工作中" else "未安装",
+                    if (rooted) "已激活" else "失效",
                     fontSize = 15.sp,
                     color = Color.White,
                     modifier = Modifier.align(Alignment.CenterVertically)
