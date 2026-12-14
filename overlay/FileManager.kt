@@ -888,7 +888,41 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     if (showDopamine) {
         DopamineScreen(
             onClose = { showDopamine = false },
-            onOpenSettings = { showDopamine = false },   // 功能后加
+            onOpenSettings = {
+                // SUSFS：同款选择列表（复用改机型那个 picker 样式），内容为 SUSFS 信息
+                showDopamine = false
+                uiPickerTitle = "SUSFS"
+                uiPickerIcons = null
+                uiPickerSelected = null
+                uiPicker = listOf("查询中…")
+                uiPickerAction = { sel ->
+                    termDrawerTitle = "SUSFS"
+                    termDrawer = sel + "\n"
+                }
+                uiScope.launch {
+                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val out = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        fun q(sub: String): String = runCatching {
+                            val pr = ProcessBuilder(suBin(), "-c", ksudPath + " susfs " + sub).redirectErrorStream(true).start()
+                            val o = pr.inputStream.bufferedReader().readText(); pr.waitFor(); o.trim()
+                        }.getOrDefault("")
+                        val st = q("status")
+                        listOf(
+                            "状态：" + when {
+                                st.equals("true", ignoreCase = true) -> "正常"
+                                st.equals("false", ignoreCase = true) -> "失效"
+                                st.isBlank() -> "无响应"
+                                else -> st.take(40)
+                            },
+                            "版本：" + q("version").ifBlank { "-" },
+                            "变体：" + q("variant").ifBlank { "-" },
+                            "实现：" + q("implementation").ifBlank { "-" },
+                            "特性：" + q("features").replace("\n", " ").ifBlank { "-" }
+                        )
+                    }
+                    if (uiPickerTitle == "SUSFS") uiPicker = out
+                }
+            },
             onOpenAbout = { showDopamine = false },
             onFlashKernel = {
                 // 直接安装：刷入内核，日志进抽屉
@@ -5325,7 +5359,7 @@ private fun DopamineScreen(
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0x66000000))
             ) {
-                DopamineRow(Icons.Outlined.Settings, "设置", true) { onOpenSettings() }
+                DopamineRow(Icons.Outlined.Settings, "SUSFS", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Refresh, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
