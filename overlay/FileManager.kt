@@ -3916,7 +3916,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ) {
                         Text(
                             // 机型列表：左上角是「恢复」；其它抽屉是「取消」
-                            if (pickTitle == "选择机型") "恢复" else "取消",
+                            if (pickTitle == "选择机型") "恢复" else if (pickTitle == "SUSFS") "删除" else "取消",
                             modifier = Modifier.clickable {
                                 if (pickTitle == "选择机型") {
                                     pickConfirm = "恢复默认机型" to {
