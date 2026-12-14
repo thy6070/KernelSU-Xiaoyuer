@@ -5676,7 +5676,15 @@ private fun DopamineScreen(
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
-            Spacer(modifier = Modifier.weight(1f))
+        }
+        // 底部固定：更新行出现/消失不推上面的内容
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 22.dp)
+        ) {
             // 版本不匹配（KSU 原版检测）→ 底部按钮上面这一行「有更新可用」
             if (verMismatch) {
                 Row(
