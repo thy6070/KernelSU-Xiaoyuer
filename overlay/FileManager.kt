@@ -916,8 +916,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             },
             onOpenAbout = { showDopamine = false },
             onFlashKernel = {
-                // 直接安装：刷入内核，日志进抽屉
-                showDopamine = false
+                // 直接安装：刷入内核，日志进抽屉（不关 Dopamine 页，日志抽屉盖在它上面）
                 termDrawerTitle = "刷入内核"
                 termDrawer = "刷入内核…\n"
                 val ilog = { s: String ->
