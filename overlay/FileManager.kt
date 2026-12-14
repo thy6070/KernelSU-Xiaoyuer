@@ -3247,8 +3247,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val sy = rawBmp.height / size.height
                         val srcTop = (rowY * sy).toInt().coerceIn(0, rawBmp.height - 1)
                         val srcBot = ((rowY + rowH) * sy).toInt().coerceIn(srcTop + 1, rawBmp.height)
-                        // 用长按来源判断左右栏（之前用路径前缀判断：两栏都在同一根目录下时会判错，清晰区就画到另一边了）
-                        val inLeft = !ctxMenuRight
+                        val inLeft = cmPath.startsWith(leftPath)
                         val dstLeft = if (inLeft) 0 else size.width.toInt() / 2
                         val dstRight = if (inLeft) size.width.toInt() / 2 else size.width.toInt()
                         drawIntoCanvas { canvas ->
