@@ -5115,10 +5115,7 @@ private fun DopamineScreen(
                     .fillMaxSize()
                     .blur(18.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
             )
-            // 轻压暗，保证白字可读
-            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(Color(0x33000000))
-            }
+            // 不压暗（之前 25% 黑让四周发暗）
         }
         Column(
             modifier = Modifier
