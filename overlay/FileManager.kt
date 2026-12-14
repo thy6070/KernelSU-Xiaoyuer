@@ -4562,27 +4562,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         termListState.scrollToItem((termLines.size - 1).coerceAtLeast(0))
                     } catch (t: Throwable) {}
                 }
-                if (termDrawerDark) {
-                    // Dopamine 越狱同款：顶部状态 + 点状加载动画 + 步骤列表
-                    val stepDone = termLines.any { it.trim() == "已完成 .OK" }
-                    val stepFailed = termLines.any { it.trim() == "失败 .NO" }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0x66000000))
-                            .height((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.73f - 44f).dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 只显示双螺旋点阵，居中；不显示文字。完成后停止转圈
-                            if (stepDone) {
-                                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-                            } else if (stepFailed) {
-                                Icon(Icons.Filled.Error, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-                            } else {
                                 DoubleHelixIndicator(size = 30.dp)
                             }
                         }
@@ -4728,7 +4707,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                         }
                     }
-                }
                 }
                 if (termDrawerInput) {
                     Row(
