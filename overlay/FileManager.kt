@@ -5353,7 +5353,7 @@ private fun DopamineScreen(
                     )
                     Spacer(modifier = Modifier.width(7.dp))
                     Text(
-                        "有更新可用",
+                        "内核需要更新",
                         fontSize = 15.sp,
                         color = Color.White
                     )
