@@ -644,7 +644,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             if (uiPickerTitle != "SUSFS") return@launch
             val paths = out.split(";").map { it.trim() }.filter { it.isNotEmpty() }
-            uiPicker = if (paths.isEmpty()) listOf("（暂无隐藏目录）") else paths
+            // 没有隐藏目录时就是空列表（不再显示占位那一栏）
+            uiPicker = paths
         }
     }
     // 日志逐行输出（每条之间留一点间隔，避免一下全冒出来）
