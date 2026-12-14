@@ -2591,7 +2591,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFF1C1C1E))
+                    .background(Color(0xFFF2F2F7))
                     .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
@@ -2690,7 +2690,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFF1C1C1E))
+                    .background(Color(0xFFF2F2F7))
                     .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
@@ -3336,7 +3336,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { showSearch = false },
             sheetState = searchSheetState,
-            containerColor = Color(0xFF1C1C1E),
+            containerColor = Color(0xFFF2F2F7),
             // 与卡密登录同款：小连续曲率、全宽
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
@@ -4225,7 +4225,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { closeTerm() },
             sheetState = termSheetState,
-            containerColor = Color(0xFFF2F2F7),
+            containerColor = Color(0xFF1C1C1E),
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
             sheetGesturesEnabled = true,
@@ -4237,12 +4237,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                   .fillMaxWidth()
                   .shadow(28.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp), clip = false,
                       ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                  .background(Color(0xFFF2F2F7))
+                  .background(Color(0xFF1C1C1E))
           ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF2F2F7))
+                    .background(Color(0xFF1C1C1E))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -5275,7 +5275,7 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFF1C1C1E))
+                    .background(Color(0x66000000))
             ) {
                 DopamineRow(Icons.Outlined.Settings, "设置", true) { onOpenSettings() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
@@ -5292,8 +5292,8 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
                     .clip(SmoothCornerShape(16.dp))
-                    // 和中间卡片同一个颜色
-                    .background(Color(0xFF1C1C1E))
+                    // 和中间卡片同一个颜色（半透明黑）
+                    .background(Color(0x66000000))
                     .clickable { onClose() }
                     .padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
