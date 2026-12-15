@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.blur
@@ -9997,14 +9998,16 @@ private fun DustLayer() {
                 // 消散：从出发一路渐隐；凝聚：从透明慢慢亮起来（^0.7）
                 val a = if (dp.inward) Math.pow(tt.toDouble(), 0.7).toFloat().coerceAtLeast(0f)
                         else Math.pow((1f - tt).toDouble(), 0.7).toFloat().coerceAtLeast(0f)
-                // 从调色板随机抽 2 个颜色融合（每粒都不一样，颜色更鲜艳明显）
-                val pal = DUST_PALETTE
-                val c1 = pal[rnd.nextInt(pal.size)]
-                val c2 = pal[rnd.nextInt(pal.size)]
+                // 颜色用行图标取色（colorA），混一点文字色，再随机调明暗 → 每粒不太一样
+                val mix = 0.12f
+                val rr = dp.colorA.red * (1f - mix) + dp.colorB.red * mix
+                val gg = dp.colorA.green * (1f - mix) + dp.colorB.green * mix
+                val bb = dp.colorA.blue * (1f - mix) + dp.colorB.blue * mix
+                val bright = 0.82f + rnd.nextFloat() * 0.36f
                 val col = androidx.compose.ui.graphics.Color(
-                    red = (c1.red + c2.red) / 2f,
-                    green = (c1.green + c2.green) / 2f,
-                    blue = (c1.blue + c2.blue) / 2f,
+                    red = (rr * bright).coerceIn(0f, 1f),
+                    green = (gg * bright).coerceIn(0f, 1f),
+                    blue = (bb * bright).coerceIn(0f, 1f),
                     alpha = a
                 )
                 val x = dp.x0 + dp.w * u + dx
@@ -10305,11 +10308,8 @@ private fun FsRow(
         }
         // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）；撤回：反向粒子凝聚
         if (dissolving || condensing) {
-            val iconColor = when {
-                isDir -> Color(0xFF3478F6)                       // 文件夹蓝
-                name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
-                else -> Color(0xFF8E8E93)                        // 普通文件灰
-            }
+            // 粒子颜色取图标颜色（应用图标用主色采样；矢量图标用它的 tint 色）
+            val iconColor = remember(fullPath, isDir, name) { dustColorOf(fullPath, isDir, name) }
             // 注册到全局粒子层（行消失后粒子继续飞；凝聚时向行收拢）
             LaunchedEffect(fullPath, condensing) {
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
@@ -10401,6 +10401,84 @@ private fun fileAccent(name: String): Color? {
         l.endsWith(".zip") || l.endsWith(".tar") || l.endsWith(".gz") ||
             l.endsWith(".7z") || l.endsWith(".rar") || l.endsWith(".xz") -> Color(0xFFFFCA24)
         else -> null
+    }
+}
+
+/** 从图标位图里取主色（忽略透明/过亮过暗的像素，颜色量化后取最多的桶） */
+private fun dominantColorOf(bmp: android.graphics.Bitmap): androidx.compose.ui.graphics.Color {
+    return try {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return androidx.compose.ui.graphics.Color(0xFF8E8E93)
+        val stepX = (w / 24).coerceAtLeast(1)
+        val stepY = (h / 24).coerceAtLeast(1)
+        val counts = HashMap<Int, Int>()
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                val px = bmp.getPixel(x, y)
+                if (android.graphics.Color.alpha(px) > 40) {
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    val lum = (r * 299 + g * 587 + b * 114) / 1000
+                    if (lum in 24..236) {
+                        val key = (r / 40) * 49 + (g / 40) * 7 + (b / 40)
+                        counts[key] = (counts[key] ?: 0) + 1
+                    }
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        val best = counts.maxByOrNull { it.value }?.key ?: return androidx.compose.ui.graphics.Color(0xFF8E8E93)
+        val cr = ((best / 49) % 7) * 40 + 20
+        val cg = ((best / 7) % 7) * 40 + 20
+        val cb = (best % 7) * 40 + 20
+        androidx.compose.ui.graphics.Color(
+            red = cr / 255f, green = cg / 255f, blue = cb / 255f, alpha = 1f
+        )
+    } catch (t: Throwable) {
+        androidx.compose.ui.graphics.Color(0xFF8E8E93)
+    }
+}
+
+/** 文件类型图标色（与 RowIcon 的类型配色一致） */
+private fun fsIconTintOf(lowerName: String): androidx.compose.ui.graphics.Color {
+    fun has(vararg exts: String) = exts.any { lowerName.endsWith(it) }
+    return when {
+        has(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".svg", ".ico", ".raw") -> androidx.compose.ui.graphics.Color(0xFF34C759)
+        has(".mp4", ".mkv", ".avi", ".mov", ".3gp", ".webm", ".ts", ".flv", ".wmv") -> androidx.compose.ui.graphics.Color(0xFFFF3B30)
+        has(".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".opus", ".amr", ".wma") -> androidx.compose.ui.graphics.Color(0xFFAF52DE)
+        has(".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".xz", ".bz2", ".zst", ".jar", ".apks") -> androidx.compose.ui.graphics.Color(0xFFFF9500)
+        has(".apk", ".xapk", ".apkm", ".apkx") -> androidx.compose.ui.graphics.Color(0xFF34C759)
+        has(".pdf") -> androidx.compose.ui.graphics.Color(0xFFFF3B30)
+        has(".xls", ".xlsx", ".csv", ".ods") -> androidx.compose.ui.graphics.Color(0xFF34C759)
+        has(".doc", ".docx", ".rtf", ".odt", ".ppt", ".pptx") -> androidx.compose.ui.graphics.Color(0xFF5856D6)
+        has(".txt", ".md", ".log", ".nfo", ".readme") -> androidx.compose.ui.graphics.Color(0xFF8E8E93)
+        has(".sh", ".bash", ".zsh", ".rc", ".profile") -> androidx.compose.ui.graphics.Color(0xFFFFA3C7)
+        has(".so", ".elf", ".bin64") -> androidx.compose.ui.graphics.Color(0xFF64D2FF)
+        has(".py", ".js", ".ts", ".kt", ".java", ".c", ".cpp", ".h", ".hpp", ".rs", ".go", ".lua", ".php", ".rb", ".swift", ".json", ".xml", ".yml", ".yaml", ".gradle", ".toml", ".ini", ".conf", ".prop", ".mk", ".cmake") -> androidx.compose.ui.graphics.Color(0xFF5AC8FA)
+        has(".so", ".bin", ".img", ".ko", ".elf", ".dex", ".o", ".a", ".lib") -> androidx.compose.ui.graphics.Color(0xFF8E8E93)
+        has(".ttf", ".otf", ".woff", ".woff2") -> androidx.compose.ui.graphics.Color(0xFFFF9500)
+        has(".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm") -> androidx.compose.ui.graphics.Color(0xFF5AC8FA)
+        has(".iso", ".dmg", ".img.gz", ".raw") -> androidx.compose.ui.graphics.Color(0xFFAF52DE)
+        else -> androidx.compose.ui.graphics.Color(0xFF8E8E93)
+    }
+}
+
+/** 一行文件消散/凝聚时用的粒子颜色：取它的图标颜色 */
+private fun dustColorOf(fullPath: String, isDir: Boolean, name: String): androidx.compose.ui.graphics.Color {
+    return try {
+        if (isDir) {
+            pkgIconCache[fullPath]?.let { return dominantColorOf(it.asAndroidBitmap()) }
+            return androidx.compose.ui.graphics.Color(FOLDER_ICON)
+        }
+        apkIconCache[fullPath]?.let { return dominantColorOf(it.asAndroidBitmap()) }
+        fsIconTintOf(name.lowercase())
+    } catch (t: Throwable) {
+        androidx.compose.ui.graphics.Color(0xFF8E8E93)
     }
 }
 
