@@ -5731,8 +5731,18 @@ private fun DopamineScreen(
             out.trim()
         }.onFailure { android.util.Log.e("XY", "susfs check failed: " + it) }.getOrDefault("")
         susfsEnabled = r.equals("true", ignoreCase = true)
-        susfsText = if (susfsEnabled) "SUSFS：正常" else "SUSFS：失效"
-        android.util.Log.e("XY", "susfs status raw=[" + r.take(80) + "] enabled=" + susfsEnabled)
+        // 取 SUSFS 版本（SukiSU ksud 的 susfs version 命令）
+        val ver = runCatching {
+            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
+            val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs version").redirectErrorStream(true).start()
+            val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+            o.trim()
+        }.getOrDefault("")
+        val verLine = ver.lines().firstOrNull {
+            it.isNotBlank() && !it.contains("unsupport", true) && !it.contains("unknown", true)
+        }?.trim()
+        susfsText = if (susfsEnabled) "SUSFS：正常" + (if (!verLine.isNullOrBlank()) " · " + verLine else "") else "SUSFS：失效"
+        android.util.Log.e("XY", "susfs status raw=[" + r.take(80) + "] enabled=" + susfsEnabled + " version=[" + ver.take(80) + "]")
     }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
