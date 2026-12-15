@@ -275,6 +275,8 @@ data class ModItem(
     // 云更新（对应 module.prop 的 updateJson / versionCode）
     val updateJson: String = "",
     val versionCode: Int = 0,
+    // 模块横幅（module.prop 的 banner=，KSU/SukiSU 同款）
+    val banner: String = "",
     // 检查结果（远端 versionCode 更大时填充）
     val updateVer: String = "",
     val updateZip: String = "",
@@ -6369,7 +6371,8 @@ updScope.launch {
                                 disabled = o.optString("enabled") == "false",
                                 author = o.optString("author"),
                                 updateJson = o.optString("updateJson"),
-                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0
+                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0,
+                                banner = o.optString("banner")
                             )
                         }
                     }
@@ -6407,7 +6410,8 @@ updScope.launch {
                                 disabled = disabled,
                                 author = map["author"] ?: "",
                                 updateJson = map["updateJson"] ?: "",
-                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0
+                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0,
+                                banner = map["banner"] ?: ""
                             )
                         }
                     } else {
@@ -6428,7 +6432,8 @@ updScope.launch {
                                 disabled = o.optString("enabled") == "false",
                                 author = o.optString("author"),
                                 updateJson = o.optString("updateJson"),
-                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0
+                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0,
+                                banner = o.optString("banner")
                             )
                         }
                     } else {
@@ -6459,7 +6464,8 @@ updScope.launch {
                                 disabled = disabled,
                                 author = map["author"] ?: "",
                                 updateJson = map["updateJson"] ?: "",
-                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0
+                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0,
+                                banner = map["banner"] ?: ""
                             )
                         }
                     }
@@ -7539,16 +7545,40 @@ updScope.launch {
                                     } else {
                                         modules.forEachIndexed { mi, m ->
                                             val chosen = modSel == mi
+                                            // 模块横幅背景：module.prop 的 banner=，和 KSU/SukiSU 原版一样显示模块自带的图
+                                            val modBannerBmp = rememberModBanner(m.id, m.banner)
+                                            val modBannerShape = SmoothCornerShape(10.dp)
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(bottom = 6.dp)
                                                     .background(
                                                         if (chosen) Color(0xFF00BCD4) else Color(0x33FFFFFF),
-                                                        SmoothCornerShape(10.dp)
+                                                        modBannerShape
                                                     )
                                                     .padding(1.dp)
-                                                    .background(Color(0xFF16161A), SmoothCornerShape(10.dp))
+                                                    .background(Color(0xFF16161A), modBannerShape)
+                                                    .clip(modBannerShape)
+                                                    .then(
+                                                        if (modBannerBmp != null) Modifier.drawBehind {
+                                                            val b = modBannerBmp
+                                                            val sc = maxOf(size.width / b.width, size.height / b.height)
+                                                            val sw = (size.width / sc).toInt().coerceIn(1, b.width)
+                                                            val sh = (size.height / sc).toInt().coerceIn(1, b.height)
+                                                            drawImage(
+                                                                image = b,
+                                                                srcOffset = androidx.compose.ui.unit.IntOffset((b.width - sw) / 2, (b.height - sh) / 2),
+                                                                srcSize = androidx.compose.ui.unit.IntSize(sw, sh),
+                                                                dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+                                                            )
+                                                            // 左侧压暗，保证文字可读（同原版渐变遮罩）
+                                                            drawRect(
+                                                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                                    listOf(Color(0xEB000000), Color(0xC7000000), Color(0x73000000))
+                                                                )
+                                                            )
+                                                        } else Modifier
+                                                    )
                                                     .clickable { modSel = if (chosen) -1 else mi }
                                                     .padding(horizontal = 10.dp, vertical = 7.dp)
                                             ) {
@@ -9927,6 +9957,82 @@ data class DustParticle(
     val inward: Boolean = false,  // true = 凝聚（撤回恢复时）；false = 消散（删除时）
     val path: String = ""         // 行路径：绘制时按它取行的实时位置（滚动/插入新行也不跑偏）
 )
+
+// ===== 模块横幅（module.prop 的 banner=，与 KSU/SukiSU 原版一致） =====
+private val modBannerCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24)
+
+private fun readModBannerBytes(input: java.io.InputStream, max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val n = input.read(buf)
+        if (n <= 0) break
+        total += n
+        if (total > max) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+private suspend fun loadModBanner(moduleId: String, banner: String): androidx.compose.ui.graphics.ImageBitmap? {
+    if (banner.isBlank()) return null
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            fun qs(x: String) = "'" + x.replace("'", "'\\''") + "'"
+            val max = 4 * 1024 * 1024
+            val bytes: ByteArray? = if (banner.startsWith("http://", true) || banner.startsWith("https://", true)) {
+                val c = java.net.URL(banner).openConnection()
+                c.connectTimeout = 8000
+                c.readTimeout = 12000
+                c.inputStream.use { readModBannerBytes(it, max) }
+            } else {
+                if (banner.split('/').contains("..")) return@runCatching null
+                val cands = if (banner.startsWith("/")) listOf(banner)
+                    else listOf("/data/adb/modules/$moduleId/$banner", "/data/adb/modules_update/$moduleId/$banner")
+                val ok = cands.filter {
+                    it.startsWith("/data/adb/modules/") || it.startsWith("/data/adb/modules_update/")
+                }
+                var found: String? = null
+                for (c in ok) {
+                    val pr = ProcessBuilder(suBin(), "-c", "test -f " + qs(c) + " && echo y")
+                        .redirectErrorStream(true).start()
+                    val o = pr.inputStream.bufferedReader().use { it.readText() }.trim()
+                    runCatching { pr.waitFor() }
+                    if (o == "y") { found = c; break }
+                }
+                if (found == null) null else {
+                    val pr = ProcessBuilder(suBin(), "-c", "cat " + qs(found)).start()
+                    val b = readModBannerBytes(pr.inputStream, max)
+                    runCatching { pr.waitFor() }
+                    b
+                }
+            }
+            if (bytes == null || bytes.isEmpty()) return@runCatching null
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+            bmp.asImageBitmap()
+        }.getOrNull()
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun rememberModBanner(moduleId: String, banner: String): androidx.compose.ui.graphics.ImageBitmap? {
+    if (banner.isBlank()) return null
+    val key = moduleId + "|" + banner
+    var bmp by androidx.compose.runtime.remember(key) {
+        androidx.compose.runtime.mutableStateOf(modBannerCache.get(key))
+    }
+    androidx.compose.runtime.LaunchedEffect(key) {
+        if (bmp == null) {
+            val b = loadModBanner(moduleId, banner)
+            if (b != null) {
+                modBannerCache.put(key, b)
+                bmp = b
+            }
+        }
+    }
+    return bmp
+}
 
 object DustState {
     var paths by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
