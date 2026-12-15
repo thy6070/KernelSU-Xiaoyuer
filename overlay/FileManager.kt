@@ -9350,9 +9350,10 @@ private fun SlidingPane(
         val cur0 = current.trimEnd('/').ifEmpty { "/" }
         val old0 = shown.trimEnd('/').ifEmpty { "/" }
         forward = !(old0 != cur0 && (cur0 == "/" || old0.startsWith("$cur0/")))
+        // 先把进度归零再换页：反过来会有一帧「新页已经到位、进度还是 1」→ 返回时闪一下
+        progress.snapTo(0f)
         leaving = shown
         shown = current
-        progress.snapTo(0f)
         progress.animateTo(
             1f,
             androidx.compose.animation.core.tween(
