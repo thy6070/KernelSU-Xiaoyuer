@@ -3409,7 +3409,42 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val cmName = cmPath.substringAfterLast('/')
             Box(modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x33000000))
+                .drawBehind {
+                    // 压暗除「被长按的那一行」以外的区域（那一行保持原样、不变暗）
+                    val dim = Color(0x33000000)
+                    val rY = rowYs[cmPath]
+                    val rH = rowHs[cmPath]
+                    val loc = IntArray(2)
+                    runCatching { cmView.getLocationOnScreen(loc) }
+                    val offX = loc[0].toFloat()
+                    val offY = loc[1].toFloat()
+                    if (rY != null && rH != null && rH > 0f) {
+                        val y0 = rY - offY
+                        val y1 = y0 + rH
+                        val leftPane = !ctxMenuRight
+                        val paneL = (if (leftPane) 0f else size.width / 2f) - offX
+                        val paneR = (if (leftPane) size.width / 2f else size.width) - offX
+                        if (y0 > 0f) drawRect(dim, size = androidx.compose.ui.geometry.Size(size.width, y0))
+                        if (y1 < size.height) drawRect(
+                            dim,
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, y1),
+                            size = androidx.compose.ui.geometry.Size(size.width, size.height - y1)
+                        )
+                        // 那一行所在栏内的两侧（另一栏保持整条压暗）
+                        if (paneL > 0f) drawRect(
+                            dim,
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, y0),
+                            size = androidx.compose.ui.geometry.Size(paneL, rH)
+                        )
+                        if (paneR < size.width) drawRect(
+                            dim,
+                            topLeft = androidx.compose.ui.geometry.Offset(paneR, y0),
+                            size = androidx.compose.ui.geometry.Size(size.width - paneR, rH)
+                        )
+                    } else {
+                        drawRect(dim, size = size)
+                    }
+                }
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
@@ -10210,8 +10245,7 @@ private fun FsRow(
                 .background(
                     if (multiSelected) Color(0x88FF69B4)
                     else if (highlight != null && (highlight == fullPath || highlight == name)) Color(0x4D007AFF)
-                    else if (isPressed) Color(0x1F000000)   // 按压态：淡灰底
-                    else Color.White                        // 白底跟着行一起滚（iOS 那种整块白卡效果）
+                    else Color.White                        // 长按也不变暗                        // 白底跟着行一起滚（iOS 那种整块白卡效果）
                 )
                 // 右侧不留内边距：大小/时间小字正好贴在分割线尽头
                 .padding(start = 16.dp, end = 2.dp, top = 9.dp, bottom = 9.dp),  // iOS 44dp 行高
