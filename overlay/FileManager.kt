@@ -5531,7 +5531,16 @@ private fun DialogDim20() {
 private fun applyImmersiveToDialog(view: android.view.View) {
     try {
         // 1) Dialog 自己的窗口（必须单独设，Dialog window 不继承 Activity）
-        val w = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        //    从 view 向上找 DialogWindowProvider（有的 Compose 版本 view 本身就是/父级才挂）
+        var w: android.view.Window? = null
+        run {
+            var x: android.view.View? = view
+            while (x != null) {
+                val prov = x as? androidx.compose.ui.window.DialogWindowProvider
+                if (prov != null) { w = prov.window; break }
+                x = x.parent as? android.view.View
+            }
+        }
         if (w != null) {
             // 固定尺寸 + 居中：系统栏隐显不再重排（避免弹窗上下跳）
             w.setLayout(
