@@ -1956,7 +1956,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         "rename" -> "mv -f " + q(srcPath) + " " + q(dir + "/" + arg)
                         // 备份 + 删除合并到同一条 su -c 里（原来分两次启动 su，延迟 400ms+）
                         "delete" -> "rm -rf " + q(xyTrashRoot) + " ; mkdir -p " + q(xyTrashRoot) + " ; " +
-                            "cp -a " + q(srcPath) + " " + q(xyTrashRoot) + "/ 2>/dev/null ; rm -rf " + q(srcPath)
+                            "n=\$(basename " + q(srcPath) + "); cp -a " + q(srcPath) + " " + q(xyTrashRoot + "/") +
+                            "\"1_\$n\" 2>/dev/null ; rm -rf " + q(srcPath)
                         "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
                         "edit" -> "chmod 644 " + q(srcPath)
                         else -> ""
@@ -6996,7 +6997,10 @@ updScope.launch {
                                                         op.src.forEachIndexed { idx, src ->
                                                             val name = src.substringAfterLast('/')
                                                             val dir = src.substringBeforeLast('/', "/")
-                                                            val backupPath = trashDir.absolutePath + "/" + (idx + 1) + "_" + name
+                                                            // 兼容旧格式（单删曾直接存 name，没 1_ 前缀）
+                                                            val bpA = trashDir.absolutePath + "/" + (idx + 1) + "_" + name
+                                                            val bpB = trashDir.absolutePath + "/" + name
+                                                            val backupPath = if (java.io.File(bpA).exists()) bpA else if (java.io.File(bpB).exists()) bpB else bpA
                                                             val dstPath = dir + "/" + name
                                                             // su 复制回去（root 读 /sdcard 回收站、写回原目录都没问题）
                                                             val outTxt = runCatching {
