@@ -4295,7 +4295,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 o.trim()
                                             }.getOrDefault("")
                                         }
-                                        if (st.equals("true", ignoreCase = true)) {
+                                        // 照 SukiSU 管理器：status=true 或有内置 SUSFS（implementation=builtin）就直接可用
+                                        val impl = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs implementation").redirectErrorStream(true).start()
+                                                val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
+                                                o.trim()
+                                            }.getOrDefault("")
+                                        }
+                                        if (st.equals("true", ignoreCase = true) ||
+                                            impl.equals("builtin", ignoreCase = true) ||
+                                            impl.equals("built-in", ignoreCase = true)) {
                                             susfsAddText = ""
                                             susfsAddOpen = true
                                         } else {
