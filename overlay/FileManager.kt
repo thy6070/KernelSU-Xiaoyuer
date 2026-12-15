@@ -4894,7 +4894,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = ansiToAnnotated(if (okMark || noMark) ln.dropLast(3) else ln),
+                                // 结果已经用对号/错号图标表示，正文里不再显示 ".OK"/".NO"（多此一举）
+                                text = ansiToAnnotated(
+                                    (if (okMark || noMark) ln.dropLast(3) else ln)
+                                        .replace(".OK", "").replace(".NO", "").trimEnd()
+                                ),
                                 color = if (ln.startsWith("▶")) Color(0xFF34C759) else Color.Unspecified,
                                 fontSize = 13.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
