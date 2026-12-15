@@ -2152,6 +2152,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     androidx.compose.material3.MaterialTheme(typography = AppTypography) {
     ProMaxIsland(
         onOpenDopamine = { showDopamine = true },
+        onRefresh = { refreshTick += 1 },
         onNavigate = onNavigate,
         panelOpen = panel,
         selectedFile = selectedFile,
@@ -7078,7 +7079,15 @@ updScope.launch {
                                                 }
                                             } catch (t: Throwable) {}
                                         }
-                                        // 不调用 onRefresh：它的尾随 lambda 是"打开 ModePanel"，会误开面板
+                                        // 撤回后刷新列表：被撤回的文件用粒子「凝聚」出现（删除消散的反向）
+                                        withContext(Dispatchers.Main) {
+                                            DustState.condense = DustState.condense + op.src.toSet()
+                                        }
+                                        onRefresh()
+                                        kotlinx.coroutines.delay(1400)
+                                        withContext(Dispatchers.Main) {
+                                            DustState.condense = DustState.condense - op.src.toSet()
+                                        }
                                     }
                                 }
                             }
@@ -9864,11 +9873,14 @@ data class DustParticle(
     val colorA: androidx.compose.ui.graphics.Color,
     val colorB: androidx.compose.ui.graphics.Color,
     val seed: Int,
-    val startMs: Long
+    val startMs: Long,
+    val inward: Boolean = false   // true = 凝聚（撤回恢复时）；false = 消散（删除时）
 )
 
 object DustState {
     var paths by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+    // 撤回恢复：被恢复的行用「粒子凝聚」出现（消散的反向）
+    var condense by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
     // 全局粒子（行消失后仍继续飞）
     var particles by androidx.compose.runtime.mutableStateOf<List<DustParticle>>(emptyList())
 }
@@ -9912,12 +9924,15 @@ private fun DustLayer() {
                 val dur = 0.6f + (rnd.nextFloat() * 0.3f)
                 val tt = ((t - delay) / dur).coerceIn(0f, 1f)
                 if (tt <= 0f) continue
-                val e = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
+                val e0 = 1f - Math.pow((1f - tt).toDouble(), 2.1).toFloat()
+                // 凝聚 = 反向：从远处飞回行上
+                val e = if (dp.inward) 1f - e0 else e0
                 // 幅度尽量大：一路飘到屏幕外
                 val dx = dp.dir * (180f + rnd.nextFloat() * 620f) * e
                 val dy = -(100f + rnd.nextFloat() * 320f) * e
-                // 边飞边淡：从出发就一路渐隐，但衰减慢一点（^0.7），更明显
-                val a = Math.pow((1f - tt).toDouble(), 0.7).toFloat().coerceAtLeast(0f)
+                // 消散：从出发一路渐隐；凝聚：从透明慢慢亮起来（^0.7）
+                val a = if (dp.inward) Math.pow(tt.toDouble(), 0.7).toFloat().coerceAtLeast(0f)
+                        else Math.pow((1f - tt).toDouble(), 0.7).toFloat().coerceAtLeast(0f)
                 // 从调色板随机抽 2 个颜色融合（每粒都不一样，颜色更鲜艳明显）
                 val pal = DUST_PALETTE
                 val c1 = pal[rnd.nextInt(pal.size)]
@@ -10069,12 +10084,23 @@ private fun FsRow(
     var rowLeft by remember { mutableStateOf(0f) }
     var rowHeight by remember { mutableStateOf(0f) }
     val dissolving = fullPath in DustState.paths
-    // 消散：整行同步淡出（粒子之外再保一层可见效果，避免只有细小粒子看不清）
-    val dissolveAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (dissolving) 0f else 1f,
-        animationSpec = tween(720, easing = androidx.compose.animation.core.LinearEasing),
-        label = "dissolveAlpha"
-    )
+    val condensing = fullPath in DustState.condense
+    // 消散：整行同步淡出；凝聚：从 0 淡入（粒子从四周汇回来的反向）
+    val dissolveAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(dissolving, condensing, fullPath) {
+        when {
+            dissolving -> dissolveAlpha.animateTo(
+                0f, tween(720, easing = androidx.compose.animation.core.LinearEasing)
+            )
+            condensing -> {
+                dissolveAlpha.snapTo(0f)
+                dissolveAlpha.animateTo(
+                    1f, tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                )
+            }
+            else -> dissolveAlpha.snapTo(1f)
+        }
+    }
     // 调试：确认这一行有没有被标记成「消散中」
     if (dissolving) {
         android.util.Log.e("FPSD", "FsRow dissolving: " + fullPath)
@@ -10123,7 +10149,7 @@ private fun FsRow(
                     rowHeight = coords.size.height.toFloat()
                 }
                 .graphicsLayer {
-                    if (dissolving) alpha = dissolveAlpha
+                    alpha = dissolveAlpha.value
                     if (animateIn) {
                         // 新行：从 70% 大小开始，以本行中心向四周延伸到 100%
                         // 横向 0→1 展开 + 纵向 70%→100%（叠加）
@@ -10213,15 +10239,15 @@ private fun FsRow(
                 )
             }
         }
-        // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）
-        if (dissolving) {
+        // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）；撤回：反向粒子凝聚
+        if (dissolving || condensing) {
             val iconColor = when {
                 isDir -> Color(0xFF3478F6)                       // 文件夹蓝
                 name.lowercase().endsWith(".apk") -> Color(0xFF34C759)  // 应用绿
                 else -> Color(0xFF8E8E93)                        // 普通文件灰
             }
-            // 注册到全局粒子层（行消失后粒子继续飞）
-            LaunchedEffect(fullPath) {
+            // 注册到全局粒子层（行消失后粒子继续飞；凝聚时向行收拢）
+            LaunchedEffect(fullPath, condensing) {
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
                 DustState.particles = DustState.particles + DustParticle(
                     x0 = 0f,
@@ -10232,7 +10258,8 @@ private fun FsRow(
                     colorA = iconColor,
                     colorB = Color(TEXT_COLOR),
                     seed = fullPath.hashCode(),
-                    startMs = System.currentTimeMillis()
+                    startMs = System.currentTimeMillis(),
+                    inward = condensing
                 )
                 // 清掉这一条，避免无限累积（动画 1.5s）
                 kotlinx.coroutines.delay(2000)
