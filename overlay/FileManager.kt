@@ -735,7 +735,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     // 直接执行清理（不经过列表 action，也不需要重新读应用列表）
                     val appsNow = runCatching { suAppsGlobal }.getOrNull() ?: emptyList()
-                    withContext(Dispatchers.IO) { runCatching { performGameReset(appCtx, label, appsNow, resetLineSink) } }
+                    val resetOk = withContext(Dispatchers.IO) {
+                        runCatching { performGameReset(appCtx, label, appsNow, resetLineSink) }.getOrDefault(false)
+                    }
                     // 等输出稳定：连续 1.2s 没有新行才算结束（清理一般 2-5s）
                     var lastLen = -1
                     var stableTicks = 0
@@ -753,7 +755,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                     }
                     resetLineSink = null
-                    termDrawer = (termDrawer ?: "") + "重置 " + label + " .OK\n已完成 .OK\n"
+                    termDrawer = (termDrawer ?: "") + (if (resetOk) "重置 " + label + " .OK\n已完成 .OK\n" else "重置 " + label + " .NO\n已完成 .NO\n")
                     // 把每一项的成败落到操作日志（.OK / .NO 计数 + 完整输出）
                     runCatching {
                         val all = termDrawer ?: ""
@@ -823,7 +825,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ProcessBuilder(suBin(), "--mount-master", "-c", cmd).redirectErrorStream(true).start().waitFor()
                 } catch (t: Throwable) {}
             }
-            termDrawer = (termDrawer ?: "") + "提取完成 .OK\n已完成 .OK\n"
+            // 严格：看提取出来的文件是否真的存在且非空
+            val extractOk1 = dstFile.exists() && dstFile.length() > 0
+            termDrawer = (termDrawer ?: "") + (if (extractOk1) "提取完成 .OK\n已完成 .OK\n" else "提取失败 .NO\n已完成 .NO\n")
             try {
                 FileLocate.side = if (longPressFromRight) "R" else "L"
                 FileLocate.path = dstFile.absolutePath
@@ -1188,10 +1192,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 val qz = "'" + zip.replace("'", "'\\''") + "'"
                                 val qt = "'" + target.replace("'", "'\\''") + "'"
                                 val pat = if (isDir) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1", 120000L)
+                                suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                             }.getOrDefault("")
                         }
-                        out.lines().filter { it.isNotBlank() }.forEach { ln ->
+                        out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
                             termDrawer = (termDrawer ?: "") + ln + "\n"
                         }
                         val needPwd = out.contains("password", true) || out.contains("encrypted", true) ||
@@ -1210,13 +1214,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 val qt = "'" + target.replace("'", "'\\''") + "'"
                                                 val qp = "'" + pwd.replace("'", "'\\''") + "'"
                                                 val pat = if (isDir) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                                suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1", 120000L)
+                                                suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                                             }.getOrDefault("")
                                         }
-                                        out2.lines().filter { it.isNotBlank() }.forEach { ln ->
+                                        out2.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
                                             termDrawer = (termDrawer ?: "") + ln + "\n"
                                         }
-                                        val ok2 = !(out2.contains("password", true) || out2.contains("incorrect", true))
+                                        val ok2 = xyrcOf(out2) == 0
                                         termDrawer = (termDrawer ?: "") + (if (ok2) "解压完成 .OK\n已完成 .OK\n" else "密码错误 .NO\n已完成 .NO\n")
                                         refreshTick += 1
                                     }
@@ -1225,7 +1229,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             zipPwdVisible = true
                             return@launch
                         }
-                        termDrawer = (termDrawer ?: "") + "解压完成 .OK\n已完成 .OK\n"
+                        termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
                         termDrawerConfirm = { termDrawerConfirm = null }
                         refreshTick += 1
                     }
@@ -1321,10 +1325,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 val qz = "'" + zip.replace("'", "'\\''") + "'"
                                 val qt = "'" + target.replace("'", "'\\''") + "'"
                                 val pat = if (isDir) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1", 120000L)
+                                suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                             }.getOrDefault("")
                         }
-                        out.lines().filter { it.isNotBlank() }.forEach { ln ->
+                        out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
                             termDrawer = (termDrawer ?: "") + ln + "\n"
                         }
                         val needPwd = out.contains("password", true) || out.contains("encrypted", true) ||
@@ -1343,13 +1347,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 val qt = "'" + target.replace("'", "'\\''") + "'"
                                                 val qp = "'" + pwd.replace("'", "'\\''") + "'"
                                                 val pat = if (isDir) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                                suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1", 120000L)
+                                                suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                                             }.getOrDefault("")
                                         }
-                                        out2.lines().filter { it.isNotBlank() }.forEach { ln ->
+                                        out2.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
                                             termDrawer = (termDrawer ?: "") + ln + "\n"
                                         }
-                                        val ok2 = !(out2.contains("password", true) || out2.contains("incorrect", true))
+                                        val ok2 = xyrcOf(out2) == 0
                                         termDrawer = (termDrawer ?: "") + (if (ok2) "解压完成 .OK\n已完成 .OK\n" else "密码错误 .NO\n已完成 .NO\n")
                                         refreshTick += 1
                                     }
@@ -1358,7 +1362,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             zipPwdVisible = true
                             return@launch
                         }
-                        termDrawer = (termDrawer ?: "") + "解压完成 .OK\n已完成 .OK\n"
+                        termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
                         termDrawerConfirm = { termDrawerConfirm = null }
                         refreshTick += 1
                     }
@@ -1762,8 +1766,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 "n=\$(basename \"\$f\"); n=\${n%.zip}; " +
                                 "echo \"-- 解压 \$n --\"; " +
                                 "mkdir -p " + q(base) + "/\"\$n\" 2>/dev/null; " +
-                                "unzip -o \"\$f\" -d " + q(base) + "/\"\$n\" 2>&1 | sed 's/^/  /'; " +
-                                "[ -d " + q(base) + "/\"\$n\" ] && echo \"解压 \$n .OK\" || echo \"解压 \$n .NO\"; done"
+                                "out=\$(unzip -o \"\$f\" -d " + q(base) + "/\"\$n\" 2>&1); rc=\$?; " +
+                                "printf '%s\\n' \"\$out\" | sed 's/^/  /'; " +
+                                "if [ \$rc -eq 0 ]; then echo \"解压 \$n .OK\"; else echo \"解压 \$n .NO\"; fi; done"
                         } else ""
                         "copy" -> if (arg.isNotEmpty())
                             "for f in " + list + "; do n=\$(basename \"\$f\"); cp -rf \"\$f\" " + q(arg.trimEnd('/') + "/") +
@@ -2384,10 +2389,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         runCatching { me.weishu.kernelsu.Natives.getAppProfile(pkg, uid) != null }.getOrDefault(false)
                     }
                     val act0 = if (signed) "取消签名" else "签名"
-                    termDrawer = (termDrawer ?: "") + "读取授权信息：" + (if (hasProfile) "已存在 " + pkg + " 的 profile" else "无 profile，将新建 " + pkg + " 的 profile") + (if (hasProfile) " .OK" else " .NO") + "\n"
-                    termDrawer = (termDrawer ?: "") + "当前授权：allowSu=" + before + "，目标：allowSu=" + (!signed) + " .OK\n"
-                    termDrawer = (termDrawer ?: "") + "构造 Profile(name=" + pkg + ", currentUid=" + uid + ", allowSu=" + (!signed) + ") .OK\n"
-                    termDrawer = (termDrawer ?: "") + "写入位置：/data/adb/ksu/profile 对应包名 " + pkg + " .OK\n"
+                    termDrawer = (termDrawer ?: "") + "读取授权信息：" + (if (hasProfile) "已存在 " + pkg + " 的 profile" else "无 profile，将新建 " + pkg + " 的 profile") + "\n"
+                    termDrawer = (termDrawer ?: "") + "当前授权：allowSu=" + before + "，目标：allowSu=" + (!signed) + "\n"
+                    termDrawer = (termDrawer ?: "") + "构造 Profile(name=" + pkg + ", currentUid=" + uid + ", allowSu=" + (!signed) + ")\n"
+                    termDrawer = (termDrawer ?: "") + "写入位置：/data/adb/ksu/profile 对应包名 " + pkg + "\n"
                     val ok = withContext(Dispatchers.IO) {
                         runCatching {
                             val cur = me.weishu.kernelsu.Natives.getAppProfile(pkg, uid)
@@ -2529,7 +2534,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 } catch (t: Throwable) {}
                 refreshTick += 1
                 // 提取完成 → 自动弹「已完成」（单按钮「好」，点它只关弹窗）
-                termDrawer = (termDrawer ?: "") + "提取完成 .OK\n已完成 .OK\n"
+                val extractOk2 = java.io.File(
+                    appCtx.filesDir, "提取/" + label.replace("/", "_").replace("\"", "_") + ".apk"
+                ).let { it.exists() && it.length() > 0 }
+                termDrawer = (termDrawer ?: "") + (if (extractOk2) "提取完成 .OK\n已完成 .OK\n" else "提取失败 .NO\n已完成 .NO\n")
                 pickConfirmOk = "好"
                 pickConfirmAccentWord = "已完成"
                 pickConfirmAccentColor = 0xFF007AFF
@@ -2755,7 +2763,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     runMessage = null
                     
                     // 和 KSU 管理器一致：读 id → 清理残留 → ksud 原版安装 → 验证
-                    termDrawer = (termDrawer ?: "") + "读取模块信息：" + p.substringAfterLast('/') + " .OK\n"
+                    termDrawer = (termDrawer ?: "") + "读取模块信息：" + p.substringAfterLast('/') + "\n"
                     val q = "'" + p.replace("'", "'\''") + "'"
                     val cmd = "ZID=$(unzip -p " + q + " module.prop 2>/dev/null | grep '^id=' | cut -d= -f2 | tr -d '\r') ; " +
                         "[ -n \"\$ZID\" ] && { rm -rf \"/data/adb/modules/\$ZID\" \"/data/adb/modules_update/\$ZID\" ; } ; " +
@@ -2766,7 +2774,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         "if [ -f \"/data/adb/modules/\$ZID/module.prop\" ] || [ -f \"/data/adb/modules_update/\$ZID/module.prop\" ]; then " +
                         "echo \"[OK] \$ZID installed\" ; else echo \"[FAIL] \$ZID incomplete\" ; fi"
                     kotlinx.coroutines.delay(1000)   // 先让抽屉展开
-                    termDrawer = (termDrawer ?: "") + "清理旧版本残留并调用 ksud 执行安装 .OK\n"
+                    termDrawer = (termDrawer ?: "") + "清理旧版本残留并调用 ksud 执行安装\n"
                     try {
                         val bb = listOf(
                             "/data/adb/ksu/bin/busybox",
@@ -2781,18 +2789,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             pb.redirectErrorStream(true)
                             val proc = pb.start()
                             activeProc = proc
+                            val allOut = StringBuilder()
                             proc.inputStream.bufferedReader().useLines { lines ->
                                 lines.forEach { line ->
+                                    allOut.append(line).append('\n')
                                     withContext(Dispatchers.Main) {
                                         termDrawer = ((termDrawer ?: "") + line + "\n")
                                     }
                                 }
                             }
                             proc.waitFor()
+                            // 严格：以 ksud 校验输出为准（[OK] 且没有 [FAIL]）
+                            val installOk = allOut.contains("[OK]") && !allOut.contains("[FAIL]")
                             withContext(Dispatchers.Main) {
-                                termDrawer = ((termDrawer ?: "") + "已结束 .OK\n")
-                                termDrawer = ((termDrawer ?: "") + "已完成 .OK\n")
-                                // 模块安装完成 → 自动弹「重启完全生效」
+                                termDrawer = ((termDrawer ?: "") + "已结束\n")
+                                termDrawer = ((termDrawer ?: "") + (if (installOk) "已完成 .OK\n" else "已完成 .NO\n"))
+                                // 只有真的装上了才弹「重启完全生效」
+                                if (installOk) {
                                 val askRebootMod: () -> Unit = {
                                     runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
                                     pickConfirmOk = "重启"
@@ -2813,6 +2826,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                                     runCatching { askRebootMod() }
                                 }, 800)
+                                }
                             }
                         }
                     } catch (t: Throwable) {
@@ -3647,7 +3661,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     val qz = "'" + zipP.replace("'", "'\\''") + "'"
                                     val qt = "'" + dstDir.replace("'", "'\\''") + "'"
                                     val pat = if (isDirE) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                    suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1", 120000L)
+                                    suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                                 }.getOrDefault("")
                             }
                             var needPwd = out.contains("password", true) || out.contains("encrypted", true) || out.contains("incorrect", true)
@@ -3664,14 +3678,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     val qt = "'" + dstDir.replace("'", "'\\''") + "'"
                                                     val qp = "'" + pwd.replace("'", "'\\''") + "'"
                                                     val pat = if (isDirE) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                                    suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1", 120000L)
+                                                    suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                                                 }.getOrDefault("")
                                             }
                                             needPwd = out.contains("password", true) || out.contains("incorrect", true)
-                                            out.lines().filter { it.isNotBlank() }.forEach { ln ->
+                                            out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
                                                 termDrawer = (termDrawer ?: "") + ln + "\n"
                                             }
-                                            termDrawer = (termDrawer ?: "") + (if (needPwd) "密码错误 .NO\n已完成 .NO\n" else "解压完成 .OK\n已完成 .OK\n")
+                                            termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败/密码错误 .NO\n已完成 .NO\n")
                                             termDrawerConfirm = { termDrawerConfirm = null }
                                             refreshTick += 1
                                         }
@@ -3681,10 +3695,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 termDrawer = (termDrawer ?: "") + "该压缩包需要密码\n"
                                 return@launch
                             }
-                            out.lines().filter { it.isNotBlank() }.forEach { ln ->
+                            out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
                                 termDrawer = (termDrawer ?: "") + ln + "\n"
                             }
-                            termDrawer = (termDrawer ?: "") + "解压完成 .OK\n已完成 .OK\n"
+                            termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
                             termDrawerConfirm = { termDrawerConfirm = null }
                             refreshTick += 1
                         }
@@ -4340,7 +4354,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                         withContext(Dispatchers.IO) {
                                                             try { setAct?.invoke(sel) } catch (t: Throwable) {}
                                                         }
-                                                        termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
+                                                        val allS = termDrawer ?: ""
+                                                        termDrawer = (termDrawer ?: "") + (if (!allS.contains(".NO")) "已完成 .OK\n" else "已完成 .NO\n")
                                                         // 完成 → 弹「已生效 · 重启该应用」，点「打开」结束进程再用 root 拉起
                                                         val askDone: () -> Unit = {
                                                             runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
@@ -4566,8 +4581,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     try { appSel?.invoke(sel) } catch (t: Throwable) {}
                                                 }
                                                 resetLineSink = null
-                                                termDrawer = (termDrawer ?: "") + "重置 " + sel + " .OK\n"
-                                                termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
+                                                // 严格：以动作自己写进抽屉的 .OK/.NO 为准
+                                                val allR = termDrawer ?: ""
+                                                val okR = allR.contains(".OK") && !allR.contains(".NO")
+                                                termDrawer = (termDrawer ?: "") + "重置 " + sel + (if (okR) " .OK\n" else " .NO\n")
+                                                termDrawer = (termDrawer ?: "") + (if (okR) "已完成 .OK\n" else "已完成 .NO\n")
                                                 termDrawerConfirm = {
                                                     termDrawerConfirm = null
                                                     pickConfirmOk = "重启"
@@ -4801,7 +4819,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
                 val termListState = androidx.compose.foundation.lazy.rememberLazyListState()
                 // 去掉末尾换行产生的空行：否则空行永远被当成“正在运行”显示转圈
-                val termLines = td.trimEnd('\n').split("\n")
+                // 隐藏内部用的退出码标记行
+                val termLines = td.trimEnd('\n').split("\n").filterNot { it.trim().startsWith("__XYRC=") }
                 LaunchedEffect(termLines.size) {
                     try {
                         // 输出很密时用即时滚动（animate 会排队卡顿）
@@ -4942,7 +4961,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         // 抽屉命令走真 PTY（交互 + 颜色）；非阻塞读 + 4 秒静止超时
                                         var done = false
                                         if (PtyExec.isAvailable()) {
-                                            val fd = PtyExec.open("su -c \"" + c.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+                                            val inner = c + "; echo __XYRC=\$?"
+                                            val fd = PtyExec.open("su -c \"" + inner.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
                                             if (fd >= 0) {
                                                 done = true
                                                 withContext(Dispatchers.IO) {
@@ -4969,13 +4989,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         }
                                         if (!done) {
                                             val out = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                                                runCatching { suNow(c) }.getOrDefault("")
+                                                runCatching { suNow(c + "; echo __XYRC=\$?") }.getOrDefault("")
                                             }
                                             if (out.isNotBlank()) {
                                                 termDrawer = (termDrawer ?: "") + out.trimEnd() + "\n"
                                             }
                                         }
-                                        termDrawer = (termDrawer ?: "") + "已完成 .OK\n"
+                                        termDrawer = (termDrawer ?: "") + (if (xyrcOf(termDrawer ?: "") == 0) "已完成 .OK\n" else "已完成 .NO\n")
                                     }
                                 }
                             }
@@ -6298,23 +6318,25 @@ updScope.launch {
                                                                                 withContext(Dispatchers.Main) { onShowTermDrawer(head + "下载失败 .NO（" + dl.err + "）\n") }
                                                                                 return@launch
                                                                             }
-                                                                            val outText = withContext(Dispatchers.IO) {
+                                                                            val outPair = withContext(Dispatchers.IO) {
                                                                                 runCatching {
                                                                                     val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
                                                                                         "/data/adb/ksud module install '" + dst.absolutePath + "' 2>&1 ; rm -f '" + dst.absolutePath + "'"))
                                                                                     val out = pr.inputStream.bufferedReader().readText()
-                                                                                    pr.waitFor()
-                                                                                    out
-                                                                                }.getOrDefault("")
+                                                                                    val rc = pr.waitFor()
+                                                                                    out to rc
+                                                                                }.getOrNull()
                                                                             }
+                                                                            val outText = outPair?.first ?: ""
+                                                                            val updOk = outPair?.second == 0
                                                                             val sb = StringBuilder()
                                                                             sb.append(head)
                                                                             sb.append("方式：/data/adb/ksud module install（root）\n")
                                                                             outText.split("\n").filter { it.isNotBlank() }.forEach { sb.append(it).append("\n") }
-                                                                            sb.append("更新完成 .OK\n已完成 .OK\n")
+                                                                            sb.append(if (updOk) "更新完成 .OK\n已完成 .OK\n" else "更新失败 .NO\n已完成 .NO\n")
                                                                             withContext(Dispatchers.Main) {
                                                                                 onShowTermDrawer(sb.toString())
-                                                                                pendingRestart = true
+                                                                                pendingRestart = updOk
                                                                             }
                                                                         }
     }
@@ -7674,10 +7696,10 @@ updScope.launch {
                                                                                     }
                                                                                     line = reader.readLine()
                                                                                 }
-                                                                                pr.waitFor()
+                                                                                val rcA = pr.waitFor()
                                                                                 val fin = acc
                                                                                 withContext(Dispatchers.Main) {
-                                                                                    onShowTermDrawer("模块：${m.id}\n" + fin + "已完成 .OK\n")
+                                                                                    onShowTermDrawer("模块：${m.id}\n" + fin + (if (rcA == 0) "已完成 .OK\n" else "已完成 .NO\n"))
                                                                                 }
                                                                             }
                                                                         }
@@ -11379,7 +11401,7 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
             "市场名 marketname" to o.optString("marketname"),
         )
         for ((k, v) in fields) {
-            log(if (v.isNotBlank()) "$k：" + v + " .OK" else "$k：未提供，跳过")
+            log(if (v.isNotBlank()) "$k：" + v else "$k：未提供，跳过")
         }
         log("写入 /data/adb/YH/YHGames/config/spoof.json " + (if (ok) ".OK" else ".NO"))
         val ls = runCatching {
@@ -11393,11 +11415,11 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
         val modIn = fakedeviceInstalled()
         log(if (modIn) "模块已安装 .OK（每次启动应用时读取配置）" else "模块未安装 .NO（配置不会生效）")
         if (modIn) {
-            log("生效条件：重启手机一次后，启动该应用 .OK")
+            log("生效条件：重启手机一次后，启动该应用")
         } else {
-            log("生效条件：先安装模块并重启手机 .NO")
+            log("生效条件：先安装模块并重启手机")
         }
-        log("结果：配置" + (if (ok) "已保存" else "保存失败") + "，是否生效以模块加载为准 .OK")
+        log("结果：配置" + (if (ok) "已保存" else "保存失败") + "，是否生效以模块加载为准" + (if (ok) " .OK" else " .NO"))
         writeOpLog(ctx, "ZY改机型 → " + label + "(" + pkg + ") = " + name + (if (soc.isNotBlank()) " " + soc else "") +
             " | " + (if (ok) "配置已写入" else "写入失败"))
     }
@@ -11555,7 +11577,7 @@ internal fun repoInstallApk(ctx: android.content.Context, apk: java.io.File, onL
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "pm install -r " + shq(apk.absolutePath) + " 2>&1"))
         val out = pr.inputStream.bufferedReader().readText()
         pr.waitFor()
-        out.lines().filter { it.isNotBlank() }.forEach { onLine(it) }
+        out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { onLine(it) }
         out.contains("Success", true)
     } catch (t: Throwable) {
         onLine("[FAIL] apk 安装异常: " + (t.message ?: t.javaClass.simpleName))
@@ -11613,7 +11635,7 @@ internal fun repoInstallZip(ctx: android.content.Context, zip: java.io.File, onL
         val out = pr.inputStream.bufferedReader().readText()
         pr.waitFor()
         val code = pr.exitValue()
-        out.lines().filter { it.isNotBlank() }.forEach { onLine(it) }
+        out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { onLine(it) }
         if (code != 0) onLine("[FAIL] 命令退出码 " + code)
         out.contains("[OK]")
     } catch (t: Throwable) {
@@ -11980,7 +12002,8 @@ internal fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri
 // 1) 停应用 → 清应用自己的 obb/data/私有目录（>3GB 的资源保留）
 // 2) 清这个游戏留下的临时标记
 // 3) 用内置 DoppId（Zygisk）只给这个应用换设备标识（android id / 广告 id 等），不动真机全局
-internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null) {
+internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null): Boolean {
+    var anyFail = false
     try {
         val pkg = apps.firstOrNull { it.label == label }?.pkg
             ?: runCatching {
@@ -12010,7 +12033,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "rm -rf \"\$IT\" 2>/dev/null; " +
             "if [ -e \"\$IT\" ]; then echo \"删除 \$IT .NO\"; else echo \"删除 \$IT .OK\"; fi; " +
             "done; " +
-            "echo \"清空 \$D .OK\"; " +
+            "if [ -z \"\$(ls -A \"\$D\" 2>/dev/null)\" ]; then echo \"清空 \$D .OK\"; else echo \"清空 \$D .NO\"; fi; " +
             "else echo \"跳过 \$D（不存在）\"; fi; done; " +
             // 只清这个游戏留下的临时标记（不碰 magisk/ksud 这类工具文件）
             "for F in /data/local/tmp/ace_*.mark /data/local/tmp/*.ban; do " +
@@ -12018,9 +12041,12 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "rm -f \"\$F\" 2>/dev/null; " +
             "if [ -e \"\$F\" ]; then echo \"删除 \$F .NO\"; else echo \"删除 \$F .OK\"; fi; " +
             "done; " +
-            "echo '仅清理该应用数据 .OK'"
+            "true"
         val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
-        pr.inputStream.bufferedReader().forEachLine { sink?.invoke(it) }
+        pr.inputStream.bufferedReader().forEachLine {
+            if (it.trimEnd().endsWith(".NO")) anyFail = true
+            sink?.invoke(it)
+        }
         pr.waitFor()
         // 设备标识由外部模块（fakedevice 里的 DoppId 引擎）按应用更换，不动真机全局
         val cliExists = runCatching {
@@ -12031,7 +12057,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             o.isNotEmpty()
         }.getOrDefault(false)
         if (!cliExists) {
-            sink?.invoke("未检测到设备标识模块，跳过标识更换 .NO")
+            sink?.invoke("未检测到设备标识模块，跳过标识更换")
         } else {
             val adId = java.util.UUID.randomUUID().toString().lowercase()
             val cmd2 = "CLI=\$(ls /data/adb/modules/yh_faker/cli /data/adb/modules_update/yh_faker/cli 2>/dev/null | head -1); " +
@@ -12041,7 +12067,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                 "sh \"\$CLI\" set advertising_id=" + adId + " 2>&1; " +
                 "sh \"\$CLI\" show " + shq(pkg) + " 2>&1; " +
                 "true"
-            sink?.invoke("新广告 ID：" + adId + " .OK")
+            sink?.invoke("新广告 ID：" + adId)
             val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
             var aidLine = ""
             pr2.inputStream.bufferedReader().forEachLine { line ->
@@ -12063,17 +12089,20 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                 }
             }
             pr2.waitFor()
-            sink?.invoke("设备标识已更换" + (if (aidLine.isNotEmpty()) "（新 Android ID " + aidLine + "）" else "") + " .OK")
+            sink?.invoke("设备标识已更换" + (if (aidLine.isNotEmpty()) "（新 Android ID " + aidLine + "）" else "") + (if (aidLine.isNotEmpty()) " .OK" else " .NO"))
         }
         // 改完 force-stop 一次，下次启动读新值
         val stopOk2 = runCatching {
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
         }.getOrDefault(false)
         sink?.invoke("重启该应用（让广告 ID 生效）" + (if (stopOk2) " .OK" else " .NO"))
-        sink?.invoke("作用范围：只对该应用生效，其他应用/系统不受影响 .OK")
-        sink?.invoke("清理完成 .OK（Android ID 需重启手机后生效）")
+        sink?.invoke("作用范围：只对该应用生效，其他应用/系统不受影响")
+        val resetOk = !anyFail && stopOk2
+        sink?.invoke("清理" + (if (resetOk) "完成 .OK" else "失败 .NO") + "（Android ID 需重启手机后生效）")
+        return resetOk
     } catch (t: Throwable) {
         sink?.invoke("清理失败: " + (t.message ?: "") + " .NO")
+        return false
     }
 }
 
@@ -12276,6 +12305,10 @@ internal fun suBin(): String {
     }
     return "su"
 }
+
+/** 取命令输出里 __XYRC= 行的退出码（-1 未知） */
+internal fun xyrcOf(out: String): Int =
+    out.lines().lastOrNull { it.trim().startsWith("__XYRC=") }?.substringAfter("=")?.trim()?.toIntOrNull() ?: -1
 
 /** Runs a root command with a bounded wait so a hidden grant dialog cannot stall the UI. */
 internal fun suNow(cmd: String, timeoutMs: Long = 20000L): String {
