@@ -9313,7 +9313,7 @@ private fun SlidingPane(
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     translationX = size.width * progress.value
-                }
+                }.background(Color(0xFFF2F2F7))
             ) { content(lv) }
         } else {
             if (lv != null) {
@@ -9321,7 +9321,7 @@ private fun SlidingPane(
                 androidx.compose.foundation.layout.Box(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         translationX = -size.width * 0.3f * progress.value
-                    }
+                    }.background(Color(0xFFF2F2F7))
                 ) { content(lv) }
             }
             // 新页（上层）从右侧整屏推入
@@ -10257,10 +10257,10 @@ private fun FsRow(
             LaunchedEffect(fullPath, condensing) {
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
                 DustState.particles = DustState.particles + DustParticle(
-                    x0 = 0f,
+                    x0 = rowLeft,
                     y0 = rowTop,
                     w = rowWidth,
-                    h = 44f,
+                    h = if (rowHeight > 0f) rowHeight else 44f,
                     dir = flyDir,
                     colorA = iconColor,
                     colorB = Color(TEXT_COLOR),
