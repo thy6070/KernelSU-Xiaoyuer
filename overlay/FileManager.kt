@@ -9365,34 +9365,24 @@ private fun SlidingPane(
     }
     androidx.compose.foundation.layout.Box(modifier = modifier.clipToBounds()) {
         val lv = leaving
-        if (lv != null && !forward) {
-            // 返回：上一级（下层）从左侧视差滑入，当前页（上层）向右滑出
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    translationX = -size.width * 0.3f * (1f - progress.value)
-                }.background(Color(0xFFF2F2F7))
-            ) { content(shown) }
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    translationX = size.width * progress.value
-                }.background(Color(0xFFF2F2F7))
-            ) { content(lv) }
-        } else {
-            if (lv != null) {
-                // 进入下一级：旧页（下层）左移 30% 视差
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        translationX = -size.width * 0.3f * progress.value
-                    }.background(Color(0xFFF2F2F7))
-                ) { content(lv) }
-            }
-            // 新页（上层）从右侧整屏推入
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    translationX = if (lv != null) size.width * (1f - progress.value) else 0f
-                }.background(Color(0xFFF2F2F7))
-            ) { content(shown) }
-        }
+        // 结构固定成两层（不再按方向分支）：
+        // 下层 = 转场中的离场页（进入时是旧页、返回时是当前页），只存在动画期间
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                translationX = if (lv == null) 0f
+                else if (forward) -size.width * 0.3f * progress.value
+                else size.width * progress.value
+            }.background(Color(0xFFF2F2F7))
+        ) { if (lv != null) content(lv) }
+        // 上层 = 当前页（常驻同一个 slot）：动画结束只清掉下层，
+        // 当前页不会因为结构变化被重建 → 不会再「刷新一下」
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                translationX = if (lv == null) 0f
+                else if (forward) size.width * (1f - progress.value)
+                else -size.width * 0.3f * (1f - progress.value)
+            }.background(Color(0xFFF2F2F7))
+        ) { content(shown) }
     }
 }
 
