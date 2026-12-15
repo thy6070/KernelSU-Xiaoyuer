@@ -13808,19 +13808,21 @@ object PtyExec {
 }
 
 
-// 安装内核：两个按钮（直接安装 / 选择修补）
+// 安装内核：两个按钮（直接安装 / 选择修补）——样式同应用操作菜单
 @androidx.compose.runtime.Composable
 private fun KernelChoiceDialog(
     onDismiss: () -> Unit,
     onDirect: () -> Unit,
     onPatch: () -> Unit
 ) {
-    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
+    val kcScale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.84f) }
+    val kcAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { applyImmersiveToDialog(popView) }
-        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        kcScale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f))
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kcAlpha.animateTo(1f, tween(140)) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -13831,44 +13833,66 @@ private fun KernelChoiceDialog(
         )
     ) {
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x33000000))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() },
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(240.dp)
                     .graphicsLayer {
-                        scaleX = pop.value; scaleY = pop.value
-                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                        scaleX = kcScale.value
+                        scaleY = kcScale.value
+                        alpha = kcAlpha.value
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                    .clip(SmoothCornerShape(20.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .then(
+                        if (kcAlpha.value < 0.995f) Modifier.blur(((1f - kcAlpha.value) * 4f).dp)
+                        else Modifier
+                    )
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { }
+                    .width(260.dp)
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                    .clip(SmoothCornerShape(14.dp))
+                    .background(Color(0xFFF2F2F7))
+                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "安装内核",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onDirect() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("直接安装", fontSize = 15.sp, color = Color(0xFF007AFF))
-                    }
-                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onPatch() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("选择修补", fontSize = 15.sp, color = Color(0xFF007AFF))
-                    }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable { onDirect() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("直接安装", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable { onPatch() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("选择修补", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
             }
         }
