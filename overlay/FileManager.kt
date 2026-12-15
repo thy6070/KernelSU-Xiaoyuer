@@ -6728,20 +6728,9 @@ updScope.launch {
                     scaleY = ballScale * bump * press
                     alpha = (ballShift * 3f).coerceIn(0f, 1f)
                 }
-                .shadow(14.dp, RoundedCornerShape(21.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                 .clip(RoundedCornerShape(21.dp))
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color(0xFF2E2E33), Color(0xFF050506), Color(0xFF0C0C0F))
-                    )
-                )
-                .border(
-                    1.dp,
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color(0x66FFFFFF), Color(0x10FFFFFF), Color(0x26FFFFFF))
-                    ),
-                    RoundedCornerShape(21.dp)
-                )
+                .background(Color.Black)
+                .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(21.dp))
                 .combinedClickable(
                     onLongClick = {
                         // 长按分岛：始终展开导航栏（不进撤回面板、不收起）
@@ -6810,21 +6799,9 @@ updScope.launch {
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
-                // 3D 悬浮：投影 + 顶部高光渐变 + 渐变描边
-                .shadow(22.dp, RoundedCornerShape(34.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                 .clip(RoundedCornerShape(34.dp))
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color(0xFF2E2E33), Color(0xFF050506), Color(0xFF0C0C0F))
-                    )
-                )
-                .border(
-                    1.dp,
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color(0x66FFFFFF), Color(0x10FFFFFF), Color(0x26FFFFFF))
-                    ),
-                    RoundedCornerShape(34.dp)
-                )
+                .background(Color.Black)
+                .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(34.dp))
                 .combinedClickable(
                     onClick = {
                         if (terminalMode) onTermClose()
