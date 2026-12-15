@@ -14234,9 +14234,7 @@ private fun KernelKoDialog(
                     textAlign = TextAlign.Center
                 )
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                androidx.compose.foundation.layout.Column(
-                    modifier = Modifier.heightIn(max = 330.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
-                ) {
+                androidx.compose.foundation.layout.Column {
                     names.forEach { n ->
                         val label = n.removeSuffix("_kernelsu.ko")
                         androidx.compose.foundation.layout.Row(
