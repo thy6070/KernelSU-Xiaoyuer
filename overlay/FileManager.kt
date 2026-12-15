@@ -3457,23 +3457,34 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 菜单贴在长按行的分割线附近：优先下方，空间不够则上方，避免遮住放大的行
             // 从长按位置（右下角）展开：scale 0.86 → 1 + 淡入
             // 不做缩放动画（之前会先闪在角落再回中间）：只做淡入，窗口位置稳定后出现
-            val cmScale = remember { androidx.compose.animation.core.Animatable(0.92f) }
+            val cmScale = remember { androidx.compose.animation.core.Animatable(0.45f) }
             val cmAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
             LaunchedEffect(Unit) {
-                // 等窗口布局稳定再播（否则会从右下角闪一下）
+                // 等窗口布局稳定再播（否则会闪一下）
                 kotlinx.coroutines.delay(32)
                 kotlinx.coroutines.coroutineScope {
                     launch {
-                        cmAlpha.animateTo(1f, tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                        cmAlpha.animateTo(1f, tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     }
-                    // iOS 菜单：0.92 → 1 轻微放大（中心为原点）
-                    cmScale.animateTo(1f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    // iOS 长按菜单：从行边角"长出来"（0.45 → 1，带一点弹性的 spring）
+                    cmScale.animateTo(
+                        1f,
+                        androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 420f)
+                    )
                 }
             }
-            // 关闭：ease-in 150ms 缩回淡出后再关（点空白/返回也走这里）
+            // 关闭：反向缩回 + 淡出，再关（点空白/返回也走这里）
             LaunchedEffect(ctxMenuClosing) {
                 if (ctxMenuClosing) {
-                    // 关闭直接退（之前还做缩放动画，Dialog 要销毁时还在驱动 Animatable，是闪退嫌疑）
+                    kotlinx.coroutines.coroutineScope {
+                        launch {
+                            cmAlpha.animateTo(0f, tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                        }
+                        cmScale.animateTo(
+                            0.45f,
+                            tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        )
+                    }
                     ctxMenuClosing = false
                     ctxMenuPath = null
                 }
@@ -3493,7 +3504,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val menuX = iconX.coerceIn(0f, (cfg.screenWidthDp * dens.density - menuWpx).coerceAtLeast(0f)).toInt()
             // 紧贴长按行：优先放上方（底边贴行的上边），放不下就放下方（顶边贴行的下边）
             val aboveY = rowY - mh
-            val menuY = (if (aboveY >= 0f) aboveY else rowY + rowH).toInt()
+            val above = aboveY >= 0f
+            val menuY = (if (above) aboveY else rowY + rowH).toInt()
             Column(
                 modifier = Modifier
                     .clickable(
@@ -3509,8 +3521,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleX = cmScale.value
                         scaleY = cmScale.value
                         alpha = cmAlpha.value
-                        // 窗口已经是卡片大小（居中），原点居中缩放，不再从角落冒出来
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                        // 从贴着长按行的那一角长出来（菜单在上方 → 左下角；在下方 → 左上角）
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, if (above) 1f else 0f)
                     }
                     .then(
                         if (cmAlpha.value < 0.995f) Modifier.blur(((1f - cmAlpha.value) * 4f).dp)
