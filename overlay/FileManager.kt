@@ -4731,7 +4731,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.clickable { closeTerm() }
                     )
                     Spacer(modifier = Modifier.weight(1f))
-                    DoubleHelixIndicator(size = 22.dp, color = Color(0xFF8E8E93))
+                    DoubleHelixIndicator(size = 22.dp, color = Color(0xFF1C1C1E))
                     Spacer(modifier = Modifier.weight(1f))
                     val dlgConfirm = termDrawerConfirm
                     if (dlgConfirm != null) {
@@ -4839,7 +4839,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 label = "lineState"
                             ) { st ->
                                 when (st) {
-                                    0 -> RingSpinner(size = 14.dp, color = Color(0xFF8E8E93))
+                                    0 -> RingSpinner(size = 14.dp, color = Color(0xFF1C1C1E))
                                     1 -> Icon(Icons.Filled.Check, contentDescription = null, tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
                                     else -> Icon(Icons.Filled.Error, contentDescription = null, tint = Color(0xFFFF3B30), modifier = Modifier.size(14.dp))
                                 }
