@@ -429,6 +429,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            DialogDim20()
             CardLoginSheet(appCtx) {
                 showCardSheet = false
             }
@@ -2728,6 +2729,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            DialogDim20()
             val zipPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 zipPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -2827,6 +2829,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            DialogDim20()
             val rnPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 rnPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -3000,6 +3003,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            DialogDim20()
             Column(
                 modifier = Modifier
                     .width(240.dp)
@@ -3355,7 +3359,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     )
                                 }
                             }
-                            drawRect(Color(0x66000000))
+                            drawRect(Color(0x33000000))
                         }
                         // 3) 被长按的那一行：从原图抠出来盖回，保持清晰
                         val rowY = rowYs[cmPath]
@@ -3387,7 +3391,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 )
                             }
                         }
-                        drawRect(Color(0x66000000))
+                        drawRect(Color(0x33000000))
                     }
                 }
                 .clickable(
@@ -3721,6 +3725,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { showSearch = false },
             sheetState = searchSheetState,
+            scrimColor = Color(0x33000000),
             containerColor = Color(0xFFF2F2F7),
             // 与卡密登录同款：小连续曲率、全宽
             shape = SmoothCornerShape(12.dp),
@@ -3930,6 +3935,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
+            DialogDim20()
             val upPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 upPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -4101,6 +4107,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { closePick() },
             sheetState = pickSheetState,
+            scrimColor = Color(0x33000000),
             containerColor = Color(0xFFF2F2F7),
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
@@ -4660,6 +4667,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { closeTerm() },
             sheetState = termSheetState,
+            scrimColor = Color(0x33000000),
             containerColor = Color(0xFFF2F2F7),
             shape = SmoothCornerShape(12.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
@@ -5500,6 +5508,22 @@ private fun playPopupFx(ctx: android.content.Context) {
 }
 
 // 让 Dialog 自己的窗口也保持沉浸式（否则弹窗出现时会唤出系统栏）
+// 只把 Dialog 窗口的 dim 设成 20%（用于没有自己画遮罩的弹窗）
+@androidx.compose.runtime.Composable
+private fun DialogDim20() {
+    val dv = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching {
+            var x: android.view.View? = dv
+            while (x != null) {
+                val prov = x as? androidx.compose.ui.window.DialogWindowProvider
+                if (prov != null) { prov.window?.setDimAmount(0.2f); break }
+                x = x.parent as? android.view.View
+            }
+        }
+    }
+}
+
 private fun applyImmersiveToDialog(view: android.view.View) {
     try {
         // 1) Dialog 自己的窗口（必须单独设，Dialog window 不继承 Activity）
@@ -8956,6 +8980,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             ),
             title = { androidx.compose.material3.Text("驱动 zip 直链") },
             text = {
+                DialogDim20()
                 androidx.compose.foundation.text.BasicTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
@@ -9024,6 +9049,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 decorFitsSystemWindows = false
             )
         ) {
+            DialogDim20()
             val pathPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 pathPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -9133,6 +9159,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             ),
             title = { androidx.compose.material3.Text("so 密钥") },
             text = {
+                DialogDim20()
                 androidx.compose.foundation.text.BasicTextField(
                     value = keyInput,
                     onValueChange = { keyInput = it },
