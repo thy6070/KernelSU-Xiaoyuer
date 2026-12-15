@@ -1909,6 +1909,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 runCatching { writeOpLog(appCtx, "dust: 标记消散 " + paths.size + " 项（共 " + DustState.paths.size + "）") }
                 kotlinx.coroutines.delay(900)
             }
+            // 移动 / 解压：源行先消散 0.9s → 刷新 → 目标（解压产物）凝聚
+            val animSrcs: Set<String> = if (op == "move" || op == "unzip") paths.toSet() else emptySet()
+            val animDsts: Set<String> = when (op) {
+                "move" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/') }.toSet() else emptySet()
+                "unzip" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/').removeSuffix(".zip") }.toSet() else emptySet()
+                else -> emptySet()
+            }
+            var animCond: Set<String> = emptySet()
+            if (animSrcs.isNotEmpty()) {
+                DustState.paths = DustState.paths + animSrcs
+                kotlinx.coroutines.delay(900)
+                animCond = animDsts + (if (op == "unzip") animSrcs else emptySet())
+                DustState.condense = DustState.condense + animCond
+                if (op == "unzip") DustState.paths = DustState.paths - animSrcs
+            }
             leftMultiSel = emptySet()
             rightMultiSel = emptySet()
             // 多选批量结束后：清掉单击选中/长按态，否则会残留一行看着像"自动选中一个"
@@ -1920,16 +1935,33 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 kotlinx.coroutines.delay(500)
                 withContext(Dispatchers.Main) { DustState.paths = DustState.paths - paths.toSet() }
             }
+            if (animSrcs.isNotEmpty()) {
+                kotlinx.coroutines.delay(1400)
+                DustState.condense = DustState.condense - animCond
+                DustState.paths = DustState.paths - animSrcs
+            }
         }
     } else run {
     val srcPath = longPressPath ?: selectedFile
     if (srcPath != null) {
         uiScope.launch {
+            // 移动 / 解压动画：源行消散，目标行凝聚
+            var movedDstPath = ""
+            val unzipNewPaths = ArrayList<String>()
             withContext(Dispatchers.IO) {
                 try {
                     fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
                     val dir = srcPath.substringBeforeLast('/', "/")
                     val name = srcPath.substringAfterLast('/')
+                    val unzipDstDir = if (arg.isBlank()) dir else arg
+                    // 解压前记录目标目录已有项
+                    val unzipBefore: Set<String> = if (op == "unzip") {
+                        runCatching {
+                            val prb = ProcessBuilder(suBin(), "-c", "ls -1 " + q(unzipDstDir) + " 2>/dev/null").redirectErrorStream(true).start()
+                            val ob = prb.inputStream.bufferedReader().readText(); prb.waitFor()
+                            ob.lines().filter { it.isNotBlank() }.toSet()
+                        }.getOrDefault(emptySet())
+                    } else emptySet()
                     val cmd = when (op) {
                         "move" -> "c=1; [ -d " + q(srcPath) + " ] && c=\$(find " + q(srcPath) + " -mindepth 1 | wc -l); " +
                             "if mv -f " + q(srcPath) + " " + q(arg.trimEnd('/') + "/") +
@@ -2105,6 +2137,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                         }
                     }
+                    if (op == "unzip") {
+                        runCatching {
+                            val pra = ProcessBuilder(suBin(), "-c", "ls -1 " + q(unzipDstDir) + " 2>/dev/null").redirectErrorStream(true).start()
+                            val oa = pra.inputStream.bufferedReader().readText(); pra.waitFor()
+                            oa.lines().filter { it.isNotBlank() && it !in unzipBefore }.forEach {
+                                unzipNewPaths.add(unzipDstDir.trimEnd('/') + "/" + it)
+                            }
+                        }
+                    }
+                    if (op == "move") {
+                        movedDstPath = arg.trimEnd('/') + "/" + name
+                    }
                     if (op == "edit") {
                         val content = try {
                             java.io.File(srcPath).readText()
@@ -2133,9 +2177,29 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 if (arg.trimEnd('/') == leftPath.trimEnd('/')) leftHighlight = dest
                 else if (arg.trimEnd('/') == rightPath.trimEnd('/')) rightHighlight = dest
             }
+            // 移动 / 解压：源行先消散 0.9s → 刷新 → 目标行凝聚
+            val animSrc: String? = if (op == "move" || op == "unzip") srcPath else null
+            val animDsts: Set<String> = when (op) {
+                "move" -> if (movedDstPath.isNotEmpty()) setOf(movedDstPath) else emptySet()
+                "unzip" -> unzipNewPaths.toSet()
+                else -> emptySet()
+            }
+            var animCond: Set<String> = emptySet()
+            if (animSrc != null) {
+                DustState.paths = DustState.paths + animSrc
+                kotlinx.coroutines.delay(900)
+                animCond = animDsts + (if (op == "unzip") setOf(animSrc) else emptySet())
+                DustState.condense = DustState.condense + animCond
+                if (op == "unzip") DustState.paths = DustState.paths - animSrc
+            }
             refreshTick += 1
             longPressPath = null
             if (op == "delete") selectedFile = null   // 删除后清掉选中，否则快捷条还挂着
+            if (animSrc != null) {
+                kotlinx.coroutines.delay(1400)
+                DustState.condense = DustState.condense - animCond
+                DustState.paths = DustState.paths - animSrc
+            }
             if (op == "delete") {
                 // 等列表刷新把行移除后再清「消散」标记；提前清会让行淡回 1，闪一下
                 kotlinx.coroutines.delay(500)
