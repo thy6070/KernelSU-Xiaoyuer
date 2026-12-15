@@ -10160,7 +10160,10 @@ private fun FsRow(
     val dissolving = fullPath in DustState.paths
     val condensing = fullPath in DustState.condense
     // 消散：整行同步淡出；凝聚：从 0 淡入（粒子从四周汇回来的反向）
-    val dissolveAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    // 初始值也要给 0：否则行会先以 alpha=1 出现一帧，看起来「先出现再凝聚」
+    val dissolveAlpha = remember {
+        androidx.compose.animation.core.Animatable(if (condensing) 0f else 1f)
+    }
     LaunchedEffect(dissolving, condensing, fullPath) {
         when {
             dissolving -> dissolveAlpha.animateTo(
