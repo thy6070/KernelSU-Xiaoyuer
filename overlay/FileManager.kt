@@ -3727,6 +3727,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
             dragHandle = null
         ) {
+            // 抽屉也要隐藏系统栏：否则系统栏忽隐忽现会让下面的页面上下动
+            val sheetView = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(sheetView) } }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4105,6 +4108,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
             dragHandle = null
         ) {
+            // 抽屉也要隐藏系统栏：否则系统栏忽隐忽现会让下面的页面上下动
+            val sheetView = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(sheetView) } }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4661,6 +4667,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
             dragHandle = null
         ) {
+            // 抽屉也要隐藏系统栏：否则系统栏忽隐忽现会让下面的页面上下动
+            val sheetView = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(sheetView) } }
           androidx.compose.foundation.layout.Box(
               modifier = Modifier
                   .fillMaxWidth()
