@@ -10171,8 +10171,9 @@ private fun FsRow(
             )
             condensing -> {
                 dissolveAlpha.snapTo(0f)
+                // 和消散完全反向：消散是 Linear 720ms 淡出，凝聚就 Linear 720ms 淡入
                 dissolveAlpha.animateTo(
-                    1f, tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    1f, tween(720, easing = androidx.compose.animation.core.LinearEasing)
                 )
             }
             else -> dissolveAlpha.snapTo(1f)
