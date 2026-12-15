@@ -5676,6 +5676,7 @@ private fun DopamineScreen(
         }
         // 退出不动系统栏：文件管理器本来就是沉浸（隐藏）状态，
         // 之前这里 show(systemBars()) 会把主界面的通知栏/导航栏放出来
+        onDispose { }
     }
     // 系统栏会被弹窗隐藏（insets 变化），页面不能跟着动：记住正常的状态栏高度，用固定 padding
     val densDp = androidx.compose.ui.platform.LocalDensity.current
