@@ -398,12 +398,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
     }
     val scope = rememberCoroutineScope()
-    // 预加载提示音：启动即准备好，弹窗出现瞬间就能响（不再有延迟/首次静音）
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            runCatching { ensurePopPlayer(appCtx) }
-        }
-    }
     LaunchedEffect(Unit) {
         // 每次打开都显示卡密验证
         showCardSheet = true
@@ -3371,102 +3365,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
-            // iOS 长按：整个背景模糊 + 变暗
-            var cmBg by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-            var cmRaw by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-            LaunchedEffect(Unit) {
-                runCatching {
-                    val act = xyFindActivity(cmView.context)
-                    if (act != null) {
-                        val raw = withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            runCatching { xyCaptureActivityBitmap(act) }.getOrNull()
-                        }
-                        if (raw != null) {
-                            cmRaw = raw
-                            cmBg = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                runCatching { xyBlurBitmap(raw, radius = 14, saturation = 1.4f) }.getOrNull()
-                            }
-                        }
-                    }
-                }
-            }
             Box(modifier = Modifier
                 .fillMaxSize()
-                .drawBehind {
-                    val b = cmBg
-                    val rawBmp = cmRaw
-                    val loc = IntArray(2)
-                    runCatching { cmView.getLocationOnScreen(loc) }
-                    val offX = loc[0].toFloat()
-                    val offY = loc[1].toFloat()
-                    val capW = (rawBmp?.width?.times(2) ?: size.width.toInt()).coerceAtLeast(1)
-                    val capH = (rawBmp?.height?.times(2) ?: size.height.toInt()).coerceAtLeast(1)
-                    if (rawBmp != null && !rawBmp.isRecycled) {
-                        // 1) 全屏原图（两栏都清晰）
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawBitmap(
-                                rawBmp, null,
-                                android.graphics.Rect(
-                                    (-offX).toInt(), (-offY).toInt(),
-                                    (capW - offX).toInt(), (capH - offY).toInt()
-                                ),
-                                null
-                            )
-                        }
-                        // 2) 只模糊长按的那一栏并压暗，另一栏保持清晰
-                        val leftPane = !ctxMenuRight
-                        val paneL = if (leftPane) -offX else capW / 2f - offX
-                        val paneR = if (leftPane) capW / 2f - offX else capW - offX
-                        clipRect(
-                            left = paneL, top = -offY, right = paneR, bottom = capH - offY
-                        ) {
-                            if (b != null && !b.isRecycled) {
-                                drawIntoCanvas { canvas ->
-                                    canvas.nativeCanvas.drawBitmap(
-                                        b, null,
-                                        android.graphics.Rect(
-                                            (-offX).toInt(), (-offY).toInt(),
-                                            (capW - offX).toInt(), (capH - offY).toInt()
-                                        ),
-                                        null
-                                    )
-                                }
-                            }
-                            drawRect(Color(0x33000000))
-                        }
-                        // 3) 被长按的那一行：从原图抠出来盖回，保持清晰
-                        val rowY = rowYs[cmPath]
-                        val rowH = rowHs[cmPath]
-                        if (rowY != null && rowH != null && rowH > 0f) {
-                            val sy = rawBmp.height.toFloat() / capH
-                            val srcTop = (rowY * sy).toInt().coerceIn(0, rawBmp.height - 1)
-                            val srcBot = ((rowY + rowH) * sy).toInt().coerceIn(srcTop + 1, rawBmp.height)
-                            drawIntoCanvas { canvas ->
-                                canvas.nativeCanvas.drawBitmap(
-                                    rawBmp,
-                                    android.graphics.Rect(0, srcTop, rawBmp.width, srcBot),
-                                    android.graphics.Rect(
-                                        paneL.toInt(), (rowY - offY).toInt(),
-                                        paneR.toInt(), (rowY - offY + rowH).toInt()
-                                    ),
-                                    null
-                                )
-                            }
-                        }
-                    } else {
-                        // 截图失败兜底：整屏模糊 + 压暗
-                        if (b != null && !b.isRecycled) {
-                            drawIntoCanvas { canvas ->
-                                canvas.nativeCanvas.drawBitmap(
-                                    b, null,
-                                    android.graphics.Rect(0, 0, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                                    null
-                                )
-                            }
-                        }
-                        drawRect(Color(0x33000000))
-                    }
-                }
+                .background(Color(0x33000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
@@ -3501,13 +3402,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val cfg = androidx.compose.ui.platform.LocalConfiguration.current
             val dens = androidx.compose.ui.platform.LocalDensity.current
             val rowY = rowYs[cmPath] ?: 0f
+            val rowH = rowHs[cmPath] ?: 0f
             val inLeftPane = cmPath.startsWith(leftPath)
             val paneCenterX = (if (inLeftPane) cfg.screenWidthDp / 4f else cfg.screenWidthDp * 3f / 4f) * dens.density
             val menuWpx = 260f * dens.density
-            val menuHpx = 300f * dens.density
+            var cmMenuH by remember { mutableStateOf(0) }
+            val mh = if (cmMenuH > 0) cmMenuH.toFloat() else 300f * dens.density
             val menuX = (paneCenterX - menuWpx / 2f).toInt()
-            val aboveY = rowY - menuHpx - 8f * dens.density
-            val menuY = (if (aboveY > 0f) aboveY else rowY + 52f * dens.density).toInt()
+            // 紧贴长按行：优先放上方（底边贴行的上边），放不下就放下方（顶边贴行的下边）
+            val aboveY = rowY - mh
+            val menuY = (if (aboveY >= 0f) aboveY else rowY + rowH).toInt()
             Column(
                 modifier = Modifier
                     .clickable(
@@ -3516,6 +3420,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ) { }
                     // 贴行（不再居中）
                     .offset { androidx.compose.ui.unit.IntOffset(menuX, menuY) }
+                    .onGloballyPositioned { cmMenuH = it.size.height }
                     .padding(horizontal = 16.dp)
                     .width(260.dp)
                     .graphicsLayer {
@@ -5536,33 +5441,8 @@ private fun reapplyImmersiveActivity(view: android.view.View) {
 }
 
 
-// 弹窗出现：播放音效 + 轻微振动
-// 预加载一个 MediaPlayer（prepare 完成后再播，避免每次 prepareAsync 的延迟）
-private var popPlayer: android.media.MediaPlayer? = null
-private var popPlayerReady = false
-private fun ensurePopPlayer(ctx: android.content.Context): android.media.MediaPlayer? {
-    val p = popPlayer
-    if (p != null && popPlayerReady) return p
-    if (p != null) return null
-    return try {
-        val tmp = java.io.File(ctx.cacheDir, "popup_sound.mp4")
-        if (!tmp.exists() || tmp.length() == 0L) {
-            ctx.assets.open("sound.mp4").use { input -> tmp.outputStream().use { input.copyTo(it) } }
-        }
-        val mp = android.media.MediaPlayer()
-        mp.setDataSource(tmp.absolutePath)
-        mp.setOnPreparedListener {
-            popPlayerReady = true
-            it.start()
-        }
-        mp.setOnCompletionListener { popPlayerReady = true }
-        mp.prepareAsync()
-        popPlayer = mp
-        mp
-    } catch (t: Throwable) {
-        null
-    }
-}
+// 弹窗出现：轻微振动（音效已移除）
+// 弹窗出现：轻微振动（音效已移除）
 private fun playPopupFx(ctx: android.content.Context) {
     try {
         val vib = ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
@@ -5573,21 +5453,6 @@ private fun playPopupFx(ctx: android.content.Context) {
                 @Suppress("DEPRECATION") vib.vibrate(18)
             }
         }
-    } catch (t: Throwable) {}
-    try {
-        val mp = ensurePopPlayer(ctx) ?: return
-        if (!popPlayerReady) {
-            // 还没准备好：注册一次性回调，准备好了立刻响
-            mp.setOnPreparedListener { p ->
-                runCatching {
-                    p.seekTo(0)
-                    p.start()
-                }
-            }
-            return
-        }
-        mp.seekTo(0)
-        mp.start()
     } catch (t: Throwable) {}
 }
 
