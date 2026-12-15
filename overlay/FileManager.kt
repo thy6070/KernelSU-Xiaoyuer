@@ -4775,7 +4775,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.clickable { closeTerm() }
                     )
                     Spacer(modifier = Modifier.weight(1f))
-                    DoubleHelixIndicator(size = 22.dp, color = Color(0xFF1C1C1E))
+                    DoubleHelixIndicator(size = 28.dp, color = Color(0xFF1C1C1E))
                     Spacer(modifier = Modifier.weight(1f))
                     val dlgConfirm = termDrawerConfirm
                     if (dlgConfirm != null) {
@@ -4800,7 +4800,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
                 val termListState = androidx.compose.foundation.lazy.rememberLazyListState()
-                val termLines = td.split("\n")
+                // 去掉末尾换行产生的空行：否则空行永远被当成“正在运行”显示转圈
+                val termLines = td.trimEnd('\n').split("\n")
                 LaunchedEffect(termLines.size) {
                     try {
                         // 输出很密时用即时滚动（animate 会排队卡顿）
@@ -4819,11 +4820,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val ln = lines[i]
                         val okMark = ln.endsWith(".OK")
                         val noMark = ln.endsWith(".NO")
-                        // 状态图标：最后一行未结束=加载中(0)，.OK=对号(1)，.NO=错号(2)
+                        // 整个抽屉是否已经结束：末行带 .OK/.NO（或“已完成”）就算完成
+                        val lastLn = lines.lastOrNull() ?: ""
+                        val done = lastLn.endsWith(".OK") || lastLn.endsWith(".NO")
+                        // 状态图标：最后一行且未结束=转圈(0)，.OK=对号(1)，.NO=错号(2)，其它=对号
                         val lineState = when {
                             okMark -> 1
                             noMark -> 2
-                            i == lines.lastIndex -> 0
+                            i == lines.lastIndex && !done -> 0
                             else -> 1
                         }
                         // 「已完成」和绿色提示行作为分节点：上面画一条分割线
