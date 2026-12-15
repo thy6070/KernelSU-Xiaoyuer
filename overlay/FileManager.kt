@@ -5751,7 +5751,7 @@ private fun DopamineScreen(
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
-            ) { }
+            ) { animatedClose() }   // 点空白区域 → 返回
     ) {
         // 背景：粉色渐变图（Crop 铺满）+ 轻微模糊；底下垫黑
         androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
