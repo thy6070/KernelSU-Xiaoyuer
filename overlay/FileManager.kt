@@ -13960,19 +13960,21 @@ private fun RebootMenuDialog(
     }
 }
 
-// 选择修补第一步：选择内核（我们 APK 里的那几个 ko）
+// 选择修补第一步：选择内核（我们 APK 里的那几个 ko）——样式同应用操作菜单
 @androidx.compose.runtime.Composable
 private fun KernelKoDialog(
     names: List<String>,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit
 ) {
-    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
+    val kkScale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.84f) }
+    val kkAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { applyImmersiveToDialog(popView) }
-        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        kkScale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f))
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kkAlpha.animateTo(1f, tween(140)) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -13983,40 +13985,60 @@ private fun KernelKoDialog(
         )
     ) {
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x33000000))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() },
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(250.dp)
                     .graphicsLayer {
-                        scaleX = pop.value; scaleY = pop.value
-                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                        scaleX = kkScale.value
+                        scaleY = kkScale.value
+                        alpha = kkAlpha.value
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                    .clip(SmoothCornerShape(20.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .then(
+                        if (kkAlpha.value < 0.995f) Modifier.blur(((1f - kkAlpha.value) * 4f).dp)
+                        else Modifier
+                    )
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { }
+                    .width(260.dp)
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                    .clip(SmoothCornerShape(14.dp))
+                    .background(Color(0xFFF2F2F7))
+                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "选择内核",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier.heightIn(max = 330.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
                 ) {
                     names.forEach { n ->
                         val label = n.removeSuffix("_kernelsu.ko")
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(40.dp).clickable { onPick(n) },
-                            contentAlignment = Alignment.Center
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clickable { onPick(n) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
+                            Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                     }
