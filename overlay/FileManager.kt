@@ -1796,7 +1796,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 paths.forEach { sp ->
                                     sb.append("i=\$((i+1)); n=\$(basename ").append(q(sp)).append("); ")
                                         .append("if [ -f ").append(q(sp)).append(" ] && [ \"\$(stat -c %s ").append(q(sp))
-                                        .append(" 2>/dev/null || echo 0)\" -gt 2147483648 ]; then echo \"跳过备份 \$n（超过2G）\"; else ")
+                                        .append(" 2>/dev/null || echo 0)\" -gt 2147483647 ]; then echo \"跳过备份 \$n（超过2G）\"; else ")
                                         .append("cp -a ").append(q(sp)).append(" ").append(q(trash.absolutePath + "/"))
                                         .append("\"\$i\"_\"\$n\" 2>/dev/null && echo \"备份 \$n .OK\" || echo \"备份 \$n .NO\"; fi; ")
                                 }
@@ -1998,7 +1998,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 备份 + 删除合并到同一条 su -c 里（原来分两次启动 su，延迟 400ms+）
                         "delete" -> "rm -rf " + q(xyTrashRoot) + " ; mkdir -p " + q(xyTrashRoot) + " ; " +
                             "n=\$(basename " + q(srcPath) + "); " +
-                            "if [ -f " + q(srcPath) + " ] && [ \"\$(stat -c %s " + q(srcPath) + " 2>/dev/null || echo 0)\" -gt 2147483648 ]; then " +
+                            "if [ -f " + q(srcPath) + " ] && [ \"\$(stat -c %s " + q(srcPath) + " 2>/dev/null || echo 0)\" -gt 2147483647 ]; then " +
                             "echo \"跳过备份 \$n（超过2G）\"; " +
                             "else cp -a " + q(srcPath) + " " + q(xyTrashRoot + "/") + "\"1_\$n\" 2>/dev/null; fi ; rm -rf " + q(srcPath)
                         "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
