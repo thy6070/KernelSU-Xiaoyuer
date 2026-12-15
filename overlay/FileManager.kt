@@ -10207,8 +10207,23 @@ private fun FsRow(
             rowVisible = true
         }
     }
+    // 长按：这一行（含分割线）整体放大 30%，像 iOS 长按应用那样浮起来
+    val rowLift by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPressed) 1.3f else 1f,
+        animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "rowLift"
+    )
     // iOS Inset Grouped：整体卡片 + 行间 0.5dp 分隔线
-    Column {
+    Column(
+        modifier = Modifier
+            .zIndex(if (isPressed) 3f else 0f)
+            .graphicsLayer {
+                scaleX = rowLift
+                scaleY = rowLift
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                shadowElevation = if (isPressed) 10f * (rowLift - 1f) / 0.3f else 0f
+            }
+    ) {
         androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
