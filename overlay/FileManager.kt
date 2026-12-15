@@ -13822,7 +13822,7 @@ private fun KernelChoiceDialog(
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside = true,
+            dismissOnClickOutside = false,
             dismissOnBackPress = true,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -13831,11 +13831,7 @@ private fun KernelChoiceDialog(
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x33000000))
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) { onDismiss() },
+                .background(Color(0x33000000)),
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
@@ -13890,6 +13886,17 @@ private fun KernelChoiceDialog(
                 ) {
                     Text("选择修补", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable { onDismiss() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("取消", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                }
             }
         }
     }
@@ -13911,7 +13918,7 @@ private fun RebootMenuDialog(
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside = true,
+            dismissOnClickOutside = false,
             dismissOnBackPress = true,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -13951,6 +13958,17 @@ private fun RebootMenuDialog(
                     }
                     Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable { onDismiss() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("取消", fontSize = 15.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                }
             }
         }
     }
@@ -13974,7 +13992,7 @@ private fun KernelKoDialog(
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside = true,
+            dismissOnClickOutside = false,
             dismissOnBackPress = true,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -13983,11 +14001,7 @@ private fun KernelKoDialog(
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x33000000))
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) { onDismiss() },
+                .background(Color(0x33000000)),
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
@@ -14038,6 +14052,17 @@ private fun KernelKoDialog(
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                     }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable { onDismiss() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("取消", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
             }
         }
