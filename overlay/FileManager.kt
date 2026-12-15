@@ -1948,7 +1948,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 withContext(Dispatchers.Main) { DustState.paths = DustState.paths - paths.toSet() }
             }
             if (animSrcs.isNotEmpty()) {
-                kotlinx.coroutines.delay(1400)
+                kotlinx.coroutines.delay(2600)
                 DustState.condense = DustState.condense - animCond
                 DustState.paths = DustState.paths - animSrcs
             }
@@ -2249,7 +2249,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             longPressPath = null
             if (op == "delete") selectedFile = null   // 删除后清掉选中，否则快捷条还挂着
             if (animSrc != null) {
-                kotlinx.coroutines.delay(1400)
+                kotlinx.coroutines.delay(2600)
                 DustState.condense = DustState.condense - animCond
                 DustState.paths = DustState.paths - animSrc
             }
@@ -7141,7 +7141,7 @@ updScope.launch {
                                             DustState.condense = DustState.condense + op.src.toSet()
                                         }
                                         onRefresh()
-                                        kotlinx.coroutines.delay(1400)
+                                        kotlinx.coroutines.delay(2600)
                                         withContext(Dispatchers.Main) {
                                             DustState.condense = DustState.condense - op.src.toSet()
                                         }
@@ -10159,7 +10159,10 @@ private fun FsRow(
             )
             condensing -> {
                 dissolveAlpha.snapTo(0f)
-                // 和消散完全反向：消散是 Linear 720ms 淡出，凝聚就 Linear 720ms 淡入
+                // 和消散完全反向（时间镜像）：
+                // 消散 = 0~720ms Linear 淡出，之后粒子继续飞到 1500ms
+                // 反向 = 0~780ms 行保持透明，780~1500ms 再 Linear 淡入（等粒子飞回来）
+                kotlinx.coroutines.delay(780)
                 dissolveAlpha.animateTo(
                     1f, tween(720, easing = androidx.compose.animation.core.LinearEasing)
                 )
