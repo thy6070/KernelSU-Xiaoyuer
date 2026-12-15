@@ -1086,7 +1086,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         // 全局粒子层（和页面同父，zIndex 才生效；之前在外面被盖住了）
-        DustLayer()   // 全局粒子层：行消失后粒子继续飘、继续淡化
+        DustLayer(rowXs, rowYs, rowHs)   // 全局粒子层：行消失后粒子继续飘、继续淡化（位置实时取）
 
         Box(
             modifier = Modifier
@@ -9924,7 +9924,8 @@ data class DustParticle(
     val colorB: androidx.compose.ui.graphics.Color,
     val seed: Int,
     val startMs: Long,
-    val inward: Boolean = false   // true = 凝聚（撤回恢复时）；false = 消散（删除时）
+    val inward: Boolean = false,  // true = 凝聚（撤回恢复时）；false = 消散（删除时）
+    val path: String = ""         // 行路径：绘制时按它取行的实时位置（滚动/插入新行也不跑偏）
 )
 
 object DustState {
@@ -9940,7 +9941,11 @@ object DustState {
  * 粒子独立于行 —— 行消失后它们继续向左/右飞远、逐渐淡出。
  */
 @androidx.compose.runtime.Composable
-private fun DustLayer() {
+private fun DustLayer(
+    rowXs: Map<String, Float> = emptyMap(),
+    rowYs: Map<String, Float> = emptyMap(),
+    rowHs: Map<String, Float> = emptyMap()
+) {
     val list = DustState.particles
     if (list.isEmpty()) return
     // 每帧刷新一次（否则不会动）
@@ -9995,8 +10000,12 @@ private fun DustLayer() {
                     blue = (bb * bright).coerceIn(0f, 1f),
                     alpha = a
                 )
-                val x = dp.x0 + dp.w * u + dx
-                val y = dp.y0 + dp.h * v + dy
+                // 行位置实时取（滚动、插入新行时跟着走，不跑偏）
+                val baseX = rowXs[dp.path] ?: dp.x0
+                val baseY = rowYs[dp.path] ?: dp.y0
+                val baseH = rowHs[dp.path] ?: dp.h
+                val x = baseX + dp.w * u + dx
+                val y = baseY + baseH * v + dy
                 drawOval(
                     color = col,
                     topLeft = androidx.compose.ui.geometry.Offset(x, y),
@@ -10335,7 +10344,8 @@ private fun FsRow(
                     colorB = Color(TEXT_COLOR),
                     seed = fullPath.hashCode(),
                     startMs = System.currentTimeMillis(),
-                    inward = condensing
+                    inward = condensing,
+                    path = fullPath
                 )
                 // 清掉这一条，避免无限累积（动画 1.5s）
                 kotlinx.coroutines.delay(2000)
