@@ -1107,7 +1107,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 dirScrollOff = dirScrollOff,
                 dirCacheState = leftDirCache,
                 pathAlignRight = false,
-                pressedPath = longPressPath,
+                pressedPath = ctxMenuPath ?: longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
                 onRowPos = { p, y -> rowYs[p] = y },
                 onRowH = { p, h -> rowHs[p] = h },
@@ -1242,7 +1242,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 dirScrollOff = dirScrollOff,
                 dirCacheState = rightDirCache,
                 pathAlignRight = true,
-                pressedPath = longPressPath,
+                pressedPath = ctxMenuPath ?: longPressPath,
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
                 onRowPos = { p, y -> rowYs[p] = y },
                 onRowH = { p, h -> rowHs[p] = h },
@@ -3538,19 +3538,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
                     .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
-                // 顶部：文件名（居中）
-                Text(
-                    text = cmName,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1C1C1E),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                // 操作行
+                // 操作行（不显示文件名标题）
                 data class CmItem(val label: String, val red: Boolean = false, val act: () -> Unit)
                 val items = ArrayList<CmItem>()
                 // 菜单项：复用原面板的 fileOp 实现
@@ -5745,10 +5733,8 @@ private fun DopamineScreen(
     // 系统栏会被弹窗隐藏（insets 变化），页面不能跟着动：记住正常的状态栏高度，用固定 padding
     val densDp = androidx.compose.ui.platform.LocalDensity.current
     val liveBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(densDp)
-    val fixedBarTop = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(liveBarTop) {
-        if (fixedBarTop.intValue == 0 && liveBarTop > 0) fixedBarTop.intValue = liveBarTop
-    }
+    // 只取页面第一次组合时的值：之后系统栏（弹窗/抽屉出现时）隐显不会再改 padding
+    val fixedBarTop = remember { androidx.compose.runtime.mutableIntStateOf(liveBarTop) }
     // 进入动画：学分岛的（缩放 0.55→1 + 淡入，spring 0.7/130）；退出反向
     val enter = remember { androidx.compose.animation.core.Animatable(0f) }
     val doScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -10329,6 +10315,13 @@ private fun FsRow(
             val iconColor = remember(fullPath, isDir, name) { dustColorOf(fullPath, isDir, name) }
             // 注册到全局粒子层（行消失后粒子继续飞；凝聚时向行收拢）
             LaunchedEffect(fullPath, condensing) {
+                // 新出现的行第一帧还没测量（rowTop/rowWidth=0）→ 等测完再登记，否则粒子画在错的位置
+                var guard = 0
+                while ((rowTop <= 0f || rowWidth <= 0f) && guard < 60) {
+                    kotlinx.coroutines.delay(16)
+                    guard++
+                }
+                if (rowTop <= 0f || rowWidth <= 0f) return@LaunchedEffect
                 android.util.Log.e("FPSD", "dust register y=" + rowTop + " w=" + rowWidth + " dir=" + flyDir)
                 DustState.particles = DustState.particles + DustParticle(
                     x0 = rowLeft,
