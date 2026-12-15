@@ -613,6 +613,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // 各行在屏幕上的真实 y（px），长按时取目标行
     val rowYs = remember { mutableStateMapOf<String, Float>() }
     val rowHs = remember { mutableStateMapOf<String, Float>() }
+    val rowXs = remember { mutableStateMapOf<String, Float>() }
     // 长按背景截图（模拟 iOS 背景模糊）
     var ctxBlurBmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val ctxMenuView = androidx.compose.ui.platform.LocalView.current
@@ -1110,6 +1111,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
                 onRowPos = { p, y -> rowYs[p] = y },
                 onRowH = { p, h -> rowHs[p] = h },
+                onRowX = { p, x -> rowXs[p] = x },
                 onNavigate = { np ->
                     runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick) }
                     longPressFromRight = false
@@ -1244,6 +1246,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 onLongPressRow = { _, idx -> ctxMenuRow = idx },
                 onRowPos = { p, y -> rowYs[p] = y },
                 onRowH = { p, h -> rowHs[p] = h },
+                onRowX = { p, x -> rowXs[p] = x },
                 onNavigate = { np2 ->
                     runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick) }
                     longPressFromRight = true
@@ -3481,11 +3484,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val rowY = rowYs[cmPath] ?: 0f
             val rowH = rowHs[cmPath] ?: 0f
             val inLeftPane = cmPath.startsWith(leftPath)
-            val paneCenterX = (if (inLeftPane) cfg.screenWidthDp / 4f else cfg.screenWidthDp * 3f / 4f) * dens.density
+            val rowX = rowXs[cmPath] ?: 0f
             val menuWpx = 260f * dens.density
             var cmMenuH by remember { mutableStateOf(0) }
             val mh = if (cmMenuH > 0) cmMenuH.toFloat() else 300f * dens.density
-            val menuX = (paneCenterX - menuWpx / 2f).toInt()
+            // 弹窗左边沿对齐「长按行的图标」x（行左边缘 + 图标前 16dp 内边距）
+            val iconX = rowX + 16f * dens.density
+            val menuX = iconX.coerceIn(0f, (cfg.screenWidthDp * dens.density - menuWpx).coerceAtLeast(0f)).toInt()
             // 紧贴长按行：优先放上方（底边贴行的上边），放不下就放下方（顶边贴行的下边）
             val aboveY = rowY - mh
             val menuY = (if (aboveY >= 0f) aboveY else rowY + rowH).toInt()
@@ -9395,6 +9400,7 @@ private fun BrowserPane(
     onLongPressRow: (String, Int) -> Unit = { _, _ -> },
     onRowPos: (String, Float) -> Unit = { _, _ -> },
     onRowH: (String, Float) -> Unit = { _, _ -> },
+    onRowX: (String, Float) -> Unit = { _, _ -> },
     pathAlignRight: Boolean = false,
     pressedPath: String? = null,
     onRefresh: () -> Unit = {},
@@ -9664,6 +9670,7 @@ private fun BrowserPane(
                 onLongPressEnterMulti = { multiMode = true },
                 onRowPos = { y -> onRowPos(rowPath, y) },
                 onRowH = { h -> onRowH(rowPath, h) },
+                onRowX = { x -> onRowX(rowPath, x) },
                 onRowZoom = onRowZoom,
                 flyDir = if (pathAlignRight) 1f else -1f,
                 isPressed = pressedPath == rowPath,
@@ -10121,6 +10128,7 @@ private fun FsRow(
     onLongPressEnterMulti: () -> Unit = {},
     onRowPos: (Float) -> Unit = {},
     onRowH: (Float) -> Unit = {},
+    onRowX: (Float) -> Unit = {},
     onRowZoom: (androidx.compose.ui.geometry.Rect) -> Unit = {},   // 点击行时上报它的屏幕区域（iOS zoom 用）
     flyDir: Float = 1f,          // 消散方向：1 向右飞出，-1 向左
     isPressed: Boolean = false,
@@ -10197,6 +10205,7 @@ private fun FsRow(
                     // 上报该行在屏幕上的 y（菜单贴分割线用）
                     onRowPos(coords.positionInWindow().y)
                     onRowH(coords.size.height.toFloat())
+                    onRowX(coords.positionInWindow().x)
                     rowTop = coords.positionInWindow().y
                     rowWidth = coords.size.width.toFloat()
                     rowLeft = coords.positionInWindow().x
