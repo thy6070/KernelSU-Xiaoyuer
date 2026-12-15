@@ -2068,8 +2068,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 }
                             }
                         }
-                        val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
-                            .redirectErrorStream(true).start()
+                        // delete 不能带 --mount-master：那个命名空间里看不到 App 私有目录（files/回收站），
+                        // 备份的 cp 会静默失败 → 单选删除撤回时「无备份」
+                        val pb = if (op == "delete") ProcessBuilder(suBin(), "-c", cmd)
+                        else ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+                        val proc = pb.redirectErrorStream(true).start()
                         val txt: String
                         if (isVerbose) {
                             // 逐行读：每个条目立即出现在抽屉里
