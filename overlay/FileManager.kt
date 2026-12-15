@@ -1908,9 +1908,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 同时写进 App 自己的操作日志（操作日志.txt），不用 logcat 也能看到
                 runCatching { writeOpLog(appCtx, "dust: 标记消散 " + paths.size + " 项（共 " + DustState.paths.size + "）") }
                 kotlinx.coroutines.delay(900)
-                withContext(Dispatchers.Main) {
-                    DustState.paths = DustState.paths - paths.toSet()
-                }
             }
             leftMultiSel = emptySet()
             rightMultiSel = emptySet()
@@ -1918,6 +1915,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             selectedFile = null
             longPressPath = null
             refreshTick += 1
+            if (op == "delete") {
+                // 等列表刷新把行移除后再清「消散」标记；提前清会让行淡回 1，闪一下
+                kotlinx.coroutines.delay(500)
+                withContext(Dispatchers.Main) { DustState.paths = DustState.paths - paths.toSet() }
+            }
         }
     } else run {
     val srcPath = longPressPath ?: selectedFile
@@ -2049,9 +2051,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             android.util.Log.e("FPSD", "dust mark single " + srcPath)
                             runCatching { writeOpLog(appCtx, "dust: 标记消散 1 项（单删）") }
                             kotlinx.coroutines.delay(900)
-                            withContext(Dispatchers.Main) {
-                                DustState.paths = DustState.paths - setOf(srcPath)
-                            }
                         }
                     }
                     if (op == "share") {
@@ -2136,6 +2135,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             refreshTick += 1
             longPressPath = null
             if (op == "delete") selectedFile = null   // 删除后清掉选中，否则快捷条还挂着
+            if (op == "delete") {
+                // 等列表刷新把行移除后再清「消散」标记；提前清会让行淡回 1，闪一下
+                kotlinx.coroutines.delay(500)
+                DustState.paths = DustState.paths - setOf(srcPath)
+            }
             runOk = true
             runMessage = if (op == "share") null else ("已完成")
 
