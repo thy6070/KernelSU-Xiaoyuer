@@ -13925,7 +13925,7 @@ private fun RebootMenuDialog(
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(260.dp)
+                    .width(240.dp)
                     .graphicsLayer {
                         scaleX = pop.value; scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
@@ -13936,7 +13936,7 @@ private fun RebootMenuDialog(
                     .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
-                    "重启用户空间",
+                    "重启至？",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
