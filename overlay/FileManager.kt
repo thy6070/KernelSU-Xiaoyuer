@@ -3084,24 +3084,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                         }
                         // 2) 开机自动加载 LKM（post-fs-data.d 脚本，原版 LKM 的加载方式）
-                        val bootScript = "#!/system/bin/sh\n" +
-                            "SRC=/data/adb/loader/susfs_guard_lkm.ko\n" +
-                            "[ -f \"\$SRC\" ] || exit 0\n" +
-                            "[ -d /sys/module/susfs_guard_lkm ] && exit 0\n" +
-                            "[ -e /proc/susfs_path ] && exit 0\n" +
-                            "KSUD=/data/adb/ksu/bin/ksud\n" +
-                            "[ -x \"\$KSUD\" ] || KSUD=/data/adb/ksud\n" +
-                            "[ -x \"\$KSUD\" ] || exit 1\n" +
-                            "\"\$KSUD\" insmod \"\$SRC\" >> /data/adb/susfs_load.log 2>&1\n"
+                        val bootScript = susfsBootScriptText()
                         sh("mkdir -p /data/adb/post-fs-data.d; printf '%s' '" + bootScript.replace("'", "'\\''") + "' > /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh; chmod 755 /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh")
                         // 3) 现在就加载（没有激活的话）
                         if (!shOut(ksud + " susfs status").equals("true", ignoreCase = true)) {
                             sh(ksud + " insmod /data/adb/loader/susfs_guard_lkm.ko")
                         }
-                        // 4) 原版（SukiSU）的开机自启：生成 susfs 自启模块 + auto_start_enabled=true
+                        // 4) 不生成模块：只保留 LKM + post-fs-data 脚本；顺便清掉旧的 susfs_manager 模块
                         sh(ksud + " susfs module remove")
-                        sh(ksud + " susfs module install")
-                        sh(ksud + " susfs config set auto_start_enabled true")
                     }
                     // 装完继续：打开隐藏目录输入弹窗
                     susfsAddText = ""
@@ -3199,10 +3189,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             val list = cur.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
                                             if (np !in list) list.add(np)
                                             sh(ksud + " susfs config set sus_paths " + q(list.joinToString(";")))
-                                            if (shOut(ksud + " susfs config get auto_start_enabled") == "true") {
-                                                sh(ksud + " susfs module remove")
-                                                sh(ksud + " susfs module install")
-                                            }
+                                            // 不开模块：开机脚本会读 sus_paths 自己应用
                                         }
                                         openSusfsPicker()
                                     }
@@ -4215,10 +4202,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 val list = cur.split(";").map { it.trim() }.filter { it.isNotEmpty() }.filter { it != sel }
                                                 val q = "'" + list.joinToString(";").replace("'", "'\\''") + "'"
                                                 shOut(ksud + " susfs config set sus_paths " + q)
-                                                if (shOut(ksud + " susfs config get auto_start_enabled") == "true") {
-                                                    shOut(ksud + " susfs module remove")
-                                                    shOut(ksud + " susfs module install")
-                                                }
+                                                // 不开模块：开机脚本会读 sus_paths 自己应用
                                             }
                                             openSusfsPicker()
                                         }
@@ -5508,6 +5492,22 @@ private fun playPopupFx(ctx: android.content.Context) {
     } catch (t: Throwable) {}
 }
 
+// SUSFS 开机脚本：加载 LKM + 应用已保存的隐藏目录（不生成任何模块）
+private fun susfsBootScriptText(): String {
+    return "#!/system/bin/sh\n" +
+        "SRC=/data/adb/loader/susfs_guard_lkm.ko\n" +
+        "[ -f \"\$SRC\" ] || exit 0\n" +
+        "[ -d /sys/module/susfs_guard_lkm ] && exit 0\n" +
+        "[ -e /proc/susfs_path ] && exit 0\n" +
+        "KSUD=/data/adb/ksu/bin/ksud\n" +
+        "[ -x \"\$KSUD\" ] || KSUD=/data/adb/ksud\n" +
+        "[ -x \"\$KSUD\" ] || exit 1\n" +
+        "\"\$KSUD\" insmod \"\$SRC\" >> /data/adb/susfs_load.log 2>&1\n" +
+        // 应用已经保存的隐藏目录（sus_paths，分号分隔）
+        "P=\$(\"\$KSUD\" susfs config get sus_paths 2>/dev/null)\n" +
+        "echo \"\$P\" | tr ';' '\\n' | while IFS= read -r x; do [ -n \"\$x\" ] && \"\$KSUD\" susfs add-sus-path \"\$x\" >> /data/adb/susfs_load.log 2>&1; done\n"
+}
+
 // 让 Dialog 自己的窗口也保持沉浸式（否则弹窗出现时会唤出系统栏）
 // 只把 Dialog 窗口的 dim 设成 20%（用于没有自己画遮罩的弹窗）
 @androidx.compose.runtime.Composable
@@ -5730,6 +5730,17 @@ private fun DopamineScreen(
             out.trim()
         }.onFailure { android.util.Log.e("XY", "susfs check failed: " + it) }.getOrDefault("")
         susfsEnabled = r.equals("true", ignoreCase = true)
+        // SUSFS 已启用 → 确保开机脚本（LKM + 应用 sus_paths）存在且是最新版；不生成模块
+        if (susfsEnabled) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val she = susfsBootScriptText()
+                    val cmd = "mkdir -p /data/adb/post-fs-data.d; printf '%s' '" + she.replace("'", "'\\''") +
+                        "' > /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh; chmod 755 /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh"
+                    ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start().waitFor()
+                }
+            }
+        }
         // 取 SUSFS 版本（SukiSU ksud 的 susfs version 命令）
         val ver = runCatching {
             val ksud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
