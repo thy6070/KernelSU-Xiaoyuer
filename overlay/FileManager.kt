@@ -4823,12 +4823,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 整个抽屉是否已经结束：末行带 .OK/.NO（或“已完成”）就算完成
                         val lastLn = lines.lastOrNull() ?: ""
                         val done = lastLn.endsWith(".OK") || lastLn.endsWith(".NO")
-                        // 状态图标：最后一行且未结束=转圈(0)，.OK=对号(1)，.NO=错号(2)，其它=对号
+                        // 真实状态：.OK=对号(1)、.NO=错号(2)、未结束时最后一行=转圈(0)，
+                        // 其余没有结果标记的行不画任何状态（不假判断）
                         val lineState = when {
                             okMark -> 1
                             noMark -> 2
                             i == lines.lastIndex && !done -> 0
-                            else -> 1
+                            else -> -1
                         }
                         // 「已完成」和绿色提示行作为分节点：上面画一条分割线
                         if (ln.startsWith("已完成") || ln.startsWith("▶")) {
@@ -4889,7 +4890,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 when (st) {
                                     0 -> RingSpinner(size = 14.dp, color = Color(0xFF1C1C1E))
                                     1 -> Icon(Icons.Filled.Check, contentDescription = null, tint = Color(0xFF007AFF), modifier = Modifier.size(14.dp))
-                                    else -> Icon(Icons.Filled.Error, contentDescription = null, tint = Color(0xFFFF3B30), modifier = Modifier.size(14.dp))
+                                    2 -> Icon(Icons.Filled.Error, contentDescription = null, tint = Color(0xFFFF3B30), modifier = Modifier.size(14.dp))
+                                    else -> Spacer(modifier = Modifier.size(14.dp))
                                 }
                             }
                             Spacer(modifier = Modifier.width(6.dp))
