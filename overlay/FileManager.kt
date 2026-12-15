@@ -9362,9 +9362,9 @@ private fun SlidingPane(
         if (lv != null && !forward) {
             // 返回：上一级（下层）从左侧视差滑入，当前页（上层）向右滑出
             androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).graphicsLayer {
+                modifier = Modifier.fillMaxSize().graphicsLayer {
                     translationX = -size.width * 0.3f * (1f - progress.value)
-                }
+                }.background(Color(0xFFF2F2F7))
             ) { content(shown) }
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -9382,9 +9382,9 @@ private fun SlidingPane(
             }
             // 新页（上层）从右侧整屏推入
             androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).graphicsLayer {
+                modifier = Modifier.fillMaxSize().graphicsLayer {
                     translationX = if (lv != null) size.width * (1f - progress.value) else 0f
-                }
+                }.background(Color(0xFFF2F2F7))
             ) { content(shown) }
         }
     }
