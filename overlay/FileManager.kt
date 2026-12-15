@@ -1795,8 +1795,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     .append(q(trash.absolutePath)).append("; mkdir -p ").append(q(trash.absolutePath)).append("; i=0; ")
                                 paths.forEach { sp ->
                                     sb.append("i=\$((i+1)); n=\$(basename ").append(q(sp)).append("); ")
+                                        .append("if [ -f ").append(q(sp)).append(" ] && [ \"\$(stat -c %s ").append(q(sp))
+                                        .append(" 2>/dev/null || echo 0)\" -gt 2147483648 ]; then echo \"跳过备份 \$n（超过2G）\"; else ")
                                         .append("cp -a ").append(q(sp)).append(" ").append(q(trash.absolutePath + "/"))
-                                        .append("\"\$i\"_\"\$n\" 2>/dev/null && echo \"备份 \$n .OK\" || echo \"备份 \$n .NO\"; ")
+                                        .append("\"\$i\"_\"\$n\" 2>/dev/null && echo \"备份 \$n .OK\" || echo \"备份 \$n .NO\"; fi; ")
                                 }
                                 val pr = ProcessBuilder(suBin(), "-c", sb.toString())
                                     .redirectErrorStream(true).start()
@@ -1814,7 +1816,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val opName = when (op) {
                             "delete" -> "删除"; "move" -> "移动"; "copy" -> "复制"; "unzip" -> "解压"; else -> op
                         }
-                        if (op != "delete") {
+                        // 移动/复制：选中的全是文件（没文件夹）就不弹抽屉
+                        val multiShowDrawer = if (op == "move" || op == "copy") {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val r = ProcessBuilder(suBin(), "-c",
+                                        "for f in " + list + "; do [ -d \"\$f\" ] && echo D && break; done")
+                                        .redirectErrorStream(true).start()
+                                    val o = r.inputStream.bufferedReader().readText(); r.waitFor()
+                                    o.contains("D")
+                                }.getOrDefault(false)
+                            }
+                        } else true
+                        if (op != "delete" && multiShowDrawer) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 termDrawerTitle = opName + " " + paths.size + " 项"
                                 termDrawer = opName + " " + paths.size + " 项 → " + arg + "\n"
@@ -1831,7 +1845,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 if (ln.isNotBlank()) {
                                     sbAll.append(ln).append("\n")
                                     // 删除不弹抽屉（撤回靠胶囊图标）—— 逐行输出也不能写，否则抽屉会被顶出来
-                                    if (op != "delete") {
+                                    if (op != "delete" && multiShowDrawer) {
                                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                                             termDrawer = (termDrawer ?: "") + ln + "\n"
                                         }
@@ -1983,8 +1997,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         "rename" -> "mv -f " + q(srcPath) + " " + q(dir + "/" + arg)
                         // 备份 + 删除合并到同一条 su -c 里（原来分两次启动 su，延迟 400ms+）
                         "delete" -> "rm -rf " + q(xyTrashRoot) + " ; mkdir -p " + q(xyTrashRoot) + " ; " +
-                            "n=\$(basename " + q(srcPath) + "); cp -a " + q(srcPath) + " " + q(xyTrashRoot + "/") +
-                            "\"1_\$n\" 2>/dev/null ; rm -rf " + q(srcPath)
+                            "n=\$(basename " + q(srcPath) + "); " +
+                            "if [ -f " + q(srcPath) + " ] && [ \"\$(stat -c %s " + q(srcPath) + " 2>/dev/null || echo 0)\" -gt 2147483648 ]; then " +
+                            "echo \"跳过备份 \$n（超过2G）\"; " +
+                            "else cp -a " + q(srcPath) + " " + q(xyTrashRoot + "/") + "\"1_\$n\" 2>/dev/null; fi ; rm -rf " + q(srcPath)
                         "install" -> "cp -f " + q(srcPath) + " /data/local/tmp/xy_install.apk && chmod 644 /data/local/tmp/xy_install.apk && pm install -r -d -g --user 0 /data/local/tmp/xy_install.apk 2>&1 | tail -n 5 ; rm -f /data/local/tmp/xy_install.apk"
                         "edit" -> "chmod 644 " + q(srcPath)
                         else -> ""
@@ -1998,6 +2014,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val isMoveLike = op == "move" || op == "copy"
                         // 解压也要逐行显示（unzip 会输出每个 inflating:）
                         val isVerbose = isMoveLike || op == "unzip"
+                        var showDrawer = false
                         val dstPath = if (isMoveLike) (arg.trimEnd('/') + "/" + name) else ""
                         var pollJob: kotlinx.coroutines.Job? = null
                         if (isMoveLike) {
@@ -2011,14 +2028,45 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     o.toIntOrNull() ?: 1
                                 }.getOrDefault(1)
                             }
-                            val baseText = (if (op == "move") "移动：" else "复制：") + srcPath + "\n" +
-                                "目标：" + arg + "\n" +
-                                "共 " + total + " 项\n"
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                termDrawerTitle = name
-                                termDrawer = baseText
+                            // 只有移动的是文件夹（里面有内容）才弹抽屉；单个文件不弹
+                            val srcIsDir = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val r = ProcessBuilder(suBin(), "--mount-master", "-c",
+                                        "[ -d " + q(srcPath) + " ] && echo D || echo F")
+                                        .redirectErrorStream(true).start()
+                                    val o = r.inputStream.bufferedReader().readText().trim(); r.waitFor()
+                                    o == "D"
+                                }.getOrDefault(false)
                             }
-                            // 逐行输出（每移动/复制一个文件就一行 .OK/.NO），不再轮询
+                            showDrawer = srcIsDir && total > 0
+                            if (showDrawer) {
+                                val baseText = (if (op == "move") "移动：" else "复制：") + srcPath + "\n" +
+                                    "目标：" + arg + "\n" +
+                                    "共 " + total + " 项\n"
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    termDrawerTitle = name
+                                    termDrawer = baseText
+                                }
+                            }
+                        }
+                        if (op == "unzip") {
+                            // zip 里只有 1 个条目（单文件）不弹抽屉；多个/文件夹继续弹
+                            val entryCount = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val r = ProcessBuilder(suBin(), "--mount-master", "-c",
+                                        "unzip -Z1 " + q(srcPath) + " 2>/dev/null | wc -l")
+                                        .redirectErrorStream(true).start()
+                                    val o = r.inputStream.bufferedReader().readText().trim(); r.waitFor()
+                                    o.toIntOrNull() ?: -1
+                                }.getOrDefault(-1)
+                            }
+                            showDrawer = entryCount != 1
+                            if (showDrawer) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    termDrawerTitle = name
+                                    termDrawer = "解压：" + srcPath + " → " + arg + "\n"
+                                }
+                            }
                         }
                         val proc = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
                             .redirectErrorStream(true).start()
@@ -2030,8 +2078,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 lines.forEach { ln ->
                                     if (ln.isNotBlank()) {
                                         sbTxt.append(ln).append("\n")
-                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                            termDrawer = (termDrawer ?: "") + ln + "\n"
+                                        if (showDrawer) {
+                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                termDrawer = (termDrawer ?: "") + ln + "\n"
+                                            }
                                         }
                                     }
                                 }
@@ -2055,12 +2105,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             vr.waitFor()
                             val arrived = !vOut.contains("MISSING")
                             pollJob?.cancel()
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                val baseText = termDrawer?.substringBefore("进度：") ?: ""
-                                termDrawer = baseText + (if (arrived) vOut + " .OK\n" else "目标不存在 .NO\n") +
-                                    (if (op == "move") "移动完成 .OK\n" else "复制完成 .OK\n") +
-                                    "已完成 " + (if (arrived) ".OK\n" else ".NO\n")
-                                termDrawerConfirm = { termDrawerConfirm = null }
+                            if (showDrawer) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    val baseText = termDrawer?.substringBefore("进度：") ?: ""
+                                    termDrawer = baseText + (if (arrived) vOut + " .OK\n" else "目标不存在 .NO\n") +
+                                        (if (op == "move") "移动完成 .OK\n" else "复制完成 .OK\n") +
+                                        "已完成 " + (if (arrived) ".OK\n" else ".NO\n")
+                                    termDrawerConfirm = { termDrawerConfirm = null }
+                                }
                             }
                             if (!arrived) ok = false
                         }
