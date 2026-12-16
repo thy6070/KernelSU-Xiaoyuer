@@ -3426,6 +3426,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
+            val densCm = androidx.compose.ui.platform.LocalDensity.current
             Box(modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
@@ -3438,29 +3439,42 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     val offX = loc[0].toFloat()
                     val offY = loc[1].toFloat()
                     if (rY != null && rH != null && rH > 0f) {
-                        // 行放大 1.1 倍（以中心为原点），遮罩避开的范围也跟着放大，否则放大后的边缘会被压暗
-                        val hz = rH * 1.1f
-                        val y0 = rY - offY - (hz - rH) / 2f
-                        val y1 = y0 + hz
+                        // 只避开这一行自己的区域：不放大、不含列表左右各 10dp 的空白边
+                        val y0 = rY - offY
+                        val y1 = y0 + rH
                         val leftPane = !ctxMenuRight
                         val paneL = (if (leftPane) 0f else size.width / 2f) - offX
                         val paneR = (if (leftPane) size.width / 2f else size.width) - offX
+                        val padPx = with(densCm) { 10.dp.toPx() }
+                        val rx0c = ((rowXs[cmPath] ?: (paneL + offX + padPx)) - offX).coerceAtLeast(paneL)
+                        val rx1c = (paneR - padPx).coerceAtMost(paneR)
                         if (y0 > 0f) drawRect(dim, size = androidx.compose.ui.geometry.Size(size.width, y0))
                         if (y1 < size.height) drawRect(
                             dim,
                             topLeft = androidx.compose.ui.geometry.Offset(0f, y1),
                             size = androidx.compose.ui.geometry.Size(size.width, size.height - y1)
                         )
-                        // 那一行所在栏内的两侧（另一栏保持整条压暗）
+                        // 同一栏内该行左右两侧的空白也压暗
+                        if (rx0c > paneL) drawRect(
+                            dim,
+                            topLeft = androidx.compose.ui.geometry.Offset(paneL, y0),
+                            size = androidx.compose.ui.geometry.Size(rx0c - paneL, rH)
+                        )
+                        if (rx1c < paneR) drawRect(
+                            dim,
+                            topLeft = androidx.compose.ui.geometry.Offset(rx1c, y0),
+                            size = androidx.compose.ui.geometry.Size(paneR - rx1c, rH)
+                        )
+                        // 另一栏整条压暗
                         if (paneL > 0f) drawRect(
                             dim,
                             topLeft = androidx.compose.ui.geometry.Offset(0f, y0),
-                            size = androidx.compose.ui.geometry.Size(paneL, hz)
+                            size = androidx.compose.ui.geometry.Size(paneL, rH)
                         )
                         if (paneR < size.width) drawRect(
                             dim,
                             topLeft = androidx.compose.ui.geometry.Offset(paneR, y0),
-                            size = androidx.compose.ui.geometry.Size(size.width - paneR, hz)
+                            size = androidx.compose.ui.geometry.Size(size.width - paneR, rH)
                         )
                     } else {
                         drawRect(dim, size = size)
@@ -10340,23 +10354,8 @@ private fun FsRow(
             rowVisible = true
         }
     }
-    // 长按：这一行（含分割线）整体放大 30%，像 iOS 长按应用那样浮起来
-    val rowLift by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPressed) 1.1f else 1f,
-        animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        label = "rowLift"
-    )
     // iOS Inset Grouped：整体卡片 + 行间 0.5dp 分隔线
-    Column(
-        modifier = Modifier
-            .zIndex(if (isPressed) 3f else 0f)
-            .graphicsLayer {
-                scaleX = rowLift
-                scaleY = rowLift
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                shadowElevation = if (isPressed) 10f * (rowLift - 1f) / 0.3f else 0f
-            }
-    ) {
+    Column {
         androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
