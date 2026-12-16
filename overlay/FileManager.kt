@@ -5603,7 +5603,16 @@ private fun DialogDim20() {
             var x: android.view.View? = dv
             while (x != null) {
                 val prov = x as? androidx.compose.ui.window.DialogWindowProvider
-                if (prov != null) { prov.window?.setDimAmount(0.2f); break }
+                if (prov != null) {
+                    val w = prov.window
+                    w?.setDimAmount(0.2f)
+                    // 带输入框的弹窗：键盘弹出时窗口上移，避免被输入法窗口压住
+                    w?.setSoftInputMode(
+                        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
+                            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+                    )
+                    break
+                }
                 x = x.parent as? android.view.View
             }
         }
@@ -9699,7 +9708,8 @@ private fun BrowserPane(
         ) {
             val pathTextClick = Modifier.combinedClickable(
                 onClick = {
-                    pathEditText = path
+                    // 默认空输入框，不用先删当前路径
+                    pathEditText = ""
                     pathEditOpen = true
                 },
                 onLongClick = {
@@ -14547,7 +14557,7 @@ private fun KernelPathDialog(
         val popView = androidx.compose.ui.platform.LocalView.current
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
+            modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
             contentAlignment = Alignment.Center
         ) {
             androidx.compose.foundation.layout.Column(
