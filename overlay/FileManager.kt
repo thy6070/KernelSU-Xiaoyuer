@@ -5268,7 +5268,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     factory = { vctx ->
                         android.widget.ImageView(vctx).apply {
                             val tmp = java.io.File(vctx.cacheDir, "preview_${Math.abs(pv.hashCode())}.img")
-                            if (!tmp.exists() || !tmp.canRead()) {
+                            if (!tmp.exists() || !tmp.canRead() || tmp.length() == 0L) {
                                 copyForPreview(pv, tmp)
                             }
                             // 大图（如 1880×3008 开机动画帧）不能全尺寸解码：会 OOM/解码失败 → 全黑。
@@ -11360,6 +11360,16 @@ private fun loadPkgIcon(ctx: Context, pkg: String): ImageBitmap? {
 // 预览用临时文件：App 能直接读就复制，不能读（别的 App 私有目录）才走 root，最后统一 chmod 644
 private fun copyForPreview(src: String, dst: java.io.File) {
     try {
+        // 压缩包内的文件是虚拟路径（zipview://<zip>!<inner>）：从 zip 里提取该条目到缓存再预览
+        if (ZipView.isZipPath(src)) {
+            val (zp, inner) = ZipView.parse(src)
+            if (inner.isBlank()) return
+            fun q1(x: String) = "'" + x.replace("'", "'\\''") + "'"
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                "unzip -p " + q1(zp) + " " + q1(inner) + " > " + q1(dst.absolutePath) + " ; chmod 644 " + q1(dst.absolutePath)))
+            pr.waitFor()
+            return
+        }
         val f = java.io.File(src)
         if (f.canRead() && f.length() > 0) {
             f.copyTo(dst, overwrite = true)
