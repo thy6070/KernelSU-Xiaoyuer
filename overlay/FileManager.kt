@@ -1097,7 +1097,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
                 openSusfsPicker()
             },
-            onOpenAbout = { showDopamine = false; showAboutDialog = true },
+            onOpenAbout = { showAboutDialog = true },
             onFlashKernel = { kernelChoice = true }
         )
     }
