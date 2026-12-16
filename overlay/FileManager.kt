@@ -6974,7 +6974,7 @@ updScope.launch {
                     Image(
                         bitmap = qqImg,
                         contentDescription = null,
-                        modifier = Modifier.size(34.dp).clip(SmoothCornerShape(percent = 50))
+                        modifier = Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     )
                 } else {
                     Image(
@@ -10432,7 +10432,7 @@ private fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modi
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .size(51.dp, 31.dp)
-            .clip(SmoothCornerShape(percent = 50))
+            .clip(androidx.compose.foundation.shape.CircleShape)
             .background(trackColor)
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -10444,8 +10444,8 @@ private fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modi
                 .offset { androidx.compose.ui.unit.IntOffset((20f * progress * density).toInt(), 0) }
                 .padding(2.dp)
                 .size(27.dp)
-                .shadow(2.dp, SmoothCornerShape(percent = 50), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-                .background(Color.White, SmoothCornerShape(percent = 50))
+                .shadow(2.dp, androidx.compose.foundation.shape.CircleShape, clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                .background(Color.White, androidx.compose.foundation.shape.CircleShape)
         )
     }
 }
