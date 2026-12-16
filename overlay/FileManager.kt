@@ -10161,11 +10161,11 @@ private fun IosToastHost() {
     }
     androidx.compose.foundation.layout.Box(
         modifier = Modifier.fillMaxSize().zIndex(200f),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.BottomCenter
     ) {
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
-                .padding(top = 64.dp)
+                .padding(bottom = 96.dp)
                 .graphicsLayer {
                     val v = ap.value
                     alpha = v
