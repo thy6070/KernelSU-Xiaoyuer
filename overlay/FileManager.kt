@@ -6242,6 +6242,15 @@ private fun ProMaxIsland(
     onRefresh: () -> Unit = {},
     onOpenDopamine: () -> Unit = {}
 ) {
+    // 胶囊左边图标：有 QQ 号就显示 QQ 头像
+    val capCtx = androidx.compose.ui.platform.LocalContext.current
+    var qqAvatar by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(qqHotTick) {
+        val q = runCatching { capCtx.getSharedPreferences("yx_mode", 0).getString("qq", "") ?: "" }.getOrDefault("")
+        qqAvatar = if (q.isBlank()) null else loadQqAvatar(q)
+    }
     var expanded by remember { mutableStateOf(false) }
     // 只有点胶囊「撤回」图标进入时，才显示「撤回上一个事件」面板
     var undoPanelOnly by remember { mutableStateOf(false) }
@@ -6895,11 +6904,21 @@ updScope.launch {
                     modifier = Modifier.size(24.dp)
                 )
             } else {
-                Image(
-                    painter = painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
-                    contentDescription = null,
-                    modifier = Modifier.size(34.dp)
-                )
+                val qqImg = qqAvatar
+                if (qqImg != null) {
+                    // 胶囊左边图标 = QQ 头像
+                    Image(
+                        bitmap = qqImg,
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp).clip(SmoothCornerShape(percent = 50))
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
             }
         }
 
@@ -9912,6 +9931,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         if (err == null) {
             try {
                 ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply()
+                qqHotTick++
             } catch (t: Throwable) {}
             try {
                 java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim())
@@ -9947,6 +9967,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 busy = false
                 if (err == null) {
                     try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply() } catch (t: Throwable) {}
+                    qqHotTick++
                     try { java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim()) } catch (t: Throwable) {}
                     try {
                         val k = key.trim().replace("'", "'\\''")
@@ -10193,6 +10214,21 @@ private fun rememberModBanner(moduleId: String, banner: String): androidx.compos
     }
     return bmp
 }
+
+// QQ 头像变更计数（卡密登录成功后 +1，胶囊图标据此刷新）
+var qqHotTick by androidx.compose.runtime.mutableIntStateOf(0)
+
+/** 拉 QQ 头像（qlogo 公开接口），失败返回 null */
+internal suspend fun loadQqAvatar(qq: String): androidx.compose.ui.graphics.ImageBitmap? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val c = java.net.URL("https://q1.qlogo.cn/g?b=qq&nk=" + qq.trim() + "&s=640").openConnection()
+            c.connectTimeout = 8000
+            c.readTimeout = 12000
+            val bytes = c.inputStream.use { readModBannerBytes(it, 2 * 1024 * 1024) }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
 
 // iOS 风格轻提示（深色胶囊、顶部居中、淡入淡出）
 object IosToastState {
