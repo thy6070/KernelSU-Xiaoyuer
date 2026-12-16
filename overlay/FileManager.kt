@@ -10372,8 +10372,20 @@ private fun bootAnimBuildZip(orig: ByteArray, logo: android.graphics.Bitmap): By
 }
 
 internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
+    val dbg = StringBuilder()
+    fun lg(m: String) { dbg.append(m).append('\n') }
+    fun finish(ok: Boolean): Boolean {
+        try {
+            java.io.File(ctx.cacheDir, "bootanim_log.txt").writeText(dbg.toString() + "RESULT=" + ok + "\n")
+            lg("RESULT=" + ok)
+            // 另外拷贝一份到 /sdcard/Download 方便查看
+            suNow("mkdir -p /sdcard/Download ; cp -f " + bootShellQ(java.io.File(ctx.cacheDir, "bootanim_log.txt").absolutePath) + " /sdcard/Download/bootanim_log.txt 2>/dev/null")
+        } catch (t: Throwable) {}
+        return ok
+    }
+    val ok = runCatching {
         val paths = bootAnimPaths()
+        lg("paths=" + paths)
         if (paths.isEmpty()) return@runCatching false
         // 1) 先备份原文件（已备份过就不覆盖，保留最初的原版）
         val listSb = StringBuilder()
@@ -10385,6 +10397,7 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
         writeSuFile(BOOTANIM_BAK_DIR + "/list.txt", listSb.toString())
         // 2) 读原 zip → 生成新 zip（尺寸/帧数/fps/part 全部来自原 zip）
         val orig = ProcessBuilder(suBin(), "-c", "cat " + bootShellQ(paths[0])).start().inputStream.use { it.readBytes() }
+        lg("origSize=" + orig.size)
         if (orig.isEmpty()) return@runCatching false
         val origDesc = runCatching {
             var d: ByteArray? = null
@@ -10395,7 +10408,9 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
         }.getOrDefault(ByteArray(0))
         if (origDesc.isEmpty()) return@runCatching false
         val logo = ctx.assets.open("boot_logo.png").use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching false
-        val newZip = bootAnimBuildZip(orig, logo) ?: return@runCatching false
+        val newZip = bootAnimBuildZip(orig, logo)
+        lg("newZip=" + (newZip?.size ?: -1))
+        if (newZip == null) return@runCatching false
         // 校验新 zip：能读、desc.txt 与原一致、条目名集合一致、帧能解码 → 不通过就不写（防止开机动画坏掉）
         val zipOk = runCatching {
             val origNames = HashSet<String>()
@@ -10419,6 +10434,7 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
             }
             descOk && frameOk && newNames == origNames
         }.getOrDefault(false)
+        lg("zipOk=" + zipOk)
         if (!zipOk) return@runCatching false
         val cf = java.io.File(ctx.cacheDir, "bootanimation_custom.zip")
         cf.writeBytes(newZip)
@@ -10428,6 +10444,7 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
         val ctxLine = runCatching {
             Regex("u:object_r:[^\\s]+").find(suNow("ls -Z " + bootShellQ(paths[0])))?.value ?: ""
         }.getOrDefault("")
+        lg("ctx=" + ctxLine)
         if (ctxLine.isNotEmpty()) runCatching { suNow("chcon " + bootShellQ(ctxLine) + " " + bootShellQ(BOOTANIM_ZIP_PATH)) }
         val sb = StringBuilder("#!/system/bin/sh\nSRC=" + BOOTANIM_ZIP_PATH + "\n[ -f \"\$SRC\" ] || exit 0\n")
         for (p in paths) sb.append("mount --bind \"\$SRC\" \"").append(p).append("\" 2>/dev/null\n")
@@ -10439,6 +10456,13 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
         }
         true
     }.getOrDefault(false)
+    if (!ok) {
+        // 失败：别留下坏的挂载/zip（否则下次开机就只剩 Android 动画），恢复原样
+        runCatching {
+            suNow("rm -f " + bootShellQ(BOOTANIM_SCRIPT) + " " + bootShellQ(BOOTANIM_ZIP_PATH))
+        }
+    }
+    finish(ok)
 }
 
 internal suspend fun bootAnimRestore(ctx: android.content.Context): Boolean = withContext(Dispatchers.IO) {
