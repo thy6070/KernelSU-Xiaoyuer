@@ -9849,7 +9849,6 @@ private fun BrowserPane(
 private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var qq by remember { mutableStateOf("") }
-    var avatar by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -9887,27 +9886,6 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             ""
         }
         if (saved.isNotEmpty() && key.isEmpty()) key = saved
-        try {
-            val pk = ctx.getSharedPreferences("yx_mode", 0).getString("qq", "") ?: ""
-            if (pk.isNotEmpty() && qq.isEmpty()) qq = pk
-        } catch (t: Throwable) {}
-    }
-    // 输入 QQ 号 → 拉 QQ 头像（公开接口 qlogo）
-    LaunchedEffect(qq) {
-        val q = qq.trim()
-        if (q.length in 5..12 && q.all { it.isDigit() }) {
-            avatar = withContext(Dispatchers.IO) {
-                runCatching {
-                    val c = java.net.URL("https://q1.qlogo.cn/g?b=qq&nk=$q&s=640").openConnection()
-                    c.connectTimeout = 8000
-                    c.readTimeout = 12000
-                    val bytes = c.inputStream.use { readModBannerBytes(it, 2 * 1024 * 1024) }
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                }.getOrNull()
-            }
-        } else {
-            avatar = null
-        }
     }
     // 卡密正确 → 自动验证并收起（不用手动点激活）
     LaunchedEffect(key) {
@@ -9923,7 +9901,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         busy = false
         if (err == null) {
             try {
-                ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply()
+                ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).apply()
             } catch (t: Throwable) {}
             try {
                 java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim())
@@ -9956,7 +9934,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 }
                 busy = false
                 if (err == null) {
-                    try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply() } catch (t: Throwable) {}
+                    try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).apply() } catch (t: Throwable) {}
                     try { java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim()) } catch (t: Throwable) {}
                     try {
                         val k = key.trim().replace("'", "'\\''")
@@ -10008,18 +9986,6 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        // 头像：输入 QQ 号后显示对应头像
-        if (avatar != null) {
-            androidx.compose.foundation.Image(
-                bitmap = avatar!!,
-                contentDescription = null,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 2.dp, bottom = 8.dp)
-                    .size(56.dp)
-                    .clip(SmoothCornerShape(28.dp))
-            )
-        }
         // iOS 分组输入：上面 QQ 号、下面卡密，中间分割线；空时行内灰字提示
         Column(
             modifier = Modifier
