@@ -9660,22 +9660,11 @@ private fun BrowserPane(
                 onPathChange = { pathEditText = it },
                 onDismiss = { pathEditOpen = false },
                 onOk = {
+                    // 不检测路径是否存在，直接跳转（跳过去加载不出来就是空列表）
                     val np = pathEditText.trim()
                     if (np.isNotEmpty()) {
-                        paneScope.launch {
-                            val norm = if (np == "/") "/" else np.trimEnd('/')
-                            val isDir = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    suNow("test -d " + "'" + norm.replace("'", "'\\''") + "' && echo y").trim() == "y"
-                                }.getOrDefault(false)
-                            }
-                            if (isDir) {
-                                pathEditOpen = false
-                                onNavigate(norm)
-                            } else {
-                                showIosToast("路径不存在")
-                            }
-                        }
+                        pathEditOpen = false
+                        onNavigate(if (np == "/") "/" else np.trimEnd('/'))
                     }
                 }
             )
