@@ -6968,21 +6968,11 @@ updScope.launch {
                     modifier = Modifier.size(24.dp)
                 )
             } else {
-                val qqImg = qqAvatar
-                if (qqImg != null) {
-                    // 胶囊左边图标 = QQ 头像
-                    Image(
-                        bitmap = qqImg,
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
+                Image(
+                    painter = painterResource(id = me.weishu.kernelsu.R.mipmap.mod_icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp)
+                )
             }
         }
 
@@ -7052,11 +7042,21 @@ updScope.launch {
                     d.draw(canvas)
                     bmp.asImageBitmap()
                 }
-                Image(
-                    painter = painterResource(id = me.weishu.kernelsu.R.mipmap.ic_modules_foreground),
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp).clip(RoundedCornerShape(percent = 22))
-                )
+                val qqPill = qqAvatar
+                if (qqPill != null) {
+                    // 胶囊靠左边的图标 = QQ 头像
+                    Image(
+                        bitmap = qqPill,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = me.weishu.kernelsu.R.mipmap.ic_modules_foreground),
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp).clip(RoundedCornerShape(percent = 22))
+                    )
+                }
                 val statusText = when {
                     installDone -> "安装成功"
                     extractFailed -> "安装失败"
