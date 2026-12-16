@@ -9704,42 +9704,61 @@ private fun BrowserPane(
             horizontalArrangement = if (pathAlignRight) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 两边统一：< 目录（箭头永远在路径前面）
-            androidx.compose.material3.Icon(
-                imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
-                contentDescription = "上一级",
-                tint = Color(0xFF007AFF),
-                modifier = Modifier
-                    .size(22.dp)
-                    .clickable(enabled = parent != path) {
-                        if (multiMode) { multiMode = false; onMultiDeselect("") }
-                        else onNavigate(parent)
-                    }
+            val pathTextClick = Modifier.combinedClickable(
+                onClick = {
+                    pathEditText = path
+                    pathEditOpen = true
+                },
+                onLongClick = {
+                    try {
+                        val cbm = paneCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
+                        showIosToast("已复制该路径")
+                    } catch (t: Throwable) {}
+                }
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                // 显示当前完整路径：单击改路径、长按复制
-                text = path,
-                modifier = (if (pathAlignRight) Modifier else Modifier.weight(1f)).combinedClickable(
-                    onClick = {
-                        pathEditText = path
-                        pathEditOpen = true
-                    },
-                    onLongClick = {
-                        try {
-                            val cbm = paneCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
-                            showIosToast("已复制该路径")
-                        } catch (t: Throwable) {}
-                    }
-                ),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color(0xFF007AFF),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (pathAlignRight) TextAlign.End else TextAlign.Start
-            )
+            val arrowClick = Modifier.clickable(enabled = parent != path) {
+                if (multiMode) { multiMode = false; onMultiDeselect("") }
+                else onNavigate(parent)
+            }
+            if (pathAlignRight) {
+                // 右栏：路径名 → 箭头，箭头靠最右边、方向反成目录 >
+                Text(
+                    text = path,
+                    modifier = Modifier.weight(1f).then(pathTextClick),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color(0xFF007AFF),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronRight,
+                    contentDescription = "上一级",
+                    tint = Color(0xFF007AFF),
+                    modifier = Modifier.size(22.dp).then(arrowClick)
+                )
+            } else {
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
+                    contentDescription = "上一级",
+                    tint = Color(0xFF007AFF),
+                    modifier = Modifier.size(22.dp).then(arrowClick)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = path,
+                    modifier = Modifier.weight(1f).then(pathTextClick),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color(0xFF007AFF),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start
+                )
+            }
         }
         }
         LazyColumn(
