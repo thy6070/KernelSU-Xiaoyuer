@@ -5188,7 +5188,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             if (!tmp.exists() || !tmp.canRead()) {
                                 copyForPreview(pv, tmp)
                             }
-                            setImageBitmap(android.graphics.BitmapFactory.decodeFile(tmp.absolutePath))
+                            // 大图（如 1880×3008 开机动画帧）不能全尺寸解码：会 OOM/解码失败 → 全黑。
+                            // 按最大边 2400 降采样解码（MT 也是这么做的）。
+                            val bmp = runCatching {
+                                val o = android.graphics.BitmapFactory.Options()
+                                o.inJustDecodeBounds = true
+                                android.graphics.BitmapFactory.decodeFile(tmp.absolutePath, o)
+                                var ss = 1
+                                while (o.outWidth / ss > 2400 || o.outHeight / ss > 2400) ss *= 2
+                                o.inJustDecodeBounds = false
+                                o.inSampleSize = ss
+                                android.graphics.BitmapFactory.decodeFile(tmp.absolutePath, o)
+                            }.getOrNull()
+                            if (bmp != null) setImageBitmap(bmp)
                             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                         }
                     },
