@@ -9562,6 +9562,9 @@ private fun BrowserPane(
     }
 
     val parent = parentOf(path)
+    // 路径栏：单击 → 输入框改路径后跳转；长按 → 复制路径
+    var pathEditOpen by remember { mutableStateOf(false) }
+    var pathEditText by remember { mutableStateOf("") }
     // 滚动方向：1 = 手指上滑看下面（新行从下方进）；-1 = 手指下滑看上面（新行从上方进）
     var enterFromDir by remember { mutableStateOf(1) }
     LaunchedEffect(listState) {
@@ -9658,6 +9661,32 @@ private fun BrowserPane(
                     }
             )
         }
+        if (pathEditOpen) {
+            KernelPathDialog(
+                path = pathEditText,
+                onPathChange = { pathEditText = it },
+                onDismiss = { pathEditOpen = false },
+                onOk = {
+                    val np = pathEditText.trim()
+                    if (np.isNotEmpty()) {
+                        paneScope.launch {
+                            val norm = if (np == "/") "/" else np.trimEnd('/')
+                            val isDir = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    suNow("test -d " + "'" + norm.replace("'", "'\\''") + "' && echo y").trim() == "y"
+                                }.getOrDefault(false)
+                            }
+                            if (isDir) {
+                                pathEditOpen = false
+                                onNavigate(norm)
+                            } else {
+                                showIosToast("路径不存在")
+                            }
+                        }
+                    }
+                }
+            )
+        }
         Column(modifier = Modifier.fillMaxSize()) {
         // 顶部导航栏：和页面背景同一个色（iOS 那种同色导航栏）
         Column(
@@ -9668,19 +9697,6 @@ private fun BrowserPane(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(
-                    onClick = {
-                        if (multiMode) { multiMode = false; onMultiDeselect("") }
-                        else if (parent != path) onNavigate(parent)
-                    },
-                    onLongClick = {
-                        try {
-                            val cbm = paneCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
-                            showIosToast("已复制该路径")
-                        } catch (t: Throwable) {}
-                    }
-                )
                 // 高度贴着文字：比 17sp 文字略高一点（不再是 12dp 上下留白）
                 .padding(horizontal = 14.dp, vertical = 3.dp)
                 .heightIn(min = 30.dp),
@@ -9693,13 +9709,30 @@ private fun BrowserPane(
                 imageVector = androidx.compose.material.icons.Icons.Rounded.ChevronLeft,
                 contentDescription = "上一级",
                 tint = Color(0xFF007AFF),
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier
+                    .size(22.dp)
+                    .clickable(enabled = parent != path) {
+                        if (multiMode) { multiMode = false; onMultiDeselect("") }
+                        else onNavigate(parent)
+                    }
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                // 显示当前完整路径
+                // 显示当前完整路径：单击改路径、长按复制
                 text = path,
-                modifier = if (pathAlignRight) Modifier else Modifier.weight(1f),
+                modifier = (if (pathAlignRight) Modifier else Modifier.weight(1f)).combinedClickable(
+                    onClick = {
+                        pathEditText = path
+                        pathEditOpen = true
+                    },
+                    onLongClick = {
+                        try {
+                            val cbm = paneCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
+                            showIosToast("已复制该路径")
+                        } catch (t: Throwable) {}
+                    }
+                ),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Normal,
                 color = Color(0xFF007AFF),
