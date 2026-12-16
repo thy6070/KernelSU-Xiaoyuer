@@ -343,14 +343,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     }
     // 卡密登录：底部半屏面板（未激活时首次自动弹出，之后从胶囊导航可再次打开）
     var showCardSheet by remember { mutableStateOf(false) }
-    // 关于弹窗 + 修改开机动画开关（默认开）
+    // 关于弹窗 + 四个开关
     var showAboutDialog by remember { mutableStateOf(false) }
-    var bootAnimOn by remember { mutableStateOf(true) }
-    // 开机动画：默认开启（首次应用前会先备份原文件）
+    var selinuxHideOn by remember { mutableStateOf(false) }
+    var kernelUmountOn by remember { mutableStateOf(false) }
+    var softRebootOn by remember { mutableStateOf(false) }
+    var drmHideOn by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        runCatching {
-            bootAnimOn = appCtx.getSharedPreferences("yx_mode", 0).getBoolean("bootanim_enabled", true)
-            if (bootAnimOn) withContext(Dispatchers.IO) { bootAnimApply(appCtx) }
+        withContext(Dispatchers.IO) {
+            runCatching {
+                softRebootOn = appCtx.getSharedPreferences("settings", 0).getBoolean("soft_reboot", false)
+                drmHideOn = appCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
+                selinuxHideOn = suNow("/data/adb/ksud feature get selinux_hide 2>/dev/null").contains("Value: 1")
+                kernelUmountOn = suNow("/data/adb/ksud feature get kernel_umount 2>/dev/null").contains("Value: 1")
+            }
         }
     }
     // 启动清理：撤销回收站里超过 1 天的备份（避免占用空间）
@@ -494,16 +500,61 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("修改开机动画", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
-                        IosSwitch(checked = bootAnimOn, onCheckedChange = { v ->
-                            bootAnimOn = v
-                            runCatching { appCtx.getSharedPreferences("yx_mode", 0).edit().putBoolean("bootanim_enabled", v).apply() }
+                        Text("隐藏 SELinux 修改", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        IosSwitch(checked = selinuxHideOn, onCheckedChange = { v ->
+                            selinuxHideOn = v
                             scope.launch {
-                                val ok = if (v) bootAnimApply(appCtx) else bootAnimRestore(appCtx)
-                                showIosToast(
-                                    if (v) (if (ok) "已修改开机动画" else "修改失败")
-                                    else (if (ok) "已恢复原开机动画" else "恢复失败")
-                                )
+                                withContext(Dispatchers.IO) {
+                                    runCatching { suNow("/data/adb/ksud feature set selinux_hide ${if (v) 1 else 0}; /data/adb/ksud feature save") }
+                                }
+                            }
+                        })
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("卸载模块（内核级）", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        IosSwitch(checked = kernelUmountOn, onCheckedChange = { v ->
+                            kernelUmountOn = v
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { suNow("/data/adb/ksud feature set kernel_umount ${if (v) 1 else 0}; /data/adb/ksud feature save") }
+                                }
+                            }
+                        })
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("使用软重启代替重启", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        IosSwitch(checked = softRebootOn, onCheckedChange = { v ->
+                            softRebootOn = v
+                            runCatching { appCtx.getSharedPreferences("settings", 0).edit().putBoolean("soft_reboot", v).apply() }
+                        })
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("防止设备标记", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        IosSwitch(checked = drmHideOn, onCheckedChange = { v ->
+                            drmHideOn = v
+                            runCatching { appCtx.getSharedPreferences("settings", 0).edit().putBoolean("drm_hide", v).apply() }
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        suNow(if (v)
+                                            "echo 1 > /data/adb/.xy_drm_hide; mkdir -p /data/adb/service.d; printf '#!/system/bin/sh\\n[ -f /data/adb/.xy_drm_hide ] || exit 0\\nmount | grep -q \" /data/vendor/mediadrm \" || { mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; setprop ctl.restart drm 2>/dev/null; }\\n' > /data/adb/service.d/xy_drm_hide.sh; chmod 755 /data/adb/service.d/xy_drm_hide.sh; mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; setprop ctl.restart drm 2>/dev/null"
+                                        else
+                                            "rm -f /data/adb/.xy_drm_hide /data/adb/service.d/xy_drm_hide.sh; umount /data/vendor/mediadrm 2>/dev/null; setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; setprop ctl.restart drm 2>/dev/null")
+                                    }
+                                }
+                                showIosToast(if (v) "DRM 目录已隐藏（重启后自动恢复）" else "DRM 目录已恢复")
                             }
                         })
                     }
@@ -844,7 +895,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
                         pickConfirmOk = "重启"; pickConfirmAccentWord = "重启"; pickConfirmAccentColor = 0xFF007AFF
                         pickConfirm = "重启完全生效" to {
-                            uiScope.launch { withContext(Dispatchers.IO) { runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() } } }
+                            uiScope.launch { withContext(Dispatchers.IO) { rebootMaybeSoft(appCtx) } }
                         }
                     }
                     termDrawerConfirm = {
@@ -1112,7 +1163,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 pendingKernelRestart = false
                 uiScope.launch {
                     withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                        rebootMaybeSoft(appCtx)
                     }
                 }
             }
@@ -2892,7 +2943,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     pickConfirm = "重启完全生效" to {
                                         uiScope.launch {
                                             withContext(Dispatchers.IO) {
-                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                                                rebootMaybeSoft(appCtx)
                                             }
                                         }
                                     }
@@ -4538,7 +4589,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     pickConfirm = displayName + " 完成" to {
                                                         uiScope.launch {
                                                             withContext(Dispatchers.IO) {
-                                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                                                                rebootMaybeSoft(appCtx)
                                                             }
                                                         }
                                                     }
@@ -4684,7 +4735,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     pickConfirm = "重启完全生效" to {
                                                         uiScope.launch {
                                                             withContext(Dispatchers.IO) {
-                                                                runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                                                                rebootMaybeSoft(appCtx)
                                                             }
                                                         }
                                                     }
@@ -6455,7 +6506,7 @@ updScope.launch {
                 pendingRestart = false
                 updScope.launch {
                     withContext(Dispatchers.IO) {
-                        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "reboot")).waitFor() }
+                        rebootMaybeSoft(updCtx)
                     }
                 }
             }
@@ -7462,82 +7513,6 @@ updScope.launch {
                                     modifier = Modifier.fillMaxWidth()
                                         .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
                                         .clickable {
-                                            softReboot = !softReboot
-                                            navCtx.getSharedPreferences("settings", 0).edit()
-                                                .putBoolean("soft_reboot", softReboot).apply()
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "使用软重启代替重启\n安装、更新或开关模块时使用软重启代替完整重启",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(text = "开", fontSize = 12.sp,
-                                            color = if (softReboot) Color.White else Color(0xFF5A5A5E))
-                                        Text(text = " | ", fontSize = 12.sp, color = Color(0xFF5A5A5E))
-                                        Text(text = "关", fontSize = 12.sp,
-                                            color = if (softReboot) Color(0xFF5A5A5E) else Color.White)
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "防止设备标记\n隐藏 Widevine 设备证书，阻止游戏通过 DRM 设备 ID 识别本机（重启自动恢复）",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(text = "开", fontSize = 12.sp,
-                                            color = if (drmHide) Color.White else Color(0xFF5A5A5E),
-                                            modifier = Modifier.clickable {
-                                                drmHide = true
-                                                navCtx.getSharedPreferences("settings", 0).edit().putBoolean("drm_hide", true).apply()
-                                                Thread {
-                                                    runCatching {
-                                                        ProcessBuilder(suBin(), "-c",
-                                                            "echo 1 > /data/adb/.xy_drm_hide; " +
-                                                                "mkdir -p /data/adb/service.d; " +
-                                                                "printf '#!/system/bin/sh\\n[ -f /data/adb/.xy_drm_hide ] || exit 0\\nmount | grep -q \" /data/vendor/mediadrm \" || { mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; setprop ctl.restart drm 2>/dev/null; }\\n' > /data/adb/service.d/xy_drm_hide.sh; " +
-                                                                "chmod 755 /data/adb/service.d/xy_drm_hide.sh; " +
-                                                                "mount -t tmpfs -o mode=000 tmpfs /data/vendor/mediadrm 2>/dev/null; " +
-                                                                "setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; " +
-                                                                "setprop ctl.restart drm 2>/dev/null").redirectErrorStream(true).start().waitFor()
-                                                    }
-                                                }.start()
-                                                android.widget.Toast.makeText(navCtx, "DRM 目录已隐藏（重启后自动恢复）", android.widget.Toast.LENGTH_SHORT).show()
-                                            })
-                                        Text(text = " | ", fontSize = 12.sp, color = Color(0xFF5A5A5E))
-                                        Text(text = "关", fontSize = 12.sp,
-                                            color = if (drmHide) Color(0xFF5A5A5E) else Color.White,
-                                            modifier = Modifier.clickable {
-                                                drmHide = false
-                                                navCtx.getSharedPreferences("settings", 0).edit().putBoolean("drm_hide", false).apply()
-                                                Thread {
-                                                    runCatching {
-                                                        ProcessBuilder(suBin(), "-c",
-                                                            "rm -f /data/adb/.xy_drm_hide /data/adb/service.d/xy_drm_hide.sh; " +
-                                                                "umount /data/vendor/mediadrm 2>/dev/null; " +
-                                                                "setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; " +
-                                                                "setprop ctl.restart drm 2>/dev/null").redirectErrorStream(true).start().waitFor()
-                                                    }
-                                                }.start()
-                                                android.widget.Toast.makeText(navCtx, "DRM 目录已恢复", android.widget.Toast.LENGTH_SHORT).show()
-                                            })
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable {
                                             writeFpsLog(navCtx, "点击: 显示帧率 " + if (fpsShow) "关" else "开")
                                             fpsShow = !fpsShow
                                             navCtx.getSharedPreferences("settings", 0).edit()
@@ -7616,54 +7591,6 @@ updScope.launch {
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(text = "打开", fontSize = 12.sp, color = Color(0xFF0A84FF))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable {
-                                            selinuxHide = !selinuxHide
-                                            setFeature("selinux_hide", selinuxHide)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "隐藏 SELinux 修改\n阻止应用检测 SELinux 修改",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(text = "开", fontSize = 12.sp,
-                                            color = if (selinuxHide) Color.White else Color(0xFF5A5A5E))
-                                        Text(text = " | ", fontSize = 12.sp, color = Color(0xFF5A5A5E))
-                                        Text(text = "关", fontSize = 12.sp,
-                                            color = if (selinuxHide) Color(0xFF5A5A5E) else Color.White)
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(Color(0x33FFFFFF), SmoothCornerShape(8.dp))
-                                        .clickable {
-                                            kernelUmount = !kernelUmount
-                                            setFeature("kernel_umount", kernelUmount)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "卸载模块（内核级）\n在内核给需要的应用卸载模块",
-                                        fontSize = 11.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(text = "开", fontSize = 12.sp,
-                                            color = if (kernelUmount) Color.White else Color(0xFF5A5A5E))
-                                        Text(text = " | ", fontSize = 12.sp, color = Color(0xFF5A5A5E))
-                                        Text(text = "关", fontSize = 12.sp,
-                                            color = if (kernelUmount) Color(0xFF5A5A5E) else Color.White)
-                                    }
                                 }
                             }
                         }
@@ -10292,192 +10219,6 @@ private fun rememberModBanner(moduleId: String, banner: String): androidx.compos
     return bmp
 }
 
-// ===== 开机动画（关于弹窗开关）=====
-private const val BOOTANIM_ROOT = "/data/adb/bootanimation_sw"
-private const val BOOTANIM_ZIP_PATH = "/data/adb/bootanimation_sw/custom.zip"
-private const val BOOTANIM_BAK_DIR = "/data/adb/bootanimation_sw/backup"
-private const val BOOTANIM_SCRIPT = "/data/adb/post-fs-data.d/99-bootanim.sh"
-
-private fun bootShellQ(s: String) = "'" + s.replace("'", "'\\''") + "'"
-
-private fun writeSuFile(path: String, content: String) {
-    runCatching {
-        val b64 = android.util.Base64.encodeToString(content.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-        suNow("mkdir -p " + bootShellQ(path.substringBeforeLast('/')) + " ; echo " + bootShellQ(b64) + " | base64 -d > " + bootShellQ(path))
-    }
-}
-
-internal fun bootAnimPaths(): List<String> {
-    val script = "for d in /system/media /product/media /system_ext/media /odm/media /vendor/media /oem/media /preload/media /my_product/media /my_bigball/media /my_heytap/media /apex/com.android.bootanimation/etc; do for f in \"\$d\"/bootanimation*.zip; do [ -f \"\$f\" ] && echo \"\$f\"; done; done"
-    val out = runCatching { suNow(script) }.getOrDefault("")
-    val list = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    if (list.isNotEmpty()) return list
-    val out2 = runCatching { suNow("find /system /product /system_ext /odm /vendor /oem /preload /my_product /my_bigball /my_heytap -name 'bootanimation*.zip' 2>/dev/null") }.getOrDefault("")
-    return out2.lines().map { it.trim() }.filter { it.isNotEmpty() }
-}
-
-private fun bootAnimFrame(w: Int, h: Int, logo: android.graphics.Bitmap): ByteArray {
-    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bmp)
-    val tw = (w * 0.58f).toInt().coerceAtLeast(1)
-    val th = (tw.toLong() * logo.height / logo.width).toInt().coerceAtLeast(1)
-    val x = (w - tw) / 2
-    val y = (h - th) / 2
-    c.drawBitmap(logo, null, android.graphics.Rect(x, y, x + tw, y + th), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-    val bo = java.io.ByteArrayOutputStream()
-    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo)
-    bmp.recycle()
-    return bo.toByteArray()
-}
-
-private fun bootAnimBuildZip(orig: ByteArray, logo: android.graphics.Bitmap): ByteArray? {
-    return runCatching {
-        val entries = LinkedHashMap<String, ByteArray>()
-        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(orig)).use { zin ->
-            while (true) {
-                val e = zin.nextEntry ?: break
-                if (e.isDirectory) continue
-                entries[e.name] = zin.readBytes()
-            }
-        }
-        val descBytes = entries["desc.txt"] ?: return@runCatching null
-        val desc = String(descBytes, Charsets.UTF_8)
-        val first = desc.lines().firstOrNull { it.isNotBlank() }?.trim()?.split(Regex("\\s+")) ?: return@runCatching null
-        val w = first.getOrNull(0)?.toIntOrNull() ?: return@runCatching null
-        val h = first.getOrNull(1)?.toIntOrNull() ?: return@runCatching null
-        if (w <= 0 || h <= 0) return@runCatching null
-        // 帧内容全部替换为「透明底 + 居中 logo」；desc.txt、帧名/数量/顺序、audio.wav/trim.txt 原样 → 时长不变
-        val framePng = bootAnimFrame(w, h, logo)
-        val out = LinkedHashMap<String, ByteArray>()
-        for ((name, data) in entries) {
-            val lower = name.lowercase()
-            val isFrame = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
-            out[name] = if (name == "desc.txt") data else if (isFrame) framePng else data
-        }
-        val bos = java.io.ByteArrayOutputStream()
-        java.util.zip.ZipOutputStream(bos).use { zos ->
-            for ((name, data) in out) {
-                val e = java.util.zip.ZipEntry(name)
-                e.method = java.util.zip.ZipEntry.STORED
-                e.size = data.size.toLong()
-                e.compressedSize = data.size.toLong()
-                e.crc = java.util.zip.CRC32().apply { update(data) }.value
-                zos.putNextEntry(e)
-                zos.write(data)
-                zos.closeEntry()
-            }
-        }
-        bos.toByteArray()
-    }.getOrNull()
-}
-
-internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = withContext(Dispatchers.IO) {
-    val dbg = StringBuilder()
-    fun lg(m: String) { dbg.append(m).append('\n') }
-    fun finish(ok: Boolean): Boolean {
-        try {
-            java.io.File(ctx.cacheDir, "bootanim_log.txt").writeText(dbg.toString() + "RESULT=" + ok + "\n")
-            lg("RESULT=" + ok)
-            // 另外拷贝一份到 /sdcard/Download 方便查看
-            suNow("mkdir -p /sdcard/Download ; cp -f " + bootShellQ(java.io.File(ctx.cacheDir, "bootanim_log.txt").absolutePath) + " /sdcard/Download/bootanim_log.txt 2>/dev/null")
-        } catch (t: Throwable) {}
-        return ok
-    }
-    val ok = runCatching {
-        val paths = bootAnimPaths()
-        lg("paths=" + paths)
-        if (paths.isEmpty()) return@runCatching false
-        // 1) 先备份原文件（已备份过就不覆盖，保留最初的原版）
-        val listSb = StringBuilder()
-        for (p in paths) {
-            val bak = BOOTANIM_BAK_DIR + "/" + p.replace('/', '_')
-            runCatching { suNow("mkdir -p " + bootShellQ(BOOTANIM_BAK_DIR) + " ; [ -f " + bootShellQ(bak) + " ] || cp -f " + bootShellQ(p) + " " + bootShellQ(bak)) }
-            listSb.append(p).append('\n')
-        }
-        writeSuFile(BOOTANIM_BAK_DIR + "/list.txt", listSb.toString())
-        // 2) 读原 zip → 生成新 zip（尺寸/帧数/fps/part 全部来自原 zip）
-        val orig = ProcessBuilder(suBin(), "-c", "cat " + bootShellQ(paths[0])).start().inputStream.use { it.readBytes() }
-        lg("origSize=" + orig.size)
-        if (orig.isEmpty()) return@runCatching false
-        val origDesc = runCatching {
-            var d: ByteArray? = null
-            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(orig)).use { z ->
-                while (true) { val e = z.nextEntry ?: break; if (e.name == "desc.txt") { d = z.readBytes(); break } }
-            }
-            d ?: ByteArray(0)
-        }.getOrDefault(ByteArray(0))
-        if (origDesc.isEmpty()) return@runCatching false
-        val logo = ctx.assets.open("boot_logo.png").use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching false
-        val newZip = bootAnimBuildZip(orig, logo)
-        lg("newZip=" + (newZip?.size ?: -1))
-        if (newZip == null) return@runCatching false
-        // 校验新 zip：能读、desc.txt 与原一致、条目名集合一致、帧能解码 → 不通过就不写（防止开机动画坏掉）
-        val zipOk = runCatching {
-            val origNames = HashSet<String>()
-            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(orig)).use { z ->
-                while (true) { val e = z.nextEntry ?: break; if (!e.isDirectory) origNames.add(e.name) }
-            }
-            val newNames = HashSet<String>()
-            var descOk = false
-            var frameOk = false
-            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(newZip)).use { z ->
-                while (true) {
-                    val e = z.nextEntry ?: break
-                    if (e.isDirectory) continue
-                    newNames.add(e.name)
-                    val d = z.readBytes()
-                    if (e.name == "desc.txt") descOk = d.contentEquals(origDesc)
-                    if (e.name.endsWith(".png", true) || e.name.endsWith(".jpg", true)) {
-                        if (android.graphics.BitmapFactory.decodeByteArray(d, 0, d.size) != null) frameOk = true
-                    }
-                }
-            }
-            descOk && frameOk && newNames == origNames
-        }.getOrDefault(false)
-        lg("zipOk=" + zipOk)
-        if (!zipOk) return@runCatching false
-        val cf = java.io.File(ctx.cacheDir, "bootanimation_custom.zip")
-        cf.writeBytes(newZip)
-        // 3) 写入 /data/adb + post-fs-data 挂载脚本（不改 /system）
-        runCatching { suNow("mkdir -p " + bootShellQ(BOOTANIM_ROOT)) }
-        runCatching { suNow("cp -f " + bootShellQ(cf.absolutePath) + " " + bootShellQ(BOOTANIM_ZIP_PATH) + " ; chmod 644 " + bootShellQ(BOOTANIM_ZIP_PATH)) }
-        val ctxLine = runCatching {
-            Regex("u:object_r:[^\\s]+").find(suNow("ls -Z " + bootShellQ(paths[0])))?.value ?: ""
-        }.getOrDefault("")
-        lg("ctx=" + ctxLine)
-        if (ctxLine.isNotEmpty()) runCatching { suNow("chcon " + bootShellQ(ctxLine) + " " + bootShellQ(BOOTANIM_ZIP_PATH)) }
-        val sb = StringBuilder("#!/system/bin/sh\nSRC=" + BOOTANIM_ZIP_PATH + "\n[ -f \"\$SRC\" ] || exit 0\n")
-        for (p in paths) sb.append("mount --bind \"\$SRC\" \"").append(p).append("\" 2>/dev/null\n")
-        writeSuFile(BOOTANIM_SCRIPT, sb.toString())
-        runCatching { suNow("chmod 755 " + bootShellQ(BOOTANIM_SCRIPT)) }
-        // 同时立刻挂一次（这样软重启也能看到新动画；下次开机由 post-fs-data 脚本再挂）
-        for (p in paths) {
-            runCatching { suNow("mount --bind " + bootShellQ(BOOTANIM_ZIP_PATH) + " " + bootShellQ(p) + " 2>/dev/null") }
-        }
-        true
-    }.getOrDefault(false)
-    if (!ok) {
-        // 失败：别留下坏的挂载/zip（否则下次开机就只剩 Android 动画），恢复原样
-        runCatching {
-            suNow("rm -f " + bootShellQ(BOOTANIM_SCRIPT) + " " + bootShellQ(BOOTANIM_ZIP_PATH))
-        }
-    }
-    finish(ok)
-}
-
-internal suspend fun bootAnimRestore(ctx: android.content.Context): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
-        val list = runCatching { suNow("cat " + bootShellQ(BOOTANIM_BAK_DIR + "/list.txt") + " 2>/dev/null") }.getOrDefault("")
-        for (p in list.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
-            val bak = BOOTANIM_BAK_DIR + "/" + p.replace('/', '_')
-            // 把备份写回原位置（只读分区会失败，没关系：移除挂载后系统原文件依旧是原样）
-            runCatching { suNow("cp -f " + bootShellQ(bak) + " " + bootShellQ(p) + " 2>/dev/null") }
-        }
-        runCatching { suNow("rm -f " + bootShellQ(BOOTANIM_SCRIPT) + " " + bootShellQ(BOOTANIM_ZIP_PATH)) }
-        true
-    }.getOrDefault(false)
-}
-
 // QQ 头像变更计数（卡密登录成功后 +1，胶囊图标据此刷新）
 var qqHotTick by androidx.compose.runtime.mutableIntStateOf(0)
 
@@ -12790,6 +12531,14 @@ internal fun writeFpsLog(ctx: android.content.Context, msg: String) {
             java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
                 .format(java.util.Date()) + " " + msg + "\n"
         )
+    } catch (t: Throwable) {}
+}
+
+/** 重启：设置里开了「使用软重启代替重启」就 ctl.restart zygote，否则完整重启 */
+internal fun rebootMaybeSoft(ctx: android.content.Context) {
+    try {
+        val soft = ctx.getSharedPreferences("settings", 0).getBoolean("soft_reboot", false)
+        Runtime.getRuntime().exec(arrayOf(suBin(), "-c", if (soft) "setprop ctl.restart zygote" else "reboot")).waitFor()
     } catch (t: Throwable) {}
 }
 
