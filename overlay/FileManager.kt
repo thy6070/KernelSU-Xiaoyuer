@@ -10385,6 +10385,10 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
         for (p in paths) sb.append("mount --bind \"\$SRC\" \"").append(p).append("\" 2>/dev/null\n")
         writeSuFile(BOOTANIM_SCRIPT, sb.toString())
         runCatching { suNow("chmod 755 " + bootShellQ(BOOTANIM_SCRIPT)) }
+        // 同时立刻挂一次（这样软重启也能看到新动画；下次开机由 post-fs-data 脚本再挂）
+        for (p in paths) {
+            runCatching { suNow("mount --bind " + bootShellQ(BOOTANIM_ZIP_PATH) + " " + bootShellQ(p) + " 2>/dev/null") }
+        }
         true
     }.getOrDefault(false)
 }
