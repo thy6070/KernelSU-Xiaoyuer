@@ -10074,7 +10074,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
             }
             .shadow(24.dp, SmoothCornerShape(20.dp), clip = false,
-                ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
             .clip(SmoothCornerShape(20.dp))
             .background(Color.White)
             .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
