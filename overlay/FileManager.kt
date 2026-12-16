@@ -3428,11 +3428,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val isDirCm = longPressIsDir
             val cmName = cmPath.substringAfterLast('/')
             val densCm = androidx.compose.ui.platform.LocalDensity.current
+            // 打开/关闭动画量提到 Box 外面：遮罩也按它淡入淡出（取消时原地渐隐，不突兀、不跳动）
+            val cmScale = remember { androidx.compose.animation.core.Animatable(0.45f) }
+            val cmAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
             Box(modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
                     // 压暗除「被长按的那一行」以外的区域（那一行保持原样、不变暗）
-                    val dim = Color(0x33000000)
+                    val dim = Color(0x33000000).copy(alpha = 0.2f * cmAlpha.value)
                     val rY = rowYs[cmPath]
                     val rH = rowHs[cmPath]
                     val loc = IntArray(2)
@@ -3490,8 +3493,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 菜单贴在长按行的分割线附近：优先下方，空间不够则上方，避免遮住放大的行
             // 从长按位置（右下角）展开：scale 0.86 → 1 + 淡入
             // 不做缩放动画（之前会先闪在角落再回中间）：只做淡入，窗口位置稳定后出现
-            val cmScale = remember { androidx.compose.animation.core.Animatable(0.45f) }
-            val cmAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
             LaunchedEffect(Unit) {
                 // 等窗口布局稳定再播（否则会闪一下）
                 kotlinx.coroutines.delay(32)
