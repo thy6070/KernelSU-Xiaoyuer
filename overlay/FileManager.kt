@@ -9893,11 +9893,16 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         } catch (t: Throwable) {}
     }
     // 卡密正确 → 自动验证并收起（不用手动点激活）
-    LaunchedEffect(key) {
-        if (key.isBlank() || busy) return@LaunchedEffect
+    LaunchedEffect(key, qq) {
+        // 没填 QQ 号不允许进入
+        if (key.isBlank() || qq.isBlank()) {
+            if (qq.isBlank() && key.isNotBlank()) msg = "请输入QQ号"
+            return@LaunchedEffect
+        }
+        if (busy) return@LaunchedEffect
         // 短防抖：输入停顿 250ms 即验证（无感）
         kotlinx.coroutines.delay(250)
-        if (key.isBlank() || busy) return@LaunchedEffect
+        if (key.isBlank() || qq.isBlank() || busy) return@LaunchedEffect
         busy = true
         msg = "验证中…"
         val err = withContext(Dispatchers.IO) {
@@ -9928,6 +9933,8 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     val doVerify: () -> Unit = {
         if (busy) {
             // 正在验证，忽略
+        } else if (qq.isBlank()) {
+            msg = "请输入QQ号"
         } else if (key.isBlank()) {
             msg = "请输入卡密"
         } else {
