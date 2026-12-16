@@ -9666,7 +9666,7 @@ private fun BrowserPane(
                             val norm = if (np == "/") "/" else np.trimEnd('/')
                             val isDir = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    suNow("test -d " + "'" + norm.replace("'", "'\\''") + "' && echo y").trim() == "y"
+                                    suNow("test -e " + "'" + norm.replace("'", "'\\''") + "' && echo y").trim() == "y"
                                 }.getOrDefault(false)
                             }
                             if (isDir) {
