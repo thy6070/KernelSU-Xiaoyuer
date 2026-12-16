@@ -4635,7 +4635,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             .animateContentSize(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                             .graphicsLayer { alpha = listAlpha.value }
                     ) {
-                        items(pickList.size, key = { pickList[it] }) { i ->
+                        // key 用 索引+名称：不同应用可能同名，只用名称会 Duplicate key 直接崩
+                        items(pickList.size, key = { i -> "$i:" + pickList[i] }) { i ->
                             val item = pickList[i]
                             val icon = uiPickerIcons?.getOrNull(i)
                             // 和文件管理器一致的入场：从小到大(0.9→1) + 淡入 + 模糊(3dp→0)，逐行错开
