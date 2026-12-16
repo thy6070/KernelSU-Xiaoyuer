@@ -9886,6 +9886,11 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             ""
         }
         if (saved.isNotEmpty() && key.isEmpty()) key = saved
+        // 已保存的 QQ 号也带出来
+        try {
+            val pk = ctx.getSharedPreferences("yx_mode", 0).getString("qq", "") ?: ""
+            if (pk.isNotEmpty() && qq.isEmpty()) qq = pk
+        } catch (t: Throwable) {}
     }
     // 卡密正确 → 自动验证并收起（不用手动点激活）
     LaunchedEffect(key) {
@@ -9901,7 +9906,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         busy = false
         if (err == null) {
             try {
-                ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).apply()
+                ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply()
             } catch (t: Throwable) {}
             try {
                 java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim())
@@ -9934,7 +9939,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 }
                 busy = false
                 if (err == null) {
-                    try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).apply() } catch (t: Throwable) {}
+                    try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply() } catch (t: Throwable) {}
                     try { java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim()) } catch (t: Throwable) {}
                     try {
                         val k = key.trim().replace("'", "'\\''")
