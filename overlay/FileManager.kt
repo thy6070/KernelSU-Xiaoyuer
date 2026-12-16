@@ -1093,6 +1093,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         // 全局粒子层（和页面同父，zIndex 才生效；之前在外面被盖住了）
         DustLayer(rowXs, rowYs, rowHs)   // 全局粒子层：行消失后粒子继续飘、继续淡化（位置实时取）
+        IosToastHost()                    // iOS 风格轻提示
 
         Box(
             modifier = Modifier
@@ -3772,32 +3773,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 } else {
                     items.add(CmItem("分享") { cmFile("share") })
                 }
-                // 顶部单独一行：显示完整路径，点一下复制路径
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clickable {
-                            try {
-                                val cbm = appCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", cmPath))
-                                android.widget.Toast.makeText(appCtx, "路径已复制", android.widget.Toast.LENGTH_SHORT).show()
-                            } catch (t: Throwable) {}
-                            ctxMenuClosing = true
-                        }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        cmPath,
-                        modifier = Modifier.weight(1f),
-                        fontSize = 12.sp,
-                        color = Color(0xFF8E8E93),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 items.forEachIndexed { i, it ->
                     Row(
                         modifier = Modifier
@@ -9693,10 +9668,19 @@ private fun BrowserPane(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = parent != path) {
-                if (multiMode) { multiMode = false; onMultiDeselect("") }
-                else onNavigate(parent)
-            }
+                .combinedClickable(
+                    onClick = {
+                        if (multiMode) { multiMode = false; onMultiDeselect("") }
+                        else if (parent != path) onNavigate(parent)
+                    },
+                    onLongClick = {
+                        try {
+                            val cbm = paneCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
+                            showIosToast("已复制该路径")
+                        } catch (t: Throwable) {}
+                    }
+                )
                 // 高度贴着文字：比 17sp 文字略高一点（不再是 12dp 上下留白）
                 .padding(horizontal = 14.dp, vertical = 3.dp)
                 .heightIn(min = 30.dp),
@@ -10104,6 +10088,51 @@ private fun rememberModBanner(moduleId: String, banner: String): androidx.compos
         }
     }
     return bmp
+}
+
+// iOS 风格轻提示（深色胶囊、顶部居中、淡入淡出）
+object IosToastState {
+    var msg by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var tick by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+private fun showIosToast(m: String) {
+    IosToastState.msg = m
+    IosToastState.tick++
+}
+
+@androidx.compose.runtime.Composable
+private fun IosToastHost() {
+    val text = IosToastState.msg ?: return
+    val ap = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(IosToastState.tick) {
+        ap.snapTo(0f)
+        ap.animateTo(1f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    androidx.compose.runtime.LaunchedEffect(IosToastState.tick, text) {
+        kotlinx.coroutines.delay(1500)
+        ap.animateTo(0f, tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        if (IosToastState.msg == text) IosToastState.msg = null
+    }
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier.fillMaxSize().zIndex(200f),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .padding(top = 64.dp)
+                .graphicsLayer {
+                    val v = ap.value
+                    alpha = v
+                    scaleX = 0.92f + 0.08f * v
+                    scaleY = 0.92f + 0.08f * v
+                }
+                .background(Color(0xE61C1C1E), SmoothCornerShape(22.dp))
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
 }
 
 object DustState {
