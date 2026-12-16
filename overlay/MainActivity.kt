@@ -280,6 +280,7 @@ class MainActivity : ComponentActivity() {
                                                 "module" -> navigator.push(Route.Module)
                                                 "settings" -> navigator.push(Route.Settings)
                                                 "install" -> navigator.push(Route.Install)
+                                                "about" -> navigator.push(Route.About)
                                             }
                                         }
                                     )

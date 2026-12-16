@@ -1021,7 +1021,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
                 openSusfsPicker()
             },
-            onOpenAbout = { showDopamine = false },
+            onOpenAbout = { showDopamine = false; onNavigate("about") },
             onFlashKernel = { kernelChoice = true }
         )
     }
@@ -5818,8 +5818,6 @@ private fun DopamineScreen(
         }.getOrDefault(false)
         android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " kernelVer=" + me.weishu.kernelsu.Natives.version + " embeddedKo=" + embedded + " mismatch=" + verMismatch)
     }
-    // 重启用户空间 弹窗
-    var rebootMenu by remember { mutableStateOf(false) }
     // SUSFS 状态：ksud susfs status（SukiSU ksud 才有这个命令）
     var susfsText by remember { mutableStateOf("SUSFS：检测中…") }
     var susfsEnabled by remember { mutableStateOf(false) }
@@ -5856,28 +5854,6 @@ private fun DopamineScreen(
         }?.trim()
         susfsText = if (susfsEnabled) "SUSFS：正常" + (if (!verLine.isNullOrBlank()) " · " + verLine else "") else "SUSFS：失效"
         android.util.Log.e("XY", "susfs status raw=[" + r.take(80) + "] enabled=" + susfsEnabled + " version=[" + ver.take(80) + "]")
-    }
-    // 重启用户空间 弹窗
-    if (rebootMenu) {
-        RebootMenuDialog(
-            entries = listOf(
-                "重启" to "reboot",
-                "软重启" to "setprop ctl.restart zygote",
-                "重启到 Recovery" to "reboot recovery",
-                "重启到 Bootloader" to "reboot bootloader",
-                "重启到 Download" to "reboot download",
-                "重启到 EDL" to "reboot edl"
-            ),
-            onDismiss = { rebootMenu = false },
-            onPick = { cmd ->
-                rebootMenu = false
-                doScope.launch {
-                    withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor() }
-                    }
-                }
-            }
-        )
     }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
@@ -5965,7 +5941,7 @@ private fun DopamineScreen(
                 // 完整改机型：先只加 UI，功能之后再说
                 DopamineRow(Icons.Outlined.Smartphone, "完整改机型", true) { }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Outlined.Refresh, "重启用户空间", false) { rebootMenu = true }
+                DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
         }
         // 底部固定：更新行出现/消失不推上面的内容
@@ -14447,78 +14423,6 @@ private fun KernelChoiceDialog(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Text("取消", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
-                }
-            }
-        }
-    }
-}
-
-// 重启用户空间 菜单弹窗
-@androidx.compose.runtime.Composable
-private fun RebootMenuDialog(
-    entries: List<Pair<String, String>>,
-    onDismiss: () -> Unit,
-    onPick: (String) -> Unit
-) {
-    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside = false,
-            dismissOnBackPress = true,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        val popView = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.foundation.layout.Column(
-                modifier = Modifier
-                    .width(240.dp)
-                    .graphicsLayer {
-                        scaleX = pop.value; scaleY = pop.value
-                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
-                    }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                    .clip(SmoothCornerShape(20.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
-            ) {
-                Text(
-                    "重启至？",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1C1C1E),
-                    textAlign = TextAlign.Center
-                )
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                entries.forEach { (label, cmd) ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(42.dp).clickable { onPick(cmd) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .clickable { onDismiss() },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text("取消", fontSize = 15.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
             }
         }
