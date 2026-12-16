@@ -10736,10 +10736,8 @@ private fun FsRow(
             )
             condensing -> {
                 dissolveAlpha.snapTo(0f)
-                // 和消散完全反向（时间镜像）：
-                // 消散 = 0~720ms Linear 淡出，之后粒子继续飞到 1500ms
-                // 反向 = 0~780ms 行保持透明，780~1500ms 再 Linear 淡入（等粒子飞回来）
-                kotlinx.coroutines.delay(780)
+                // 等粒子全部飞回（1.5s）后，再开始逐渐显示这一行
+                kotlinx.coroutines.delay(1500)
                 dissolveAlpha.animateTo(
                     1f, tween(720, easing = androidx.compose.animation.core.LinearEasing)
                 )
