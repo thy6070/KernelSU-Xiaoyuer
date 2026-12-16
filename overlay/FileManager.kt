@@ -3772,6 +3772,32 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 } else {
                     items.add(CmItem("分享") { cmFile("share") })
                 }
+                // 顶部单独一行：显示完整路径，点一下复制路径
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clickable {
+                            try {
+                                val cbm = appCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cbm.setPrimaryClip(android.content.ClipData.newPlainText("path", cmPath))
+                                android.widget.Toast.makeText(appCtx, "路径已复制", android.widget.Toast.LENGTH_SHORT).show()
+                            } catch (t: Throwable) {}
+                            ctxMenuClosing = true
+                        }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        cmPath,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp,
+                        color = Color(0xFF8E8E93),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 items.forEachIndexed { i, it ->
                     Row(
                         modifier = Modifier
