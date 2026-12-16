@@ -14261,10 +14261,8 @@ private fun KernelChoiceDialog(
     onDirect: () -> Unit,
     onPatch: () -> Unit
 ) {
-    val popView = androidx.compose.ui.platform.LocalView.current
     val kcScale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.84f) }
     val kcAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         kcScale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f))
     }
@@ -14278,6 +14276,8 @@ private fun KernelChoiceDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val popView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -14360,9 +14360,7 @@ private fun RebootMenuDialog(
     onPick: (String) -> Unit
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
-    val popView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { applyImmersiveToDialog(popView) }
         pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
     androidx.compose.ui.window.Dialog(
@@ -14374,6 +14372,8 @@ private fun RebootMenuDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val popView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
             contentAlignment = Alignment.Center
@@ -14431,10 +14431,8 @@ private fun KernelKoDialog(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit
 ) {
-    val popView = androidx.compose.ui.platform.LocalView.current
     val kkScale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.84f) }
     val kkAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         kkScale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f))
     }
@@ -14448,6 +14446,8 @@ private fun KernelKoDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val popView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -14526,9 +14526,7 @@ private fun KernelPathDialog(
     onOk: () -> Unit
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
-    val popView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { applyImmersiveToDialog(popView) }
         pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
     androidx.compose.ui.window.Dialog(
@@ -14540,6 +14538,8 @@ private fun KernelPathDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val popView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(popView) } }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
             contentAlignment = Alignment.Center
@@ -14617,19 +14617,6 @@ fun AppConfirmDialog(
     onOk: () -> Unit
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
-    val popView = androidx.compose.ui.platform.LocalView.current
-    // 动画：之前删玻璃时把这段一起删了，pop 停在 0.92 → alpha 恒为 0，弹窗内容看不见
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching {
-            val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-            w?.setLayout(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        applyImmersiveToDialog(popView)
-        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { },
         properties = androidx.compose.ui.window.DialogProperties(
@@ -14639,6 +14626,19 @@ fun AppConfirmDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val popView = androidx.compose.ui.platform.LocalView.current
+        // 动画：之前删玻璃时把这段一起删了，pop 停在 0.92 → alpha 恒为 0，弹窗内容看不见
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            runCatching {
+                val w = (popView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                w?.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            applyImmersiveToDialog(popView)
+            pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxSize()
