@@ -343,6 +343,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     }
     // 卡密登录：底部半屏面板（未激活时首次自动弹出，之后从胶囊导航可再次打开）
     var showCardSheet by remember { mutableStateOf(false) }
+    // 关于弹窗 + 修改开机动画开关（默认开）
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var bootAnimOn by remember { mutableStateOf(true) }
+    // 开机动画：默认开启（首次应用前会先备份原文件）
+    LaunchedEffect(Unit) {
+        runCatching {
+            bootAnimOn = appCtx.getSharedPreferences("yx_mode", 0).getBoolean("bootanim_enabled", true)
+            if (bootAnimOn) withContext(Dispatchers.IO) { bootAnimApply(appCtx) }
+        }
+    }
     // 启动清理：撤销回收站里超过 1 天的备份（避免占用空间）
     LaunchedEffect(Unit) {
         // 先让首屏渲染完再清理（之前一启动就排 su，容易和首屏抢 → 看起来卡死）
@@ -431,6 +441,72 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             DialogDim20()
             CardLoginSheet(appCtx) {
                 showCardSheet = false
+            }
+        }
+    }
+
+    // 关于弹窗：第一行「修改开机动画」+ iOS 药丸开关
+    if (showAboutDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showAboutDialog = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnClickOutside = true,
+                dismissOnBackPress = true,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val aboutView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(aboutView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x33000000))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { showAboutDialog = false },
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .width(260.dp)
+                        .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                        .clip(SmoothCornerShape(14.dp))
+                        .background(Color(0xFFF2F2F7))
+                        .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { }
+                ) {
+                    Text(
+                        "关于",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF1C1C1E),
+                        textAlign = TextAlign.Center
+                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("修改开机动画", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        IosSwitch(checked = bootAnimOn, onCheckedChange = { v ->
+                            bootAnimOn = v
+                            runCatching { appCtx.getSharedPreferences("yx_mode", 0).edit().putBoolean("bootanim_enabled", v).apply() }
+                            scope.launch {
+                                val ok = if (v) bootAnimApply(appCtx) else bootAnimRestore(appCtx)
+                                showIosToast(
+                                    if (v) (if (ok) "已修改开机动画" else "修改失败")
+                                    else (if (ok) "已恢复原开机动画" else "恢复失败")
+                                )
+                            }
+                        })
+                    }
+                }
             }
         }
     }
@@ -1021,7 +1097,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
                 openSusfsPicker()
             },
-            onOpenAbout = { showDopamine = false; onNavigate("about") },
+            onOpenAbout = { showDopamine = false; showAboutDialog = true },
             onFlashKernel = { kernelChoice = true }
         )
     }
@@ -10203,6 +10279,129 @@ private fun rememberModBanner(moduleId: String, banner: String): androidx.compos
     return bmp
 }
 
+// ===== 开机动画（关于弹窗开关）=====
+private const val BOOTANIM_ROOT = "/data/adb/bootanimation_sw"
+private const val BOOTANIM_ZIP_PATH = "/data/adb/bootanimation_sw/custom.zip"
+private const val BOOTANIM_BAK_DIR = "/data/adb/bootanimation_sw/backup"
+private const val BOOTANIM_SCRIPT = "/data/adb/post-fs-data.d/99-bootanim.sh"
+
+private fun bootShellQ(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+private fun writeSuFile(path: String, content: String) {
+    runCatching {
+        val b64 = android.util.Base64.encodeToString(content.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        suNow("mkdir -p " + bootShellQ(path.substringBeforeLast('/')) + " ; echo " + bootShellQ(b64) + " | base64 -d > " + bootShellQ(path))
+    }
+}
+
+internal fun bootAnimPaths(): List<String> {
+    val script = "for d in /system/media /product/media /system_ext/media /odm/media /vendor/media /oem/media /preload/media /my_product/media /my_bigball/media /my_heytap/media /apex/com.android.bootanimation/etc; do for f in \"\$d\"/bootanimation*.zip; do [ -f \"\$f\" ] && echo \"\$f\"; done; done"
+    val out = runCatching { suNow(script) }.getOrDefault("")
+    val list = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (list.isNotEmpty()) return list
+    val out2 = runCatching { suNow("find /system /product /system_ext /odm /vendor /oem /preload /my_product /my_bigball /my_heytap -name 'bootanimation*.zip' 2>/dev/null") }.getOrDefault("")
+    return out2.lines().map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+private fun bootAnimFrame(w: Int, h: Int, logo: android.graphics.Bitmap): ByteArray {
+    val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val tw = (w * 0.58f).toInt().coerceAtLeast(1)
+    val th = (tw.toLong() * logo.height / logo.width).toInt().coerceAtLeast(1)
+    val x = (w - tw) / 2
+    val y = (h - th) / 2
+    c.drawBitmap(logo, null, android.graphics.Rect(x, y, x + tw, y + th), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    val bo = java.io.ByteArrayOutputStream()
+    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo)
+    bmp.recycle()
+    return bo.toByteArray()
+}
+
+private fun bootAnimBuildZip(orig: ByteArray, logo: android.graphics.Bitmap): ByteArray? {
+    return runCatching {
+        val entries = LinkedHashMap<String, ByteArray>()
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(orig)).use { zin ->
+            while (true) {
+                val e = zin.nextEntry ?: break
+                if (e.isDirectory) continue
+                entries[e.name] = zin.readBytes()
+            }
+        }
+        val descBytes = entries["desc.txt"] ?: return@runCatching null
+        val desc = String(descBytes, Charsets.UTF_8)
+        val first = desc.lines().firstOrNull { it.isNotBlank() }?.trim()?.split(Regex("\\s+")) ?: return@runCatching null
+        val w = first.getOrNull(0)?.toIntOrNull() ?: return@runCatching null
+        val h = first.getOrNull(1)?.toIntOrNull() ?: return@runCatching null
+        if (w <= 0 || h <= 0) return@runCatching null
+        // 帧内容全部替换为「透明底 + 居中 logo」；desc.txt、帧名/数量/顺序、audio.wav/trim.txt 原样 → 时长不变
+        val framePng = bootAnimFrame(w, h, logo)
+        val out = LinkedHashMap<String, ByteArray>()
+        for ((name, data) in entries) {
+            val lower = name.lowercase()
+            val isFrame = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
+            out[name] = if (name == "desc.txt") data else if (isFrame) framePng else data
+        }
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bos).use { zos ->
+            for ((name, data) in out) {
+                val e = java.util.zip.ZipEntry(name)
+                e.method = java.util.zip.ZipEntry.STORED
+                e.size = data.size.toLong()
+                e.crc = java.util.zip.CRC32().apply { update(data) }.value
+                zos.putNextEntry(e)
+                zos.write(data)
+                zos.closeEntry()
+            }
+        }
+        bos.toByteArray()
+    }.getOrNull()
+}
+
+internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val paths = bootAnimPaths()
+        if (paths.isEmpty()) return@runCatching false
+        // 1) 先备份原文件（已备份过就不覆盖，保留最初的原版）
+        val listSb = StringBuilder()
+        for (p in paths) {
+            val bak = BOOTANIM_BAK_DIR + "/" + p.replace('/', '_')
+            runCatching { suNow("mkdir -p " + bootShellQ(BOOTANIM_BAK_DIR) + " ; [ -f " + bootShellQ(bak) + " ] || cp -f " + bootShellQ(p) + " " + bootShellQ(bak)) }
+            listSb.append(p).append('\n')
+        }
+        writeSuFile(BOOTANIM_BAK_DIR + "/list.txt", listSb.toString())
+        // 2) 读原 zip → 生成新 zip（尺寸/帧数/fps/part 全部来自原 zip）
+        val orig = ProcessBuilder(suBin(), "-c", "cat " + bootShellQ(paths[0])).start().inputStream.use { it.readBytes() }
+        if (orig.isEmpty()) return@runCatching false
+        val logo = ctx.assets.open("boot_logo.png").use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching false
+        val newZip = bootAnimBuildZip(orig, logo) ?: return@runCatching false
+        val cf = java.io.File(ctx.cacheDir, "bootanimation_custom.zip")
+        cf.writeBytes(newZip)
+        // 3) 写入 /data/adb + post-fs-data 挂载脚本（不改 /system）
+        runCatching { suNow("mkdir -p " + bootShellQ(BOOTANIM_ROOT)) }
+        runCatching { suNow("cp -f " + bootShellQ(cf.absolutePath) + " " + bootShellQ(BOOTANIM_ZIP_PATH) + " ; chmod 644 " + bootShellQ(BOOTANIM_ZIP_PATH)) }
+        val ctxLine = runCatching { suNow("ls -Z " + bootShellQ(paths[0])).trim().split(Regex("\\s+")).getOrNull(2) ?: "" }.getOrDefault("")
+        if (ctxLine.isNotEmpty()) runCatching { suNow("chcon " + bootShellQ(ctxLine) + " " + bootShellQ(BOOTANIM_ZIP_PATH)) }
+        val sb = StringBuilder("#!/system/bin/sh\nSRC=" + BOOTANIM_ZIP_PATH + "\n[ -f \"\$SRC\" ] || exit 0\n")
+        for (p in paths) sb.append("mount --bind \"\$SRC\" \"").append(p).append("\" 2>/dev/null\n")
+        writeSuFile(BOOTANIM_SCRIPT, sb.toString())
+        runCatching { suNow("chmod 755 " + bootShellQ(BOOTANIM_SCRIPT)) }
+        true
+    }.getOrDefault(false)
+}
+
+internal suspend fun bootAnimRestore(ctx: android.content.Context): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val list = runCatching { suNow("cat " + bootShellQ(BOOTANIM_BAK_DIR + "/list.txt") + " 2>/dev/null") }.getOrDefault("")
+        for (p in list.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
+            val bak = BOOTANIM_BAK_DIR + "/" + p.replace('/', '_')
+            // 把备份写回原位置（只读分区会失败，没关系：移除挂载后系统原文件依旧是原样）
+            runCatching { suNow("cp -f " + bootShellQ(bak) + " " + bootShellQ(p) + " 2>/dev/null") }
+        }
+        runCatching { suNow("rm -f " + bootShellQ(BOOTANIM_SCRIPT) + " " + bootShellQ(BOOTANIM_ZIP_PATH)) }
+        true
+    }.getOrDefault(false)
+}
+
 // QQ 头像变更计数（卡密登录成功后 +1，胶囊图标据此刷新）
 var qqHotTick by androidx.compose.runtime.mutableIntStateOf(0)
 
@@ -10217,6 +10416,35 @@ internal suspend fun loadQqAvatar(qq: String): androidx.compose.ui.graphics.Imag
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
         }.getOrNull()
     }
+
+@androidx.compose.runtime.Composable
+private fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "iosSwitch"
+    )
+    val trackColor = androidx.compose.ui.graphics.lerp(Color(0xFFE9E9EB), Color(0xFF34C759), progress)
+    androidx.compose.foundation.layout.Box(
+        modifier = modifier
+            .size(51.dp, 31.dp)
+            .clip(SmoothCornerShape(percent = 50))
+            .background(trackColor)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) { onCheckedChange(!checked) }
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .offset { androidx.compose.ui.unit.IntOffset((20f * progress * density).toInt(), 0) }
+                .padding(2.dp)
+                .size(27.dp)
+                .shadow(2.dp, SmoothCornerShape(percent = 50), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                .background(Color.White, SmoothCornerShape(percent = 50))
+        )
+    }
+}
 
 // iOS 风格轻提示（深色胶囊、顶部居中、淡入淡出）
 object IosToastState {
