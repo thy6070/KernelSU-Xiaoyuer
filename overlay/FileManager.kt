@@ -10351,6 +10351,7 @@ private fun bootAnimBuildZip(orig: ByteArray, logo: android.graphics.Bitmap): By
                 val e = java.util.zip.ZipEntry(name)
                 e.method = java.util.zip.ZipEntry.STORED
                 e.size = data.size.toLong()
+                e.compressedSize = data.size.toLong()
                 e.crc = java.util.zip.CRC32().apply { update(data) }.value
                 zos.putNextEntry(e)
                 zos.write(data)
@@ -10376,14 +10377,48 @@ internal suspend fun bootAnimApply(ctx: android.content.Context): Boolean = with
         // 2) 读原 zip → 生成新 zip（尺寸/帧数/fps/part 全部来自原 zip）
         val orig = ProcessBuilder(suBin(), "-c", "cat " + bootShellQ(paths[0])).start().inputStream.use { it.readBytes() }
         if (orig.isEmpty()) return@runCatching false
+        val origDesc = runCatching {
+            var d: ByteArray? = null
+            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(orig)).use { z ->
+                while (true) { val e = z.nextEntry ?: break; if (e.name == "desc.txt") { d = z.readBytes(); break } }
+            }
+            d ?: ByteArray(0)
+        }.getOrDefault(ByteArray(0))
+        if (origDesc.isEmpty()) return@runCatching false
         val logo = ctx.assets.open("boot_logo.png").use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching false
         val newZip = bootAnimBuildZip(orig, logo) ?: return@runCatching false
+        // 校验新 zip：能读、desc.txt 与原一致、条目名集合一致、帧能解码 → 不通过就不写（防止开机动画坏掉）
+        val zipOk = runCatching {
+            val origNames = HashSet<String>()
+            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(orig)).use { z ->
+                while (true) { val e = z.nextEntry ?: break; if (!e.isDirectory) origNames.add(e.name) }
+            }
+            val newNames = HashSet<String>()
+            var descOk = false
+            var frameOk = false
+            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(newZip)).use { z ->
+                while (true) {
+                    val e = z.nextEntry ?: break
+                    if (e.isDirectory) continue
+                    newNames.add(e.name)
+                    val d = z.readBytes()
+                    if (e.name == "desc.txt") descOk = d.contentEquals(origDesc)
+                    if (e.name.endsWith(".png", true) || e.name.endsWith(".jpg", true)) {
+                        if (android.graphics.BitmapFactory.decodeByteArray(d, 0, d.size) != null) frameOk = true
+                    }
+                }
+            }
+            descOk && frameOk && newNames == origNames
+        }.getOrDefault(false)
+        if (!zipOk) return@runCatching false
         val cf = java.io.File(ctx.cacheDir, "bootanimation_custom.zip")
         cf.writeBytes(newZip)
         // 3) 写入 /data/adb + post-fs-data 挂载脚本（不改 /system）
         runCatching { suNow("mkdir -p " + bootShellQ(BOOTANIM_ROOT)) }
         runCatching { suNow("cp -f " + bootShellQ(cf.absolutePath) + " " + bootShellQ(BOOTANIM_ZIP_PATH) + " ; chmod 644 " + bootShellQ(BOOTANIM_ZIP_PATH)) }
-        val ctxLine = runCatching { suNow("ls -Z " + bootShellQ(paths[0])).trim().split(Regex("\\s+")).getOrNull(2) ?: "" }.getOrDefault("")
+        val ctxLine = runCatching {
+            Regex("u:object_r:[^\\s]+").find(suNow("ls -Z " + bootShellQ(paths[0])))?.value ?: ""
+        }.getOrDefault("")
         if (ctxLine.isNotEmpty()) runCatching { suNow("chcon " + bootShellQ(ctxLine) + " " + bootShellQ(BOOTANIM_ZIP_PATH)) }
         val sb = StringBuilder("#!/system/bin/sh\nSRC=" + BOOTANIM_ZIP_PATH + "\n[ -f \"\$SRC\" ] || exit 0\n")
         for (p in paths) sb.append("mount --bind \"\$SRC\" \"").append(p).append("\" 2>/dev/null\n")
