@@ -3507,18 +3507,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     )
                 }
             }
-            // 关闭：反向缩回 + 淡出，再关（点空白/返回也走这里）
+            // 关闭：原地淡出（不再缩放，避免看起来「往上移一点」），遮罩跟着一起淡
             LaunchedEffect(ctxMenuClosing) {
                 if (ctxMenuClosing) {
-                    kotlinx.coroutines.coroutineScope {
-                        launch {
-                            cmAlpha.animateTo(0f, tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                        }
-                        cmScale.animateTo(
-                            0.45f,
-                            tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                        )
-                    }
+                    cmAlpha.animateTo(0f, tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     ctxMenuClosing = false
                     ctxMenuPath = null
                 }
