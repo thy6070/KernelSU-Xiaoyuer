@@ -9968,6 +9968,10 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             }
             ""
         }
+        try {
+            val pk0 = ctx.getSharedPreferences("yx_mode", 0).getString("card_key", "") ?: ""
+            if (pk0.isNotEmpty() && key.isEmpty()) key = pk0
+        } catch (t: Throwable) {}
         if (saved.isNotEmpty() && key.isEmpty()) key = saved
         // 已保存的 QQ 号也带出来
         try {
@@ -9994,7 +9998,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         busy = false
         if (err == null) {
             try {
-                ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply()
+                ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).putString("card_key", key.trim()).apply()
                 qqHotTick++
             } catch (t: Throwable) {}
             try {
@@ -10003,7 +10007,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             try {
                 val k = key.trim().replace("'", "'\\''")
                 com.topjohnwu.superuser.Shell.cmd(
-                    "F='/data/user/0/com.tencent.THY/files/小鱼儿密钥' ; mkdir -p '/data/user/0/com.tencent.THY/files' ; echo '" + k + "' > \"\$F\" ; chmod 600 \"\$F\""
+                    "F='/data/user/0/com.tencent.THY/files/小鱼儿密钥' ; mkdir -p '/data/user/0/com.tencent.THY/files' ; [ -f \"\$F\" ] || : > \"\$F\" ; awk -v n=1 -v v='" + k + "' 'NR==n{print v; f=1; next} {print} END{if(!f) for(i=NR+1;i<=n;i++) print (i==n?v:\"\")}' \"\$F\" > /data/local/tmp/xy_kf1 && cat /data/local/tmp/xy_kf1 > \"\$F\" ; rm -f /data/local/tmp/xy_kf1 ; chmod 600 \"\$F\""
                 ).exec()
             } catch (t: Throwable) {}
             me.weishu.kernelsu.ui.screen.CardLoginScreenUnlocked = true
@@ -10030,13 +10034,13 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 }
                 busy = false
                 if (err == null) {
-                    try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).apply() } catch (t: Throwable) {}
+                    try { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).putString("card_key", key.trim()).apply() } catch (t: Throwable) {}
                     qqHotTick++
                     try { java.io.File(ctx.filesDir, "card_key.txt").writeText(key.trim()) } catch (t: Throwable) {}
                     try {
                         val k = key.trim().replace("'", "'\\''")
                         com.topjohnwu.superuser.Shell.cmd(
-                            "F='/data/user/0/com.tencent.THY/files/小鱼儿密钥' ; mkdir -p '/data/user/0/com.tencent.THY/files' ; echo '" + k + "' > \"\$F\" ; chmod 600 \"\$F\""
+                            "F='/data/user/0/com.tencent.THY/files/小鱼儿密钥' ; mkdir -p '/data/user/0/com.tencent.THY/files' ; [ -f \"\$F\" ] || : > \"\$F\" ; awk -v n=1 -v v='" + k + "' 'NR==n{print v; f=1; next} {print} END{if(!f) for(i=NR+1;i<=n;i++) print (i==n?v:\"\")}' \"\$F\" > /data/local/tmp/xy_kf1 && cat /data/local/tmp/xy_kf1 > \"\$F\" ; rm -f /data/local/tmp/xy_kf1 ; chmod 600 \"\$F\""
                         ).exec()
                     } catch (t: Throwable) {}
                     me.weishu.kernelsu.ui.screen.CardLoginScreenUnlocked = true
