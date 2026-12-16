@@ -471,10 +471,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier
                         .width(260.dp)
-                        .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                        .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                         .clip(SmoothCornerShape(14.dp))
-                        .background(Color(0xFFF2F2F7))
-                        .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                        .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
                         .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null
@@ -2964,10 +2965,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleY = zipPop.value
                         alpha = ((zipPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
                     "压缩包密码",
@@ -3064,10 +3066,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleY = rnPop.value
                         alpha = ((rnPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
                     text = "重命名",
@@ -3215,10 +3218,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             Column(
                 modifier = Modifier
                     .width(240.dp)
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
                     text = "隐藏目录",
@@ -3361,10 +3365,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         indication = null
                     ) { }
                     .width(260.dp)
-                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 // 标题：应用名（居中，与长按菜单同字号）
                 Text(
@@ -4115,9 +4120,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         alpha = ((upPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    // 描边与灵动岛同款：0.5dp 细边
-                    .border(0.5.dp, Color(0x33000000), SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    // 描边与长按弹窗同款：1dp 深/浅双描边
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 // 内容：只保留「发现新版本」（删掉「提示」标题和版本号小字）
                 Text(
@@ -5140,10 +5146,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             scaleY = pop.value
                             alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                         }
-                        .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                        .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                         .clip(SmoothCornerShape(20.dp))
-                        .background(Color(0xF2F2F2F7))
-                        .border(0.6.dp, Color(0x66FFFFFF), SmoothCornerShape(20.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                        .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
                 ) {
                 Text(
                     text = run {
@@ -9336,10 +9343,11 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         scaleY = pathPop.value
                         alpha = ((pathPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
                     "执行文件路径",
@@ -10068,8 +10076,9 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             .shadow(24.dp, SmoothCornerShape(20.dp), clip = false,
                 ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
             .clip(SmoothCornerShape(20.dp))
-            .background(Color(0xFFF2F2F7))
-            .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(20.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+            .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
     ) {
         // 标题：平时是「卡密验证」，一旦有提示（错误/成功/验证中）直接换成提示文字
         Text(
@@ -14659,10 +14668,11 @@ private fun KernelChoiceDialog(
                         indication = null
                     ) { }
                     .width(260.dp)
-                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "安装内核",
@@ -14757,10 +14767,11 @@ private fun KernelKoDialog(
                         indication = null
                     ) { }
                     .width(260.dp)
-                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x2E000000), spotColor = Color(0x2E000000))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color(0xFFF2F2F7))
-                    .border(0.5.dp, Color(0x47FFFFFF), SmoothCornerShape(14.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "选择内核",
@@ -14837,9 +14848,10 @@ private fun KernelPathDialog(
                         scaleX = pop.value; scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
                     .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
@@ -14944,10 +14956,11 @@ fun AppConfirmDialog(
                         scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
                     // 纯白不透明（不做玻璃）
                     .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
                     .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
             ) {
                 Text(
