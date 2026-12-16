@@ -10220,8 +10220,11 @@ private fun DustLayer(
             android.util.Log.e("FPSD", "dust draw n=" + list.size + " x0=" + f.x0 + " y0=" + f.y0 + " w=" + f.w + " dir=" + f.dir + " canvas=" + w + "x" + h)
         }
         list.forEach { dp ->
-            val t = ((now - dp.startMs).toFloat() / 1500f).coerceIn(0f, 1f)
-            if (t >= 1f) return@forEach
+            val tRaw = (now - dp.startMs).toFloat() / 1500f
+            val t = tRaw.coerceIn(0f, 1f)
+            // 消散：1.5s 时粒子已飘远并透明，直接停；
+            // 凝聚：1.5s 飞回行上时还是实体，再原地淡出 0.35s 才停（不直接消失）
+            if (tRaw >= 1f + if (dp.inward) 0.35f else 0f) return@forEach
             val rnd = java.util.Random(dp.seed.toLong())
             // 60 粒 × 12 行网格，向一侧大范围飘散
             for (i in 0 until 60 * 12) {
@@ -10238,8 +10241,11 @@ private fun DustLayer(
                 val dx = dp.dir * (180f + rnd.nextFloat() * 620f) * e
                 val dy = -(100f + rnd.nextFloat() * 320f) * e
                 // 消散：从出发一路渐隐；凝聚：从透明慢慢亮起来（^0.7）
-                val a = if (dp.inward) Math.pow(tt.toDouble(), 0.7).toFloat().coerceAtLeast(0f)
+                val aBase = if (dp.inward) Math.pow(tt.toDouble(), 0.7).toFloat().coerceAtLeast(0f)
                         else Math.pow((1f - tt).toDouble(), 0.7).toFloat().coerceAtLeast(0f)
+                // 凝聚回到行上之后原地淡出
+                val fadeTail = if (dp.inward && tRaw > 1f) (1f - (tRaw - 1f) / 0.35f).coerceIn(0f, 1f) else 1f
+                val a = aBase * fadeTail
                 // 颜色用行图标取色（colorA），混一点文字色，再随机调明暗 → 每粒不太一样
                 val mix = 0.12f
                 val rr = dp.colorA.red * (1f - mix) + dp.colorB.red * mix
