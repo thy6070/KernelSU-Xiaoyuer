@@ -2025,6 +2025,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 termDrawer = opName + " " + paths.size + " 项 → " + arg + "\n"
                             }
                         }
+                        // 复制/移动/解压：一开始就播源行消散（不用等操作完成，否则太慢）
+                        if (op == "move" || op == "copy" || op == "unzip") {
+                            withContext(Dispatchers.Main) { DustState.paths = DustState.paths + paths.toSet() }
+                        }
                         // 不用 --mount-master：它每次都要进 mount master 命名空间，启动慢 300~500ms，
                         // 删文件根本不需要（这就是多选删除"延迟高"的原因）
                         val proc = ProcessBuilder(suBin(), "-c", cmd)
@@ -2109,20 +2113,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 runCatching { writeOpLog(appCtx, "dust: 标记消散 " + paths.size + " 项（共 " + DustState.paths.size + "）") }
                 kotlinx.coroutines.delay(900)
             }
-            // 移动 / 解压：源行先消散 0.9s → 刷新 → 目标（解压产物）凝聚
-            val animSrcs: Set<String> = if (op == "move" || op == "unzip") paths.toSet() else emptySet()
+            // 移动 / 复制 / 解压：源行已在操作开始消散 → 刷新 → 目标（解压产物）凝聚；复制/解压的源自身也回到凝聚（重新出现）
+            val animSrcs: Set<String> = if (op == "move" || op == "unzip" || op == "copy") paths.toSet() else emptySet()
             val animDsts: Set<String> = when (op) {
                 "move" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/') }.toSet() else emptySet()
                 "unzip" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/').removeSuffix(".zip") }.toSet() else emptySet()
+                "copy" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/') }.toSet() else emptySet()
                 else -> emptySet()
             }
             var animCond: Set<String> = emptySet()
             if (animSrcs.isNotEmpty()) {
-                DustState.paths = DustState.paths + animSrcs
-                kotlinx.coroutines.delay(900)
-                animCond = animDsts + (if (op == "unzip") animSrcs else emptySet())
+                animCond = animDsts + (if (op == "unzip" || op == "copy") animSrcs else emptySet())
                 DustState.condense = DustState.condense + animCond
-                if (op == "unzip") DustState.paths = DustState.paths - animSrcs
+                if (op == "unzip" || op == "copy") DustState.paths = DustState.paths - animSrcs
             }
             leftMultiSel = emptySet()
             rightMultiSel = emptySet()
@@ -2145,6 +2148,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val srcPath = longPressPath ?: selectedFile
     if (srcPath != null) {
         uiScope.launch {
+            // 复制/移动/解压：一开始就播源行消散（不用等操作完成）
+            if (op == "move" || op == "copy" || op == "unzip") {
+                withContext(Dispatchers.Main) { DustState.paths = DustState.paths + setOf(srcPath) }
+            }
             // 移动 / 解压动画：源行消散，目标行凝聚
             var movedDstPath = ""
             val unzipNewPaths = ArrayList<String>()
@@ -2418,20 +2425,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 if (arg.trimEnd('/') == leftPath.trimEnd('/')) leftHighlight = dest
                 else if (arg.trimEnd('/') == rightPath.trimEnd('/')) rightHighlight = dest
             }
-            // 移动 / 解压：源行先消散 0.9s → 刷新 → 目标行凝聚
-            val animSrc: String? = if (op == "move" || op == "unzip") srcPath else null
+            // 移动 / 复制 / 解压：源行已在操作开始消散 → 刷新 → 目标行凝聚；复制/解压的源自身也回到凝聚（重新出现）
+            val animSrc: String? = if (op == "move" || op == "unzip" || op == "copy") srcPath else null
             val animDsts: Set<String> = when (op) {
                 "move" -> if (movedDstPath.isNotEmpty()) setOf(movedDstPath) else emptySet()
                 "unzip" -> unzipNewPaths.toSet()
+                "copy" -> if (arg.isNotBlank()) setOf(arg.trimEnd('/') + "/" + srcPath.substringAfterLast('/')) else emptySet()
                 else -> emptySet()
             }
             var animCond: Set<String> = emptySet()
             if (animSrc != null) {
-                DustState.paths = DustState.paths + animSrc
-                kotlinx.coroutines.delay(900)
-                animCond = animDsts + (if (op == "unzip") setOf(animSrc) else emptySet())
+                animCond = animDsts + (if (op == "unzip" || op == "copy") setOf(animSrc) else emptySet())
                 DustState.condense = DustState.condense + animCond
-                if (op == "unzip") DustState.paths = DustState.paths - animSrc
+                if (op == "unzip" || op == "copy") DustState.paths = DustState.paths - animSrc
             }
             refreshTick += 1
             longPressPath = null
@@ -7343,6 +7349,10 @@ updScope.launch {
                                 }
                                 if (op != null) {
                                     navScope.launch {
+                                        // 先标记凝聚：否则恢复期间被中间刷新先整行显示出来，再突然消失才凝聚
+                                        withContext(Dispatchers.Main) {
+                                            DustState.condense = DustState.condense + op.src.toSet()
+                                        }
                                         withContext(Dispatchers.IO) {
                                             try {
                                                 fun q(s: String) = "'" + s.replace("'", "'\''") + "'"
@@ -7440,9 +7450,6 @@ updScope.launch {
                                             } catch (t: Throwable) {}
                                         }
                                         // 撤回后刷新列表：被撤回的文件用粒子「凝聚」出现（删除消散的反向）
-                                        withContext(Dispatchers.Main) {
-                                            DustState.condense = DustState.condense + op.src.toSet()
-                                        }
                                         onRefresh()
                                         kotlinx.coroutines.delay(2600)
                                         withContext(Dispatchers.Main) {
