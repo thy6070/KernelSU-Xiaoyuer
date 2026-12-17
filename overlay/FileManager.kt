@@ -356,8 +356,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             runCatching {
                 softRebootOn = appCtx.getSharedPreferences("settings", 0).getBoolean("soft_reboot", false)
                 drmHideOn = appCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
-                selinuxHideOn = suNow("/data/adb/ksud feature get selinux_hide 2>/dev/null").contains("Value: 1")
-                kernelUmountOn = suNow("/data/adb/ksud feature get kernel_umount 2>/dev/null").contains("Value: 1")
+                selinuxHideOn = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(false)
+                kernelUmountOn = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(false)
                 susfsOn = suNow("([ -e /proc/susfs_path ] || [ -d /sys/module/susfs_guard_lkm ]) && echo y || echo n").trim() == "y"
             }
         }
@@ -513,11 +513,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ) {
                         Text("隐藏 SELinux 修改", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = selinuxHideOn, onCheckedChange = { v ->
-                            selinuxHideOn = v
                             scope.launch {
+                                var status = 0
+                                var now = selinuxHideOn
                                 withContext(Dispatchers.IO) {
-                                    runCatching { suNow("/data/adb/ksud feature set selinux_hide ${if (v) 1 else 0}; /data/adb/ksud feature save") }
+                                    runCatching {
+                                        // 和官方设置页一样走内核接口（Natives → KSU_IOCTL_SET_FEATURE / SELINUX_HIDE）
+                                        status = me.weishu.kernelsu.Natives.setSelinuxHideEnabled(v)
+                                        // 持久化（ksud 用内置 libksud.so，/data/adb/ksud 可能不存在）
+                                        val lib = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                        val kp = if (java.io.File(lib).exists()) lib else "/data/adb/ksud"
+                                        suNow(kp + " feature save")
+                                        now = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(v)
+                                    }
                                 }
+                                selinuxHideOn = now
+                                showIosToast(
+                                    when {
+                                        status == 0 -> if (v) "已开启隐藏 SELinux 修改" else "已关闭隐藏 SELinux 修改"
+                                        status == -11 -> "需要重启生效"
+                                        else -> "设置失败（" + status + "）"
+                                    }
+                                )
                             }
                         })
                     }
@@ -528,11 +545,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ) {
                         Text("卸载模块（内核级）", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = kernelUmountOn, onCheckedChange = { v ->
-                            kernelUmountOn = v
                             scope.launch {
+                                var ok = false
+                                var now = kernelUmountOn
                                 withContext(Dispatchers.IO) {
-                                    runCatching { suNow("/data/adb/ksud feature set kernel_umount ${if (v) 1 else 0}; /data/adb/ksud feature save") }
+                                    runCatching {
+                                        ok = me.weishu.kernelsu.Natives.setKernelUmountEnabled(v)
+                                        val lib = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                        val kp = if (java.io.File(lib).exists()) lib else "/data/adb/ksud"
+                                        suNow(kp + " feature save")
+                                        now = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(v)
+                                    }
                                 }
+                                kernelUmountOn = now
+                                showIosToast(
+                                    if (ok) (if (v) "已开启卸载模块（内核级）" else "已关闭卸载模块（内核级）") else "设置失败"
+                                )
                             }
                         })
                     }
