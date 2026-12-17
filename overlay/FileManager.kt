@@ -4296,14 +4296,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
             val upPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 upPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
+                contentAlignment = Alignment.Center
+            ) {
             Column(
                 modifier = Modifier
-                    .width(280.dp)
+                    .width(240.dp)
                     .then(
                         if (upPop.value < 0.995f) Modifier.blur(((1f - upPop.value) * 30f).coerceIn(0f, 4f).dp)
                         else Modifier
@@ -4313,6 +4318,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleY = upPop.value
                         alpha = ((upPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color.White)
                     // 描边与长按弹窗同款：1dp 深/浅双描边
@@ -4443,6 +4449,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                     }
                 }
+            }
             }
         }
     }
