@@ -1299,6 +1299,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 onRefresh = { refreshTick += 1 },
                 selectedPath = selectedFile,
                 highlightName = leftHighlight,
+                onSetHighlight = { leftHighlight = it },
                 multiSel = leftMultiSel,
                 onMultiSelect = { p6 -> leftMultiSel = leftMultiSel + p6 },
                 onMultiDeselect = { p6 -> leftMultiSel = leftMultiSel - p6 },
@@ -1432,6 +1433,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 onRefresh = { refreshTick += 1 },
                 selectedPath = selectedFile,
                 highlightName = rightHighlight,
+                onSetHighlight = { rightHighlight = it },
                 multiSel = rightMultiSel,
                 onMultiSelect = { p6 -> rightMultiSel = rightMultiSel + p6 },
                 onMultiDeselect = { p6 -> rightMultiSel = rightMultiSel - p6 },
@@ -9485,6 +9487,7 @@ private fun BrowserPane(
     refreshTick: Int = 0,
     selectedPath: String? = null,
     highlightName: String? = null,
+    onSetHighlight: ((String?) -> Unit)? = null,
     onLongPress: (String, Boolean) -> Unit = { _, _ -> },
     onLongPressRow: (String, Int) -> Unit = { _, _ -> },
     onRowPos: (String, Float) -> Unit = { _, _ -> },
@@ -9692,14 +9695,20 @@ private fun BrowserPane(
                     if (np.isNotEmpty()) {
                         paneScope.launch {
                             val norm = if (np == "/") "/" else np.trimEnd('/')
-                            val isDir = withContext(Dispatchers.IO) {
+                            // D=目录 F=文件 空=不存在（App 读不到 /data 等，用 su 判断）
+                            val kind = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    suNow("test -e " + "'" + norm.replace("'", "'\\''") + "' && echo y").trim() == "y"
-                                }.getOrDefault(false)
+                                    suNow("if [ -e " + "'" + norm.replace("'", "'\\''") + "' ]; then if [ -d " + "'" + norm.replace("'", "'\\''") + "' ]; then echo D; else echo F; fi; fi").trim()
+                                }.getOrDefault("")
                             }
-                            if (isDir) {
+                            if (kind == "D") {
                                 pathEditOpen = false
                                 onNavigate(norm)
+                            } else if (kind == "F") {
+                                // 和「定位/跳转」一致：跳到所在目录并高亮该文件
+                                pathEditOpen = false
+                                onNavigate(norm.substringBeforeLast('/', "/"))
+                                onSetHighlight?.invoke(norm)
                             } else {
                                 showIosToast("路径不存在")
                             }
