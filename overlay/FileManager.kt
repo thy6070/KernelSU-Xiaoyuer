@@ -9676,12 +9676,10 @@ private fun SlidingPane(
         progress.snapTo(0f)
         leaving = shown
         shown = current
+        // 仿 iOS 导航转场：阻尼 1 的临界阻尼 spring（不回弹），刚度 320 ≈ response 0.35s
         progress.animateTo(
             1f,
-            androidx.compose.animation.core.tween(
-                340,
-                easing = androidx.compose.animation.core.CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
-            )
+            androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 320f)
         )
         leaving = null
     }
