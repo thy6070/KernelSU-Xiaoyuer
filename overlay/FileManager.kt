@@ -10987,10 +10987,11 @@ private fun FsRow(
         }
         // 删除：灰飞消散（沙粒从左往右飞散，空位先留着）；撤回：反向粒子凝聚
         if (dissolving || condensing) {
-            // 粒子颜色取图标颜色（应用图标用主色采样；矢量图标用它的 tint 色）
-            val iconColor = remember(fullPath, isDir, name) { dustColorOf(fullPath, isDir, name) }
-            // 注册到全局粒子层（行消失后粒子继续飞；凝聚时向行收拢）
+            // 粒子颜色：图标主色（应用图标/图片/视频缩略图取主色，其他用类型色）；在 IO 里算，避免卡
             LaunchedEffect(fullPath, condensing) {
+                val iconColor = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dustColorOf(ctx, fullPath, isDir, name)
+                }
                 // 新出现的行第一帧还没测量（rowTop/rowWidth=0）→ 等测完再登记，否则粒子画在错的位置
                 var guard = 0
                 while ((rowTop <= 0f || rowWidth <= 0f) && guard < 60) {
@@ -11155,15 +11156,49 @@ private fun fsIconTintOf(lowerName: String): androidx.compose.ui.graphics.Color 
     }
 }
 
-/** 一行文件消散/凝聚时用的粒子颜色：取它的图标颜色 */
-private fun dustColorOf(fullPath: String, isDir: Boolean, name: String): androidx.compose.ui.graphics.Color {
+/** 一行文件消散/凝聚时用的粒子颜色：取它的图标颜色（图片/视频用缩略图主色） */
+private fun dustColorOf(ctx: android.content.Context, fullPath: String, isDir: Boolean, name: String): androidx.compose.ui.graphics.Color {
     return try {
         if (isDir) {
             pkgIconCache[fullPath]?.let { return dominantColorOf(it.asAndroidBitmap()) }
             return androidx.compose.ui.graphics.Color(FOLDER_ICON)
         }
         apkIconCache[fullPath]?.let { return dominantColorOf(it.asAndroidBitmap()) }
-        fsIconTintOf(name.lowercase())
+        val lower = name.lowercase()
+        val isImg = lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
+            lower.endsWith(".gif") || lower.endsWith(".webp") || lower.endsWith(".bmp")
+        val isVid = lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".avi") ||
+            lower.endsWith(".mov") || lower.endsWith(".3gp") || lower.endsWith(".webm")
+        if (isImg || isVid) {
+            // 和 RowIcon 的缩略图缓存同名：thumb_<md5(fullPath)>
+            val key = try {
+                java.security.MessageDigest.getInstance("MD5").digest(fullPath.toByteArray())
+                    .joinToString("") { b -> "%02x".format(b) }
+            } catch (t: Throwable) { Math.abs(fullPath.hashCode()).toString() }
+            val tmp = java.io.File(ctx.cacheDir, "thumb_$key")
+            if (tmp.exists() && tmp.length() > 0) {
+                if (isImg) {
+                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+                    android.graphics.BitmapFactory.decodeFile(tmp.absolutePath, opts)?.let {
+                        return dominantColorOf(it)
+                    }
+                } else {
+                    val retr = android.media.MediaMetadataRetriever()
+                    try {
+                        retr.setDataSource(tmp.absolutePath)
+                        val bmp = retr.frameAtTime ?: retr.getFrameAtTime(0)
+                        if (bmp != null) {
+                            val sc = android.graphics.Bitmap.createScaledBitmap(bmp, 48, 48, true)
+                            if (sc !== bmp) bmp.recycle()
+                            return dominantColorOf(sc)
+                        }
+                    } finally {
+                        runCatching { retr.release() }
+                    }
+                }
+            }
+        }
+        fsIconTintOf(lower)
     } catch (t: Throwable) {
         androidx.compose.ui.graphics.Color(0xFF8E8E93)
     }
