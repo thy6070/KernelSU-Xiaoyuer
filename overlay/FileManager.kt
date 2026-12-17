@@ -12301,14 +12301,22 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             sink?.invoke("未检测到设备标识模块，跳过标识更换")
         } else {
             val adId = java.util.UUID.randomUUID().toString().lowercase()
+            val appSetId = java.util.UUID.randomUUID().toString().lowercase()
+            val wvRnd = java.security.SecureRandom()
+            val wvBytes = ByteArray(32).also { wvRnd.nextBytes(it) }
+            val widevineId = wvBytes.joinToString("") { "%02x".format(it) }
             val cmd2 = "CLI=\$(ls /data/adb/modules/yh_faker/cli /data/adb/modules_update/yh_faker/cli 2>/dev/null | head -1); " +
                 "[ -n \"\$CLI\" ] || { echo '模块 cli 未找到 .NO'; exit 0; }; " +
                 "sh \"\$CLI\" enable " + shq(pkg) + " 2>&1; " +
                 "sh \"\$CLI\" renew " + shq(pkg) + " 2>&1; " +
                 "sh \"\$CLI\" set advertising_id=" + adId + " 2>&1; " +
+                "sh \"\$CLI\" set app_set_id=" + appSetId + " 2>&1; " +
+                "sh \"\$CLI\" set widevine_id=" + widevineId + " 2>&1; " +
                 "sh \"\$CLI\" show " + shq(pkg) + " 2>&1; " +
                 "true"
             sink?.invoke("新广告 ID：" + adId)
+            sink?.invoke("新 App Set ID：" + appSetId)
+            sink?.invoke("新 Widevine ID：" + widevineId)
             val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
             var aidLine = ""
             pr2.inputStream.bufferedReader().forEachLine { line ->
@@ -12320,6 +12328,12 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                     }
                     l.startsWith("advertising_id=") -> {
                         sink?.invoke("新广告 ID：" + l.substringAfter("=") + " .OK")
+                    }
+                    l.startsWith("app_set_id=") -> {
+                        sink?.invoke("新 App Set ID：" + l.substringAfter("=") + " .OK")
+                    }
+                    l.startsWith("widevine_id=") -> {
+                        sink?.invoke("新 Widevine ID：" + l.substringAfter("=") + " .OK")
                     }
                     l.contains("is now a target", true) -> sink?.invoke("设为模块目标应用 .OK")
                     l.contains("not installed for user 0", true) -> sink?.invoke("目标应用未安装（配置已保存） .OK")
@@ -12337,7 +12351,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
         }.getOrDefault(false)
         sink?.invoke("重启该应用（让广告 ID 生效）" + (if (stopOk2) " .OK" else " .NO"))
-        sink?.invoke("作用范围：只对该应用生效，其他应用/系统不受影响")
+        sink?.invoke("作用范围：Android ID 仅该应用；广告 ID / App Set ID / Widevine ID 是模块设备级（重置过的目标应用共用）；其他应用/系统不受影响")
         val resetOk = !anyFail && stopOk2
         sink?.invoke("清理" + (if (resetOk) "完成 .OK" else "失败 .NO") + "（Android ID 需重启手机后生效）")
         return resetOk
