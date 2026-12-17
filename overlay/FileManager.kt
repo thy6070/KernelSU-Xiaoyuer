@@ -444,9 +444,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             CardLoginSheet(appCtx) {
                 showCardSheet = false
+            }
+        
             }
         }
     }
@@ -3001,7 +3009,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             val zipPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 zipPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -3087,6 +3101,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
             }
+        
+            }
         }
     }
 
@@ -3102,7 +3118,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             val rnPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 rnPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -3201,6 +3223,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
             }
+        
+            }
         }
     }
 
@@ -3267,7 +3291,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             Column(
                 modifier = Modifier
                     .width(240.dp)
@@ -3356,6 +3386,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         Text("确定", fontSize = 15.sp, color = Color(0xFF007AFF))
                     }
                 }
+            }
+        
             }
         }
     }
@@ -9187,7 +9219,13 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             val urlPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 urlPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -9284,6 +9322,8 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                     ) { Text("下载", fontSize = 16.sp, color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold) }
                 }
             }
+        
+            }
         }
     }
     if (showPathDialog) {
@@ -9297,7 +9337,13 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             val pathPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 pathPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -9397,6 +9443,8 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                     )
                 }
             }
+        
+            }
         }
     }
     if (showKeyDialog) {
@@ -9409,7 +9457,13 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 decorFitsSystemWindows = false
             )
         ) {
-            DialogDim20()
+            val dlgView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(dlgView) } }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
+            ) {
+
             val keyPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
             LaunchedEffect(Unit) {
                 keyPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -9492,6 +9546,8 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         contentAlignment = Alignment.Center
                     ) { Text("执行", fontSize = 16.sp, color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold) }
                 }
+            }
+        
             }
         }
     }
