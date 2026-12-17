@@ -10280,18 +10280,18 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        // 输入框：和其他带输入框的弹窗同款（浅灰圆角框）
+        // iOS 分组输入：整体一个浅灰圆角框，中间一条分割线（上 QQ 号 / 下卡密）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
+                .clip(SmoothCornerShape(10.dp))
+                .background(Color(0x11000000))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
-                    .clip(SmoothCornerShape(10.dp))
-                    .background(Color(0x11000000))
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -10308,13 +10308,17 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp)
+                    .height(0.33.dp)
+                    .background(Color(0x22000000))
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
-                    .clip(SmoothCornerShape(10.dp))
-                    .background(Color(0x11000000))
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
