@@ -4094,21 +4094,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             val q = searchQ.replace("'", "'\''")
                             withContext(Dispatchers.IO) {
                                 try {
-                                    val pb = ProcessBuilder(suBin(), "--mount-master", "-c",
-                                        "find /storage/emulated/0 -maxdepth 8 -iname '*" + q + "*' -type f 2>/dev/null; " +
-                                        "find /data -maxdepth 6 -iname '*" + q + "*' -type f 2>/dev/null")
-                                    pb.redirectErrorStream(true)
-                                    val pr = pb.start()
-                                    pr.inputStream.bufferedReader().useLines { lines ->
-                                        lines.forEach { line ->
-                                            if (line.isNotBlank() && searchResults.size < 300) {
-                                                withContext(Dispatchers.Main) {
-                                                    searchResults = searchResults + line
+                                    var got = 0
+                                    suspend fun scan(cmd: String) {
+                                        val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+                                        pb.redirectErrorStream(true)
+                                        val pr = pb.start()
+                                        pr.inputStream.bufferedReader().useLines { lines ->
+                                            lines.forEach { line ->
+                                                if (line.isNotBlank() && searchResults.size < 300) {
+                                                    got++
+                                                    withContext(Dispatchers.Main) {
+                                                        searchResults = searchResults + line
+                                                    }
                                                 }
                                             }
                                         }
+                                        pr.waitFor()
                                     }
-                                    pr.waitFor()
+                                    scan("find /storage/emulated/0 -maxdepth 8 -iname '*" + q + "*' -type f 2>/dev/null; " +
+                                        "find /data -maxdepth 6 -iname '*" + q + "*' -type f 2>/dev/null")
+                                    if (got == 0) {
+                                        // 保底：全盘（包括系统分区）搜，跳过 proc/sys/dev
+                                        scan("find / -maxdepth 10 -iname '*" + q + "*' -type f " +
+                                            "-not -path '/proc/*' -not -path '/sys/*' -not -path '/dev/*' 2>/dev/null")
+                                    }
                                 } catch (t: Throwable) {}
                             }
                             searching = false
@@ -10120,11 +10129,17 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             if (pk.isNotEmpty() && qq.isEmpty()) qq = pk
         } catch (t: Throwable) {}
     }
+    // QQ 号校验：5~11 位数字、不能以 0 开头
+    fun qqOk(v: String) = v.length in 5..11 && v.all { it.isDigit() } && !v.startsWith("0")
     // 卡密正确 → 自动验证并收起（不用手动点激活）
     LaunchedEffect(key, qq) {
         // 没填 QQ 号不允许进入
         if (key.isBlank() || qq.isBlank()) {
             if (qq.isBlank() && key.isNotBlank()) msg = "请输入QQ号"
+            return@LaunchedEffect
+        }
+        if (!qqOk(qq)) {
+            msg = "QQ号不正确"
             return@LaunchedEffect
         }
         if (busy) return@LaunchedEffect
@@ -10164,6 +10179,8 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             // 正在验证，忽略
         } else if (qq.isBlank()) {
             msg = "请输入QQ号"
+        } else if (!qqOk(qq)) {
+            msg = "QQ号不正确"
         } else if (key.isBlank()) {
             msg = "请输入卡密"
         } else {
@@ -10229,57 +10246,53 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        // iOS 分组输入：上面 QQ 号、下面卡密，中间分割线；空时行内灰字提示
+        // 输入框：和其他带输入框的弹窗同款（浅灰圆角框）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
-                .clip(SmoothCornerShape(10.dp))
-                .background(Color.White)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(38.dp)
+                    .clip(SmoothCornerShape(10.dp))
+                    .background(Color(0x11000000))
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (qq.isEmpty()) {
-                    Text("QQ号", fontSize = 16.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
+                    Text("QQ号", fontSize = 15.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = qq,
                     onValueChange = { v -> qq = v.filter { it.isDigit() }.take(12) },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                        color = Color(0xFF1C1C1E), fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp)
-                    .height(0.33.dp)
-                    .background(Color(0xFFE5E5EA))
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
+                    .height(38.dp)
+                    .clip(SmoothCornerShape(10.dp))
+                    .background(Color(0x11000000))
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (key.isEmpty()) {
-                    Text("卡密", fontSize = 16.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
+                    Text("卡密", fontSize = 15.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = key,
                     onValueChange = { key = it },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                        color = Color(0xFF1C1C1E), fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
