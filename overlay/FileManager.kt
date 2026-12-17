@@ -5386,9 +5386,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
                     // 单按钮只对「失败没有安装必要模块」「已完成」这类弹窗生效；
                     // pickConfirmSingle 是全局状态，弹窗被其他路径关掉时会残留，不能直接信它
-                    val singleNow = pickConfirmSingle && run {
+                    val singleNow = run {
                         val tt = pickConfirm?.first ?: ""
-                        tt.contains("失败没有安装必要模块") || tt.endsWith("已完成")
+                        // 搜索完成/没有找到内容 用单按钮（蓝色「好」单独一行，没有取消）
+                        tt == "搜索完成" || tt == "没有找到内容" ||
+                            (pickConfirmSingle && (tt.contains("失败没有安装必要模块") || tt.endsWith("已完成")))
                     }
                     if (!singleNow) {
                     Box(
