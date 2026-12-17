@@ -349,7 +349,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var kernelUmountOn by remember { mutableStateOf(false) }
     var softRebootOn by remember { mutableStateOf(false) }
     var drmHideOn by remember { mutableStateOf(false) }
-    var randIdOn by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             runCatching {
@@ -357,7 +356,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 drmHideOn = appCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
                 selinuxHideOn = suNow("/data/adb/ksud feature get selinux_hide 2>/dev/null").contains("Value: 1")
                 kernelUmountOn = suNow("/data/adb/ksud feature get kernel_umount 2>/dev/null").contains("Value: 1")
-                randIdOn = suNow("[ -f /data/adb/.xy_id_random ] && echo 1 || echo 0", 15000L).trim() == "1"
             }
         }
     }
@@ -557,36 +555,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     }
                                 }
                                 showIosToast(if (v) "DRM 目录已隐藏（重启后自动恢复）" else "DRM 目录已恢复")
-                            }
-                        })
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                    androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("开机随机广告ID", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
-                        IosSwitch(checked = randIdOn, onCheckedChange = { v ->
-                            randIdOn = v
-                            runCatching { appCtx.getSharedPreferences("yx_mode", 0).edit().putBoolean("xy_id_random", v).apply() }
-                            scope.launch {
-                                var ok = false
-                                withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        if (v) {
-                                            val script = appCtx.assets.open("xy_id_random.sh").use { it.readBytes() }
-                                            val b64 = android.util.Base64.encodeToString(script, android.util.Base64.NO_WRAP)
-                                            suNow("mkdir -p /data/adb/service.d ; : > /data/adb/.xy_id_random ; echo '" + b64 + "' | base64 -d > /data/adb/service.d/xy_id_random.sh ; chmod 755 /data/adb/service.d/xy_id_random.sh ; sh /data/adb/service.d/xy_id_random.sh", 60000L)
-                                        } else {
-                                            suNow("rm -f /data/adb/.xy_id_random /data/adb/service.d/xy_id_random.sh", 15000L)
-                                        }
-                                        ok = true
-                                    }
-                                }
-                                showIosToast(
-                                    if (v) (if (ok) "开机随机广告ID已开启" else "开启失败")
-                                    else (if (ok) "已关闭开机随机广告ID" else "关闭失败")
-                                )
                             }
                         })
                     }
@@ -12363,6 +12331,18 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             }
             pr2.waitFor()
             sink?.invoke("设备标识已更换" + (if (aidLine.isNotEmpty()) "（新 Android ID " + aidLine + "）" else "") + (if (aidLine.isNotEmpty()) " .OK" else " .NO"))
+            // 开机随机：只把该应用加入列表；以后每次开机广告ID/Android ID 都会换（其他应用不动）
+            runCatching {
+                val idScript = ctx.assets.open("xy_id_random.sh").use { it.readBytes() }
+                val b64 = android.util.Base64.encodeToString(idScript, android.util.Base64.NO_WRAP)
+                val pr3 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
+                    "mkdir -p /data/adb/service.d ; : > /data/adb/.xy_id_random ; " +
+                    "echo '" + b64 + "' | base64 -d > /data/adb/service.d/xy_id_random.sh ; " +
+                    "chmod 755 /data/adb/service.d/xy_id_random.sh ; " +
+                    "grep -qx " + shq(pkg) + " /data/adb/.xy_rand_targets 2>/dev/null || echo " + shq(pkg) + " >> /data/adb/.xy_rand_targets"))
+                pr3.waitFor()
+                sink?.invoke("开机随机广告ID：已加入（每次开机随机） .OK")
+            }
         }
         // 改完 force-stop 一次，下次启动读新值
         val stopOk2 = runCatching {
