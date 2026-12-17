@@ -9687,17 +9687,13 @@ private fun SlidingPane(
     }
     androidx.compose.foundation.layout.Box(modifier = modifier.clipToBounds()) {
         val lv = leaving
-        // 结构固定成两层（不再按方向分支）：
-        // 下层 = 转场中的离场页（进入时是旧页、返回时是当前页），只存在动画期间
+        // 下层：进入子目录时的旧页（左移 30%）；返回时不需要
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                translationX = if (lv == null) 0f
-                else if (forward) -size.width * 0.3f * progress.value
-                else size.width * progress.value
+                translationX = if (lv == null || !forward) 0f else -size.width * 0.3f * progress.value
             }.background(Color(0xFFF2F2F7))
-        ) { if (lv != null) content(lv) }
-        // 上层 = 当前页（常驻同一个 slot）：动画结束只清掉下层，
-        // 当前页不会因为结构变化被重建 → 不会再「刷新一下」
+        ) { if (lv != null && forward) content(lv) }
+        // 当前页（常驻同一个 slot）：进入时从右滑入，返回时从左侧 -30% 滑回
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 translationX = if (lv == null) 0f
@@ -9705,6 +9701,14 @@ private fun SlidingPane(
                 else -size.width * 0.3f * (1f - progress.value)
             }.background(Color(0xFFF2F2F7))
         ) { content(shown) }
+        // 返回：被退回的旧页（子目录）要盖在最上层向右滑出，否则一开始就会被上一级遮住
+        if (lv != null && !forward) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    translationX = size.width * progress.value
+                }.background(Color(0xFFF2F2F7))
+            ) { content(lv) }
+        }
     }
 }
 
