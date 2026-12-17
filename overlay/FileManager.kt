@@ -9697,6 +9697,11 @@ private fun SlidingPane(
                 translationX = if (lv == null) 0f
                 else if (forward) size.width * (1f - progress.value)
                 else -size.width * 0.3f * (1f - progress.value)
+                // iOS 那种「整页压过来」的层次感：转场中给上层页左侧加阴影
+                shadowElevation = if (lv != null && forward) 10.dp.toPx() else 0f
+                shape = androidx.compose.ui.graphics.RectangleShape
+                ambientShadowColor = Color(0x66000000)
+                spotShadowColor = Color(0x66000000)
             }.background(Color(0xFFF2F2F7))
         ) { content(shown) }
         // 返回：被退回的旧页（子目录）要盖在最上层向右滑出，否则一开始就会被上一级遮住
@@ -9704,6 +9709,10 @@ private fun SlidingPane(
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     translationX = size.width * progress.value
+                    shadowElevation = 10.dp.toPx()
+                    shape = androidx.compose.ui.graphics.RectangleShape
+                    ambientShadowColor = Color(0x66000000)
+                    spotShadowColor = Color(0x66000000)
                 }.background(Color(0xFFF2F2F7))
             ) { content(lv) }
         }
