@@ -520,8 +520,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     runCatching {
                                         // 和官方设置页一样走内核接口（Natives → KSU_IOCTL_SET_FEATURE / SELINUX_HIDE）
                                         status = me.weishu.kernelsu.Natives.setSelinuxHideEnabled(v)
-                                        // 持久化（ksud 用内置 libksud.so，/data/adb/ksud 可能不存在）
-                                        val lib = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                        // 持久化（ksud 用内置 libthyk.so，/data/adb/ksud 可能不存在）
+                                        val lib = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                         val kp = if (java.io.File(lib).exists()) lib else "/data/adb/ksud"
                                         suNow(kp + " feature save")
                                         now = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(v)
@@ -551,7 +551,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 withContext(Dispatchers.IO) {
                                     runCatching {
                                         ok = me.weishu.kernelsu.Natives.setKernelUmountEnabled(v)
-                                        val lib = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                        val lib = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                         val kp = if (java.io.File(lib).exists()) lib else "/data/adb/ksud"
                                         suNow(kp + " feature save")
                                         now = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(v)
@@ -610,7 +610,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 var now = false
                                 withContext(Dispatchers.IO) {
                                     runCatching {
-                                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                         fun sh(c: String): String {
                                             val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
                                             val o = pr.inputStream.bufferedReader().readText()
@@ -881,7 +881,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         uiScope.launch {
             val out = withContext(Dispatchers.IO) {
                 runCatching {
-                    val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                     val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs config get sus_paths").redirectErrorStream(true).start()
                     val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
                     o.trim()
@@ -1172,7 +1172,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 uiScope.launch {
                     // 检查阶段（详细日志：哪一步出问题）
                     ilog("── 安装内核 开始 ──")
-                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                     val ksudFile = java.io.File(ksudPath)
                     ilog("ksud: " + ksudPath + "  exists=" + ksudFile.exists() + " execute=" + ksudFile.canExecute())
                     ilog("kernel: " + (System.getProperty("os.version") ?: "?"))
@@ -1219,7 +1219,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         uiScope.launch {
             withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
-                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val ksudPath = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                     val koFile = java.io.File(appCtx.cacheDir, koName)
                     appCtx.assets.open("lkm/" + koName).use { inp ->
                         koFile.outputStream().use { out -> inp.copyTo(out) }
@@ -1740,7 +1740,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     termDrawer = file + "\n" +
                                         "安装包：".padEnd(0) + p + "\n" +
                                         "模块 id：" + (zipId.ifEmpty { "（无法读取 module.prop）" }) + "\n" +
-                                        "方式：ksud module install（/data/adb/ksud 优先，回退 libksud.so）\n" +
+                                        "方式：ksud module install（/data/adb/ksud 优先，回退 libthyk.so）\n" +
                                         "清理残留：/data/adb/modules/" + zipId + " 与 modules_update/" + zipId + "\n"
                                 }
                             } else {
@@ -1771,7 +1771,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 lower.endsWith(".zip") -> {
                                     // 模块 zip：走官方 ksud（/data/adb/ksud 优先）
                                     // 用 shell 判断（root 能查 /data/adb）；app 的 canExecute 会误判
-                                    val libKsud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                    val libKsud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                     val ksudZip = "/data/adb/ksud"
                                     // 1) 从 zip 读模块 id → 清理残留（防残缺安装）2) ksud 安装 3) 验证
                                     "ZID=$(unzip -p " + shq(p) + " module.prop 2>/dev/null | grep '^id=' | cut -d= -f2 | tr -d '\r') ; " +
@@ -2969,7 +2969,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     val cmd = "ZID=$(unzip -p " + q + " module.prop 2>/dev/null | grep '^id=' | cut -d= -f2 | tr -d '\r') ; " +
                         "[ -n \"\$ZID\" ] && { rm -rf \"/data/adb/modules/\$ZID\" \"/data/adb/modules_update/\$ZID\" ; } ; " +
                         "export HOME=" + xyWorkRoot + " ; export TMPDIR=" + xyWorkRoot + " ; " +
-                        "KSUD=" + shq(appCtx.applicationInfo.nativeLibraryDir + "/libksud.so") + " ; [ -x \"\$KSUD\" ] || KSUD=/data/adb/ksud ; " +
+                        "KSUD=" + shq(appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so") + " ; [ -x \"\$KSUD\" ] || KSUD=/data/adb/ksud ; " +
                         "\"\$KSUD\" module install " + q + " 2>&1 ; " +
                         "echo '--- verify:' ; " +
                         "if [ -f \"/data/adb/modules/\$ZID/module.prop\" ] || [ -f \"/data/adb/modules_update/\$ZID/module.prop\" ]; then " +
@@ -3300,7 +3300,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 susfsAskActivate = false
                 uiScope.launch {
                     withContext(Dispatchers.IO) {
-                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                         fun sh(c: String) {
                             runCatching {
                                 val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
@@ -3417,7 +3417,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     susfsAddOpen = false
                                     uiScope.launch {
                                         withContext(Dispatchers.IO) {
-                                            val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                            val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                             val q = { x: String -> "'" + x.replace("'", "'\\''") + "'" }
                                             fun sh(c: String) {
                                                 runCatching {
@@ -4545,7 +4545,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     if (!sel.startsWith("（")) {
                                         uiScope.launch {
                                             withContext(Dispatchers.IO) {
-                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                                 fun shOut(c: String): String = runCatching {
                                                     val pr = ProcessBuilder(suBin(), "-c", c).redirectErrorStream(true).start()
                                                     val o = pr.inputStream.bufferedReader().readText(); pr.waitFor(); o.trim()
@@ -4582,7 +4582,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     uiScope.launch {
                                         val st = withContext(Dispatchers.IO) {
                                             runCatching {
-                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                                 val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs status").redirectErrorStream(true).start()
                                                 val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
                                                 o.trim()
@@ -4591,7 +4591,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         // 照 SukiSU 管理器：status=true 或有内置 SUSFS（implementation=builtin）就直接可用
                                         val impl = withContext(Dispatchers.IO) {
                                             runCatching {
-                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                                 val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs implementation").redirectErrorStream(true).start()
                                                 val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
                                                 o.trim()
@@ -6111,7 +6111,7 @@ private fun DopamineScreen(
     var susfsEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val r = runCatching {
-            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
+            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libthyk.so"
             val cmd = ksud + " susfs status"
             val pr = ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start()
             val out = pr.inputStream.bufferedReader().readText(); pr.waitFor()
@@ -6132,7 +6132,7 @@ private fun DopamineScreen(
         }
         // 取 SUSFS 版本（SukiSU ksud 的 susfs version 命令）
         val ver = runCatching {
-            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
+            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libthyk.so"
             val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs version").redirectErrorStream(true).start()
             val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
             o.trim()
@@ -6671,7 +6671,7 @@ updScope.launch {
                 try {
                     // 完全照官方 KernelSU 的 listModules()：ksud module list（JSON），
                     // 不自己拼 shell 循环、也不依赖 Shell.cmd 的初始化时机
-                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                     val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                     val ksudJson = runCatching {
                         val p = ProcessBuilder(suBin(), "-c", ksudPath + " module list 2>/dev/null")
@@ -6738,7 +6738,7 @@ updScope.launch {
                             )
                         }
                     } else {
-                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                     val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                     val json = Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
                     val arr = runCatching { org.json.JSONArray(json.ifBlank { "[]" }) }.getOrNull()
@@ -7977,8 +7977,8 @@ updScope.launch {
                                                 navScope.launch {
                                                     withContext(Dispatchers.IO) {
                                                         try {
-                                                            // 与官方一致：走 ksud 正规卸载流程（和列表一样优先用 libksud.so，别写死 /data/adb/ksud）
-                                                            val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                            // 与官方一致：走 ksud 正规卸载流程（和列表一样优先用 libthyk.so，别写死 /data/adb/ksud）
+                                                            val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                                             val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                                                             Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
                                                                 ksudPath + " module uninstall \"" + mod.id + "\""))
@@ -9105,7 +9105,7 @@ private fun ModeButton(
                                     else -> "android12"
                                 }
                                 val candidates = listOf(
-                                    android + "-" + mm + "_kernelsu.ko.bin",
+                                    android + "-" + mm + "_lkm.ko.bin",
                                     android + "-" + mm + "_susfs_guard_lkm.ko.bin"
                                 )
                                 val assets = ctx3.assets
@@ -9249,7 +9249,7 @@ private fun ModeButton(
 
                                     } catch (t: Throwable) {
                                     }
-                                    val ksud = ctx3.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                    val ksud = ctx3.applicationInfo.nativeLibraryDir + "/libthyk.so"
                                     su("'" + ksud.replace("'", "'\''") + "' module install '" + cacheZip.absolutePath.replace("'", "'\''") + "' 2>&1")
                                     // rename it so the module list shows 小鱼儿附属
                                     su("for d in /data/adb/modules/*/; do " +
@@ -12241,10 +12241,10 @@ internal fun repoReadModuleProp(zip: java.io.File): Pair<String, String>? {
     } catch (t: Throwable) { null }
 }
 
-// 模块仓库：安装 zip（libksud.so 优先，装完验证），回调每行输出
+// 模块仓库：安装 zip（libthyk.so 优先，装完验证），回调每行输出
 internal fun repoInstallZip(ctx: android.content.Context, zip: java.io.File, onLine: (String) -> Unit): Boolean {
     return try {
-        val libKsud = ctx.applicationInfo.nativeLibraryDir + "/libksud.so"
+        val libKsud = ctx.applicationInfo.nativeLibraryDir + "/libthyk.so"
         val zp = shq(zip.absolutePath)
         val cmd = "ZID=\$(unzip -p " + zp + " module.prop 2>/dev/null | grep '^id=' | cut -d= -f2 | tr -d '\\r') ; " +
                 "if [ -z \"\$ZID\" ]; then echo '[FAIL] 不是模块 zip（缺 module.prop）'; exit 0; fi ; " +
@@ -14963,7 +14963,7 @@ private fun KernelKoDialog(
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 androidx.compose.foundation.layout.Column {
                     names.forEach { n ->
-                        val label = n.removeSuffix("_kernelsu.ko")
+                        val label = n.removeSuffix("_lkm.ko")
                         androidx.compose.foundation.layout.Row(
                             modifier = Modifier
                                 .fillMaxWidth()

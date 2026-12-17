@@ -42,6 +42,11 @@ jobs:
         run: |
           git clone -q https://github.com/thy6070/SukiSU-Nova.git src
           cd src && git checkout fa508413d9
+      - name: Rename bundled lkm suffix in ksud
+        run: |
+          grep -rl "_kernelsu.ko" src/userspace/ksud/src | xargs -r sed -i 's/_kernelsu\.ko/_lkm.ko/g'
+          grep -rn "_lkm.ko" src/userspace/ksud/src | head -5
+
       - name: Remove ksud ASCII banner
         run: |
           # ksud 自带 KernelSU 的 ASCII logo（module.rs / boot_patch.rs 里 println!(include_str!("banner"))）
@@ -279,6 +284,26 @@ jobs:
           python3 ../.github/brand/spoof_ns.py
           echo "spoof ok"
 
+      - name: De-KSU names
+        run: |
+          set -e
+          cd src/manager/app/src/main
+          # 类名 KernelSUApplication -> THYApplication
+          grep -rl "KernelSUApplication" . | xargs -r sed -i 's/KernelSUApplication/THYApplication/g'
+          if [ -f java/com/tencent/THY/KernelSUApplication.kt ]; then mv java/com/tencent/THY/KernelSUApplication.kt java/com/tencent/THY/THYApplication.kt; fi
+          # magica -> thysvc（包名、类名、文件名）
+          grep -rl "magica" . | xargs -r sed -i 's/magica/thysvc/g'
+          grep -rl "Magica" . | xargs -r sed -i 's/Magica/Thysvc/g'
+          if [ -d java/com/tencent/THY/magica ]; then mv java/com/tencent/THY/magica java/com/tencent/THY/thysvc; fi
+          if [ -f java/com/tencent/THY/thysvc/MagicaService.java ]; then mv java/com/tencent/THY/thysvc/MagicaService.java java/com/tencent/THY/thysvc/ThysvcService.java; fi
+          # 原生库名
+          grep -rl "libksud.so" . | xargs -r sed -i 's/libksud\.so/libthyk.so/g'
+          grep -rl "libadbroot.so" . | xargs -r sed -i 's/libadbroot\.so/libthya.so/g'
+          grep -rl 'loadLibrary("kernelsu")' . | xargs -r sed -i 's/loadLibrary("kernelsu")/loadLibrary("thyn")/g'
+          sed -i 's/\bkernelsu\b/thyn/g; s/\badbroot\b/thya/g' cpp/CMakeLists.txt
+          # lkm 文件名去 kernelsu
+          for f in assets/lkm/*_kernelsu.ko; do [ -e "$f" ] && mv "$f" "${f%_kernelsu.ko}_lkm.ko"; done
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -425,9 +450,9 @@ jobs:
           APK=$(find src/manager/app/build/outputs/apk/release -name "*.apk" | head -n1)
           test -n "$KSUD"; test -n "$KINIT"; test -n "$APK"
           mkdir -p inj/lib/arm64-v8a inj/assets
-          cp "$KSUD" inj/lib/arm64-v8a/libksud.so
-          cp "$KINIT" inj/assets/ksuinit
-          chmod 644 inj/lib/arm64-v8a/libksud.so inj/assets/ksuinit
+          cp "$KSUD" inj/lib/arm64-v8a/libthyk.so
+          cp "$KINIT" inj/assets/thysinit
+          chmod 644 inj/lib/arm64-v8a/libthyk.so inj/assets/thysinit
           cd inj && zip -q -r "../$APK" lib assets && cd ..
           BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -n1)
           $BT/zipalign -f -p 4 "$APK" aligned.apk
