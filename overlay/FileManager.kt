@@ -10838,6 +10838,7 @@ private fun FsRow(
     onLongClick: () -> Unit = {}
 ) {
 
+    val rowCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var rowTop by remember { mutableStateOf(0f) }
     var rowWidth by remember { mutableStateOf(0f) }
     var rowLeft by remember { mutableStateOf(0f) }
@@ -11008,7 +11009,7 @@ private fun FsRow(
             // 粒子颜色：图标主色（应用图标/图片/视频缩略图取主色，其他用类型色）；在 IO 里算，避免卡
             LaunchedEffect(fullPath, condensing) {
                 val iconColor = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    dustColorOf(ctx, fullPath, isDir, name)
+                    dustColorOf(rowCtx, fullPath, isDir, name)
                 }
                 // 新出现的行第一帧还没测量（rowTop/rowWidth=0）→ 等测完再登记，否则粒子画在错的位置
                 var guard = 0
