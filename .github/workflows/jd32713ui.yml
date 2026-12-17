@@ -304,6 +304,46 @@ jobs:
           # lkm 文件名去 kernelsu
           for f in assets/lkm/*_kernelsu.ko; do [ -e "$f" ] && mv "$f" "${f%_kernelsu.ko}_lkm.ko"; done
 
+      - name: Scrub KSU strings
+        run: |
+          set -e
+          cd src/manager/app/src/main
+          python3 - <<'PY'
+          import re, glob, os
+          pairs = [
+              ('home_click_to_learn_kernelsu','home_click_to_learn_emperor'),
+              ('home_learn_kernelsu_url','home_learn_emperor_url'),
+              ('home_learn_kernelsu','home_learn_emperor'),
+              ('Theme.KernelSU','Theme.Emperor'),
+              ('Theme_KernelSU','Theme_Emperor'),
+          ]
+          for f in glob.glob('**/*', recursive=True):
+              if not os.path.isfile(f): continue
+              if not f.lower().endswith(('.xml','.kt','.java','.kts','.properties','.json','.txt','.pro')): continue
+              try: t=open(f,encoding='utf-8').read()
+              except Exception: continue
+              o=t
+              if f.endswith('.xml'):
+                  def fix(m):
+                      s=m.group(1)
+                      s=s.replace('KernelSU','Emperor').replace('kernelsu','emperor').replace('SukiSU','Emperor')
+                      s=s.replace('ksud','SU')
+                      return '>'+s+'<'
+                  t=re.sub(r'>([^<]*)<', fix, t)
+                  t=t.replace('Theme.KernelSU','Theme.Emperor')
+              else:
+                  out=[]
+                  for line in t.split('\n'):
+                      out.append(line if '://' in line else line.replace('KernelSU','Emperor'))
+                  t='\n'.join(out)
+                  t=t.replace('Theme_KernelSU','Theme_Emperor')
+              for a,b in pairs:
+                  t=t.replace(a,b)
+              if t!=o:
+                  open(f,'w',encoding='utf-8').write(t)
+          print('scrub done')
+          PY
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
