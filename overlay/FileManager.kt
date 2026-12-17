@@ -1670,28 +1670,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 pickConfirmAccentWord = "完成"
                                                 pickConfirmAccentColor = 0xFF007AFF
                                                 pickConfirm = nm + " 完成" to {
-                                                    // 先用 root 打开（普通权限常因后台限制/冻结打不开）
-                                                    uiScope.launch {
-                                                        val launched = withContext(Dispatchers.IO) {
-                                                            runCatching {
-                                                                val li = appCtx.packageManager.getLaunchIntentForPackage(pkgNow)
-                                                                val comp = li?.component
-                                                                if (comp == null) false else {
-                                                                    // 先解冻（有些 ROM 会冻结新装应用）
-                                                                    Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                        "cmd package set-enabled-setting " + pkgNow + " default 2>/dev/null ; " +
-                                                                        "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
-                                                                    true
-                                                                }
-                                                            }.getOrDefault(false)
-                                                        }
-                                                        if (!launched) {
-                                                            runCatching {
-                                                                val it2 = appCtx.packageManager.getLaunchIntentForPackage(pkgNow)
-                                                                if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                                                            }
-                                                        }
-                                                    }
+                                                    // 用 root 打开（普通权限常因后台限制/冻结打不开）
+                                                    uiScope.launch { withContext(Dispatchers.IO) { openAppRooted(appCtx, pkgNow) } }
                                                 }
                                             } else {
                                                 pickConfirmOk = "重试"
@@ -2625,21 +2605,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             pickConfirmAccentColor = 0xFF007AFF
                             pickConfirm = label + " 完成" to {
                                 // 用 root 打开（普通权限可能被冻结/后台限制挡住）
-                                uiScope.launch {
-                                    val done = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val li = appCtx.packageManager.getLaunchIntentForPackage(pkg)
-                                            val comp = li?.component ?: return@runCatching false
-                                            Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
-                                            true
-                                        }.getOrDefault(false)
-                                    }
-                                    if (!done) runCatching {
-                                        val it2 = appCtx.packageManager.getLaunchIntentForPackage(pkg)
-                                        if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }
-                                }
+                                uiScope.launch { withContext(Dispatchers.IO) { openAppRooted(appCtx, pkg) } }
                             }
                         } else {
                             pickConfirmOk = "重试"
@@ -4667,20 +4633,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                             }
                                                                         }
                                                                         kotlinx.coroutines.delay(300)
-                                                                        // 签名同款打开：root am start，失败再普通 startActivity
-                                                                        val done = withContext(Dispatchers.IO) {
-                                                                            runCatching {
-                                                                                val li = appCtx.packageManager.getLaunchIntentForPackage(p)
-                                                                                val comp = li?.component ?: return@runCatching false
-                                                                                Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                                    "am start -n " + comp.flattenToString() + " 2>&1")).waitFor()
-                                                                                true
-                                                                            }.getOrDefault(false)
-                                                                        }
-                                                                        if (!done) runCatching {
-                                                                            val it2 = appCtx.packageManager.getLaunchIntentForPackage(p)
-                                                                            if (it2 != null) appCtx.startActivity(it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                                                                        }
+                                                                        // root 打开（am start 失败 → monkey → 普通 startActivity）
+                                                                        withContext(Dispatchers.IO) { openAppRooted(appCtx, p) }
                                                                     }
                                                                 }
                                                             }
@@ -10566,6 +10520,42 @@ private fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modi
 object IosToastState {
     var msg by androidx.compose.runtime.mutableStateOf<String?>(null)
     var tick by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+/** 用 root 打开应用：am start（失败→monkey），都不行再普通 startActivity；需在 IO 线程调用 */
+internal fun openAppRooted(ctx: android.content.Context, pkg: String): Boolean {
+    fun suOut(c: String): String = try {
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
+        val o = pr.inputStream.bufferedReader().readText()
+        pr.waitFor()
+        o
+    } catch (t: Throwable) { "" }
+    fun bad(o: String) = o.contains("Error", true) || o.contains("Exception", true) ||
+        o.contains("does not exist", true) || o.contains("Permission Denial", true) ||
+        o.contains("No activities found", true)
+    // 刚装完/刚解析出来的包，PackageManager 可能还没刷新：等一会
+    var li = runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
+    var tries = 0
+    while (li == null && tries < 8) {
+        try { Thread.sleep(250) } catch (t: Throwable) {}
+        li = runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
+        tries++
+    }
+    val comp = li?.component?.flattenToString() ?: ""
+    var launched = false
+    if (comp.isNotEmpty()) {
+        launched = !bad(suOut("am start --user 0 -n " + comp + " 2>&1"))
+    }
+    if (!launched) {
+        launched = !bad(suOut("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 2>&1"))
+    }
+    if (!launched) {
+        runCatching {
+            val i2 = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            if (i2 != null) ctx.startActivity(i2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    return launched
 }
 
 private fun showIosToast(m: String) {
