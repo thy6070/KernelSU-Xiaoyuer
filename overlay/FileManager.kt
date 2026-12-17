@@ -12331,18 +12331,6 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             }
             pr2.waitFor()
             sink?.invoke("设备标识已更换" + (if (aidLine.isNotEmpty()) "（新 Android ID " + aidLine + "）" else "") + (if (aidLine.isNotEmpty()) " .OK" else " .NO"))
-            // 开机随机：只把该应用加入列表；以后每次开机广告ID/Android ID 都会换（其他应用不动）
-            runCatching {
-                val idScript = ctx.assets.open("xy_id_random.sh").use { it.readBytes() }
-                val b64 = android.util.Base64.encodeToString(idScript, android.util.Base64.NO_WRAP)
-                val pr3 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                    "mkdir -p /data/adb/service.d ; : > /data/adb/.xy_id_random ; " +
-                    "echo '" + b64 + "' | base64 -d > /data/adb/service.d/xy_id_random.sh ; " +
-                    "chmod 755 /data/adb/service.d/xy_id_random.sh ; " +
-                    "grep -qx " + shq(pkg) + " /data/adb/.xy_rand_targets 2>/dev/null || echo " + shq(pkg) + " >> /data/adb/.xy_rand_targets"))
-                pr3.waitFor()
-                sink?.invoke("开机随机广告ID：已加入（每次开机随机） .OK")
-            }
         }
         // 改完 force-stop 一次，下次启动读新值
         val stopOk2 = runCatching {
