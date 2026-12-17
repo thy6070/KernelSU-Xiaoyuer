@@ -11383,6 +11383,9 @@ private fun loadApkIcon(ctx: Context, path: String): ImageBitmap? {
         if (app == null) null else {
             app.sourceDir = usedPath
             app.publicSourceDir = usedPath
+            // 同包名不同 APK 的图标会串（系统按包名缓存）：包名临时改成唯一路径再 loadIcon，完了恢复
+            val oldPkg = app.packageName
+            app.packageName = usedPath
             try {
                 val drawable = app.loadIcon(pm)
                 val bmp = if (drawable is android.graphics.drawable.BitmapDrawable && drawable.bitmap != null) {
@@ -11402,6 +11405,8 @@ private fun loadApkIcon(ctx: Context, path: String): ImageBitmap? {
                 resultBmp
             } catch (t: Throwable) {
                 null
+            } finally {
+                app.packageName = oldPkg
             }
         }
     } catch (t: Throwable) {
