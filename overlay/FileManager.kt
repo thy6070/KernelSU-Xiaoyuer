@@ -752,6 +752,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var searchQ by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<String>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var searchDone by remember { mutableStateOf(false) }
     var leftMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var rightMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var longPressPath by remember { mutableStateOf<String?>(null) }
@@ -4084,12 +4085,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
+                        .size(42.dp)
                         .clip(SmoothCornerShape(10.dp))
                         .background(Color(0xFF007AFF))
                         .clickable {
                         if (searchQ.isBlank() || searching) return@clickable
                         searching = true
+                        searchDone = false
                         searchResults = emptyList()
+                        var found = 0
                         uiScope.launch {
                             val q = searchQ.replace("'", "'\''")
                             withContext(Dispatchers.IO) {
@@ -4118,14 +4122,49 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         scan("find / -maxdepth 10 -iname '*" + q + "*' -type f " +
                                             "-not -path '/proc/*' -not -path '/sys/*' -not -path '/dev/*' 2>/dev/null")
                                     }
+                                    found = got
                                 } catch (t: Throwable) {}
                             }
                             searching = false
+                            searchDone = true
+                            pickConfirmOk = "好"
+                            pickConfirmAccentWord = null
+                            pickConfirmSingle = true
+                            pickConfirm = (if (found > 0) "搜索完成" else "没有找到内容") to {
+                                pickConfirmSingle = false
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = when { searching -> 0; searchDone -> 1; else -> 2 },
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(180), initialScale = 0.4f)) togetherWith
+                                (androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.4f))
+                        },
+                        label = "searchBtn"
+                    ) { st ->
+                        when (st) {
+                            0 -> androidx.compose.material3.CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            1 -> androidx.compose.material3.Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            else -> androidx.compose.material3.Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text(if (searching) "搜索中…" else "搜索", color = Color.White, fontSize = 15.sp)
                 }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -8168,12 +8207,14 @@ updScope.launch {
                                                 // 直接按活动区域跳转（不再点一下）
                                                 if (fromRight) onGoRight("/data/") else onGoLeft("/data/")
                                                 closeIsland()
+                                                showIosToast("已跳转")
                                             }
                                         }
                                         Box(modifier = Modifier.weight(1f)) {
                                             IslandActionButton("储存", Color(0xFF0A84FF)) {
                                                 if (fromRight) onGoRight("/storage/emulated/0/") else onGoLeft("/storage/emulated/0/")
                                                 closeIsland()
+                                                showIosToast("已跳转")
                                             }
                                         }
                                     }
@@ -8184,6 +8225,7 @@ updScope.launch {
                                             // 按活动区域跳转
                                             if (fromRight) onGoRight(paneTarget) else onGoLeft(paneTarget)
                                             closeIsland()
+                                            showIosToast("已跳转")
                                         }
                                     }
                                 }
@@ -8206,6 +8248,7 @@ updScope.launch {
                                             // 按活动区域跳转（右滑右、左滑左）
                                             if (fromRight) onGoRight(jumpInput) else onGoLeft(jumpInput)
                                             closeIsland()
+                                            showIosToast("已跳转")
                                         }
                                     }
                                 }
@@ -8285,23 +8328,21 @@ updScope.launch {
                                             val nm = jumpInput.trim()
                                             if (nm.isNotEmpty()) {
                                                 navScope.launch {
+                                                    var ok = false
                                                     withContext(Dispatchers.IO) {
                                                         try {
-                                                            val base = if (fromRight) rightPath.trimEnd('/') + "/" else leftPath.trimEnd('/') + "/"
-                                                            // 单引号转义：文件名里有空格/$/引号也不会坏
-                                                            val full = base + nm
+                                                            val dir = (if (fromRight) rightPath else leftPath).trimEnd('/').ifEmpty { "/" }
+                                                            val full = if (dir == "/") "/" + nm else dir + "/" + nm
                                                             val q = "'" + full.replace("'", "'\\''") + "'"
-                                                            if (createIsDir) {
-                                                                Shell.cmd("mkdir -p " + q).exec()
-                                                            } else {
-                                                                Shell.cmd("touch " + q).exec()
-                                                            }
+                                                            suNow(if (createIsDir) "mkdir -p " + q + " 2>/dev/null" else "touch " + q + " 2>/dev/null")
+                                                            ok = suNow("test -e " + q + " && echo y").trim() == "y"
                                                         } catch (t: Throwable) {
                                                         }
                                                     }
-                                                    // 目录没变 → onGoXxx 里同路径会触发刷新
-                                                    if (fromRight) onGoRight(rightPath.trimEnd('/') + "/") else onGoLeft(leftPath.trimEnd('/') + "/")
+                                                    // 刷新当前目录（同路径 → 触发刷新）
+                                                    if (fromRight) onGoRight(rightPath) else onGoLeft(leftPath)
                                                     closeIsland()
+                                                    showIosToast(if (ok) "已创建 " + nm else "创建失败")
                                                 }
                                             }
                                         }
@@ -9910,11 +9951,13 @@ private fun BrowserPane(
                             if (kind == "D") {
                                 pathEditOpen = false
                                 onNavigate(norm)
+                                showIosToast("已跳转")
                             } else if (kind == "F") {
                                 // 和「定位/跳转」一致：跳到所在目录并高亮该文件
                                 pathEditOpen = false
                                 onNavigate(norm.substringBeforeLast('/', "/"))
                                 onSetHighlight?.invoke(norm)
+                                showIosToast("已跳转")
                             } else {
                                 showIosToast("路径不存在")
                             }
