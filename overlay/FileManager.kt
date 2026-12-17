@@ -349,6 +349,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var kernelUmountOn by remember { mutableStateOf(false) }
     var softRebootOn by remember { mutableStateOf(false) }
     var drmHideOn by remember { mutableStateOf(false) }
+    var susfsOn by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             runCatching {
@@ -356,6 +357,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 drmHideOn = appCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
                 selinuxHideOn = suNow("/data/adb/ksud feature get selinux_hide 2>/dev/null").contains("Value: 1")
                 kernelUmountOn = suNow("/data/adb/ksud feature get kernel_umount 2>/dev/null").contains("Value: 1")
+                susfsOn = suNow("([ -e /proc/susfs_path ] || [ -d /sys/module/susfs_guard_lkm ]) && echo y || echo n").trim() == "y"
             }
         }
     }
@@ -563,6 +565,64 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     }
                                 }
                                 showIosToast(if (v) "DRM 目录已隐藏（重启后自动恢复）" else "DRM 目录已恢复")
+                            }
+                        })
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SUSFS", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        IosSwitch(checked = susfsOn, onCheckedChange = { v ->
+                            susfsOn = v
+                            scope.launch {
+                                var ok = false
+                                var now = false
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                        fun sh(c: String): String {
+                                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
+                                            val o = pr.inputStream.bufferedReader().readText()
+                                            pr.waitFor()
+                                            return o.trim()
+                                        }
+                                        fun isOn(): Boolean = sh(ksud + " susfs status").equals("true", true) ||
+                                            sh("([ -e /proc/susfs_path ] || [ -d /sys/module/susfs_guard_lkm ]) && echo y || echo n") == "y"
+                                        if (v) {
+                                            // 1) SUSFS LKM：没有就按 KMI 从下载目录复制到 /data/adb/loader
+                                            if (!sh("test -f /data/adb/loader/susfs_guard_lkm.ko && echo Y").contains("Y")) {
+                                                val rel = sh("uname -r")
+                                                val and = Regex("-?(android\\d+)-").find(rel)?.groupValues?.get(1) ?: ""
+                                                val mm = rel.split(".").take(2).joinToString(".")
+                                                val kmi = if (and.isNotEmpty()) and + "-" + mm else ""
+                                                if (kmi.isNotEmpty()) {
+                                                    sh("mkdir -p /data/adb/loader; cp -f '/sdcard/Download/DSH-Go/susfs_guard_lkm-" + kmi + ".ko' /data/adb/loader/susfs_guard_lkm.ko 2>/dev/null; chmod 644 /data/adb/loader/susfs_guard_lkm.ko 2>/dev/null")
+                                                }
+                                            }
+                                            // 2) 开机自动加载（post-fs-data 脚本，不生成模块）
+                                            sh("mkdir -p /data/adb/post-fs-data.d; printf '%s' '" + susfsBootScriptText().replace("'", "'\\''") + "' > /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh; chmod 755 /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh")
+                                            // 3) 立即加载
+                                            if (!sh(ksud + " susfs status").equals("true", true)) {
+                                                sh(ksud + " insmod /data/adb/loader/susfs_guard_lkm.ko")
+                                            }
+                                            sh(ksud + " susfs module remove")
+                                        } else {
+                                            // 关闭：移除开机脚本 + 卸载 LKM（内置/无法卸载会失败）
+                                            sh("rm -f /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh")
+                                            sh("rmmod susfs_guard_lkm 2>/dev/null")
+                                            sh(ksud + " susfs module remove")
+                                        }
+                                        now = isOn()
+                                        ok = if (v) now else !now
+                                    }
+                                }
+                                susfsOn = now
+                                showIosToast(
+                                    if (v) (if (ok) "SUSFS 已激活" else "激活失败")
+                                    else (if (ok) "SUSFS 已关闭" else "关闭失败")
+                                )
                             }
                         })
                     }
