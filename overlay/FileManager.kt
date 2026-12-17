@@ -10084,6 +10084,8 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     var qq by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
+    // 只有「手动点过验证并通过」过，之后才自动验证；验证失败过就不自动，要手动再验证
+    var autoVerify by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // 沿用旧版保存位置：/data/user/0/com.tencent.THY/files/小鱼儿密钥（第一行）
     LaunchedEffect(Unit) {
@@ -10123,6 +10125,9 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             if (pk0.isNotEmpty() && key.isEmpty()) key = pk0
         } catch (t: Throwable) {}
         if (saved.isNotEmpty() && key.isEmpty()) key = saved
+        autoVerify = runCatching {
+            ctx.getSharedPreferences("yx_mode", 0).getBoolean("card_ok", false)
+        }.getOrDefault(false)
         // 已保存的 QQ 号也带出来
         try {
             val pk = ctx.getSharedPreferences("yx_mode", 0).getString("qq", "") ?: ""
@@ -10131,8 +10136,9 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     }
     // QQ 号校验：5~11 位数字、不能以 0 开头
     fun qqOk(v: String) = v.length in 5..11 && v.all { it.isDigit() } && !v.startsWith("0")
-    // 卡密正确 → 自动验证并收起（不用手动点激活）
+    // 卡密正确 → 自动验证并收起（不用手动点激活）；只有之前手动验证通过过才自动
     LaunchedEffect(key, qq) {
+        if (!autoVerify) return@LaunchedEffect
         // 没填 QQ 号不允许进入
         if (key.isBlank() || qq.isBlank()) {
             if (qq.isBlank() && key.isNotBlank()) msg = "请输入QQ号"
@@ -10171,6 +10177,8 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             onDone()
         } else {
             msg = err
+            autoVerify = false
+            runCatching { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", false).apply() }
         }
     }
     // 验证逻辑（购买按钮跳浏览器；这里手动/自动都走同一个函数）
@@ -10202,10 +10210,13 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                         ).exec()
                     } catch (t: Throwable) {}
                     me.weishu.kernelsu.ui.screen.CardLoginScreenUnlocked = true
+                    autoVerify = true
                     msg = "激活成功"
                     onDone()
                 } else {
                     msg = err
+                    autoVerify = false
+                    runCatching { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", false).apply() }
                 }
             }
         }
