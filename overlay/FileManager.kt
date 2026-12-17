@@ -9178,71 +9178,113 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
         }
     }
     if (showUrlDialog) {
-        androidx.compose.material3.AlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showUrlDialog = false },
             properties = androidx.compose.ui.window.DialogProperties(
                 dismissOnClickOutside = false,
-                dismissOnBackPress = false
-            ),
-            title = { androidx.compose.material3.Text("驱动 zip 直链") },
-            text = {
-                DialogDim20()
-                androidx.compose.foundation.text.BasicTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 12.sp),
+                dismissOnBackPress = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            DialogDim20()
+            val urlPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
+            LaunchedEffect(Unit) {
+                urlPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .graphicsLayer {
+                        scaleX = urlPop.value
+                        scaleY = urlPop.value
+                        alpha = ((urlPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    "驱动 zip 直链",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF1C1C1E), SmoothCornerShape(8.dp))
-                        .padding(8.dp)
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    val u = urlInput.trim()
-                    ctx3.getSharedPreferences("yx_exec", 0).edit().putString("rt_url", u).apply()
-                    showUrlDialog = false
-                    if (u.isNotEmpty()) {
-                        latencyMsg = "下载中…"
-                        scope2.launch {
-                            val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    val dir = java.io.File("/data/user/0/com.tencent.THY/files")
-                                    dir.mkdirs()
-                                    val zip = java.io.File(dir, "rtdrv.zip")
-                                    val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
-                                    conn.connectTimeout = 20000
-                                    conn.readTimeout = 120000
-                                    conn.instanceFollowRedirects = true
-                                    conn.inputStream.use { input ->
-                                        zip.outputStream().use { out -> input.copyTo(out) }
+                        .padding(horizontal = 14.dp)
+                        .height(34.dp)
+                        .clip(SmoothCornerShape(10.dp))
+                        .background(Color(0x11000000))
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = Color(0xFF1C1C1E), fontSize = 14.sp, lineHeight = 18.sp, fontFamily = AppFontFamily
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { showUrlDialog = false },
+                        contentAlignment = Alignment.Center
+                    ) { Text("取消", fontSize = 16.sp, color = Color(0xFF8E8E93)) }
+                    Box(modifier = Modifier.width(0.33.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable {
+                            val u = urlInput.trim()
+                            ctx3.getSharedPreferences("yx_exec", 0).edit().putString("rt_url", u).apply()
+                            showUrlDialog = false
+                            if (u.isNotEmpty()) {
+                                latencyMsg = "下载中…"
+                                scope2.launch {
+                                    val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        try {
+                                            val dir = java.io.File("/data/user/0/com.tencent.THY/files")
+                                            dir.mkdirs()
+                                            val zip = java.io.File(dir, "rtdrv.zip")
+                                            val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                                            conn.connectTimeout = 20000
+                                            conn.readTimeout = 120000
+                                            conn.instanceFollowRedirects = true
+                                            conn.inputStream.use { input ->
+                                                zip.outputStream().use { out -> input.copyTo(out) }
+                                            }
+                                            val pr = ProcessBuilder(
+                                                suBin(), "--mount-master", "-c",
+                                                "cd '/data/user/0/com.tencent.THY/files' && " +
+                                                    "(unzip -o -q rtdrv.zip 2>/dev/null || busybox unzip -o rtdrv.zip 2>/dev/null || tar -xf rtdrv.zip) ; " +
+                                                    "chmod 644 /data/user/0/com.tencent.THY/files/*.sh 2>/dev/null ; ls /data/user/0/com.tencent.THY/files/*.sh 2>/dev/null | wc -l"
+                                            ).redirectErrorStream(true).start()
+                                            val out = pr.inputStream.bufferedReader().readText()
+                                            pr.waitFor()
+                                            val n = out.trim().lines().lastOrNull()?.trim() ?: "?"
+                                            "已下载并解压 $n 个脚本"
+                                        } catch (t: Throwable) {
+                                            "下载失败：" + (t.message ?: "")
+                                        }
                                     }
-                                    val pr = ProcessBuilder(
-                                        suBin(), "--mount-master", "-c",
-                                        "cd '/data/user/0/com.tencent.THY/files' && " +
-                                            "(unzip -o -q rtdrv.zip 2>/dev/null || busybox unzip -o rtdrv.zip 2>/dev/null || tar -xf rtdrv.zip) ; " +
-                                            "chmod 644 /data/user/0/com.tencent.THY/files/*.sh 2>/dev/null ; ls /data/user/0/com.tencent.THY/files/*.sh 2>/dev/null | wc -l"
-                                    ).redirectErrorStream(true).start()
-                                    val out = pr.inputStream.bufferedReader().readText()
-                                    pr.waitFor()
-                                    val n = out.trim().lines().lastOrNull()?.trim() ?: "?"
-                                    "已下载并解压 $n 个脚本"
-                                } catch (t: Throwable) {
-                                    "下载失败：" + (t.message ?: "")
+                                    latencyMsg = msg
                                 }
                             }
-                            latencyMsg = msg
-                        }
-                    }
-                }) { androidx.compose.material3.Text("下载") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showUrlDialog = false }) {
-                    androidx.compose.material3.Text("取消")
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Text("下载", fontSize = 16.sp, color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold) }
                 }
             }
-        )
+        }
     }
     if (showPathDialog) {
         // 与重命名弹窗同款：标题 + 输入框 + 分割线 + 取消|确定
@@ -9358,61 +9400,100 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
         }
     }
     if (showKeyDialog) {
-        androidx.compose.material3.AlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showKeyDialog = false },
             properties = androidx.compose.ui.window.DialogProperties(
                 dismissOnClickOutside = false,
-                dismissOnBackPress = false
-            ),
-            title = { androidx.compose.material3.Text("so 密钥") },
-            text = {
-                DialogDim20()
-                androidx.compose.foundation.text.BasicTextField(
-                    value = keyInput,
-                    onValueChange = { keyInput = it },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color.White,
-                        fontSize = 13.sp
-                    ),
+                dismissOnBackPress = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            DialogDim20()
+            val keyPop = remember { androidx.compose.animation.core.Animatable(0.92f) }
+            LaunchedEffect(Unit) {
+                keyPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .graphicsLayer {
+                        scaleX = keyPop.value
+                        scaleY = keyPop.value
+                        alpha = ((keyPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    "so 密钥",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF1C1C1E), SmoothCornerShape(8.dp))
-                        .padding(8.dp)
-                )
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    val p2 = ctx3.getSharedPreferences("yx_exec", 0).getString("path", null)
-                    showKeyDialog = false
-                    if (!p2.isNullOrBlank()) {
-                        latencyMsg = "执行中…"
-                        scope2.launch {
-                            val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                        "export HOME=" + xyWorkRoot + "; export TMPDIR=" + xyWorkRoot + "; " +
-                                            "cd '" + java.io.File(p2).parent + "' 2>/dev/null; " +
-                                            "chmod 755 '" + p2.replace("'", "'\\''") + "' 2>/dev/null; " +
-                                            "'" + p2.replace("'", "'\\''") + "' -k '" + keyInput.replace("'", "'\\''") + "' 2>&1 | tail -n 2"))
-                                    val o = pr.inputStream.bufferedReader().readText()
-                                    pr.waitFor()
-                                    if (o.contains("fail") || o.contains("error")) "执行失败" else "已执行 so"
-                                } catch (t: Throwable) {
-                                    "执行异常"
+                        .padding(horizontal = 14.dp)
+                        .height(34.dp)
+                        .clip(SmoothCornerShape(10.dp))
+                        .background(Color(0x11000000))
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = Color(0xFF1C1C1E), fontSize = 14.sp, lineHeight = 18.sp, fontFamily = AppFontFamily
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { showKeyDialog = false },
+                        contentAlignment = Alignment.Center
+                    ) { Text("取消", fontSize = 16.sp, color = Color(0xFF8E8E93)) }
+                    Box(modifier = Modifier.width(0.33.dp).fillMaxHeight().background(Color(0x33000000)))
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable {
+                            val p2 = ctx3.getSharedPreferences("yx_exec", 0).getString("path", null)
+                            showKeyDialog = false
+                            if (!p2.isNullOrBlank()) {
+                                latencyMsg = "执行中…"
+                                scope2.launch {
+                                    val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        try {
+                                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                "export HOME=" + xyWorkRoot + "; export TMPDIR=" + xyWorkRoot + "; " +
+                                                    "cd '" + java.io.File(p2).parent + "' 2>/dev/null; " +
+                                                    "chmod 755 '" + p2.replace("'", "'\\''") + "' 2>/dev/null; " +
+                                                    "'" + p2.replace("'", "'\\''") + "' -k '" + keyInput.replace("'", "'\\''") + "' 2>&1 | tail -n 2"))
+                                            val o = pr.inputStream.bufferedReader().readText()
+                                            pr.waitFor()
+                                            if (o.contains("fail") || o.contains("error")) "执行失败" else "已执行 so"
+                                        } catch (t: Throwable) {
+                                            "执行异常"
+                                        }
+                                    }
+                                    latencyMsg = msg
                                 }
                             }
-                            latencyMsg = msg
-                        }
-                    }
-                }) { androidx.compose.material3.Text("执行") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showKeyDialog = false }) {
-                    androidx.compose.material3.Text("取消")
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Text("执行", fontSize = 16.sp, color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold) }
                 }
             }
-        )
+        }
     }
 }
 
