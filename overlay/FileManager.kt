@@ -5764,23 +5764,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 gutter.text = sb
                             }
                             var tmpScale = 1f
+                            var lastZoomAt = 0L
                             val selfEdit = this   // EditText 自身，下面匿名类里要用
                             val sg = android.view.ScaleGestureDetector(vctx,
                                 object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
                                     override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                                         tmpScale *= d.scaleFactor
-                                        val clamped = tmpScale.coerceIn(0.5f, 3f)
-                                        selfEdit.scaleX = clamped
-                                        selfEdit.scaleY = clamped
+                                        val s = (editFontScale * tmpScale).coerceIn(0.5f, 3f)
+                                        // 真缩放：正文和行号一起改字号（之前的 scaleX/scaleY 视觉预览
+                                        // 会把正文以中心为原点缩放，和行号对不上，还模糊）
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastZoomAt < 30) return true
+                                        lastZoomAt = now
+                                        selfEdit.textSize = 12f * s
+                                        gutter.textSize = 12f * s
                                         return true
                                     }
                                     override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
-                                        val target = (editFontScale * tmpScale).coerceIn(0.6f, 3f)
+                                        editFontScale = (editFontScale * tmpScale).coerceIn(0.6f, 3f)
                                         tmpScale = 1f
-                                        selfEdit.scaleX = 1f
-                                        selfEdit.scaleY = 1f
-                                        if (kotlin.math.abs(target - editFontScale) < 0.01f) return
-                                        editFontScale = target
                                         selfEdit.textSize = 12f * editFontScale
                                         gutter.textSize = 12f * editFontScale
                                         rebuildGutter()
