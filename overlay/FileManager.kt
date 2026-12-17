@@ -7977,10 +7977,26 @@ updScope.launch {
                                                 navScope.launch {
                                                     withContext(Dispatchers.IO) {
                                                         try {
-                                                            // 与官方一致：走 ksud 正规卸载流程
+                                                            // 与官方一致：走 ksud 正规卸载流程（和列表一样优先用 libksud.so，别写死 /data/adb/ksud）
+                                                            val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libksud.so"
+                                                            val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
                                                             Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                "/data/adb/ksud module uninstall \"${mod.id}\""))
+                                                                ksudPath + " module uninstall \"" + mod.id + "\""))
                                                                 .waitFor()
+                                                            // 校验：还有残留（modules / modules_update）就兜底直接删，避免删完刷新又出来
+                                                            fun remains(): Boolean = runCatching {
+                                                                val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                                    "ls /data/adb/modules/" + mod.id + "/module.prop /data/adb/modules_update/" + mod.id + "/module.prop 2>/dev/null"))
+                                                                val o = pr.inputStream.bufferedReader().readText().trim()
+                                                                pr.waitFor()
+                                                                o.isNotEmpty()
+                                                            }.getOrDefault(false)
+                                                            if (remains()) {
+                                                                Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                                                    "rm -rf \"/data/adb/modules/" + mod.id + "\" \"/data/adb/modules_update/" + mod.id + "\" ; " +
+                                                                        "/data/adb/ksud module uninstall \"" + mod.id + "\" 2>/dev/null"))
+                                                                    .waitFor()
+                                                            }
                                                         } catch (t: Throwable) {
                                                         }
                                                     }
