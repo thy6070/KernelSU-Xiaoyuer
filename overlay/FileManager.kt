@@ -6056,6 +6056,7 @@ private fun DopamineScreen(
     }
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
+    var showRebootConfirm by remember { mutableStateOf(false) }
     // 有更新可用：1) UAPI 版本不匹配（需要更新内核/管理器） 2) 内核 ko 版本 != APK 内置 ko 版本（我们重编了内核）
     var verMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -6198,20 +6199,29 @@ private fun DopamineScreen(
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Memory, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                // 重启用户空间（zygote 软重启，不动内核）
-                DopamineRow(Icons.Outlined.RestartAlt, "重启用户空间", true) {
+                // 重启（zygote 软重启，不动内核）；先弹确认
+                DopamineRow(Icons.Outlined.RestartAlt, "重启", true) { showRebootConfirm = true }
+                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
+                DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
+            }
+        }
+        if (showRebootConfirm) {
+            AppConfirmDialog(
+                title = "重启？",
+                okText = "重启",
+                onCancel = { showRebootConfirm = false },
+                onOk = {
+                    showRebootConfirm = false
                     doScope.launch {
                         kotlinx.coroutines.withContext(Dispatchers.IO) {
                             runCatching {
                                 Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "setprop ctl.restart zygote")).waitFor()
                             }
                         }
-                        showIosToast("正在重启用户空间…")
+                        showIosToast("正在重启…")
                     }
                 }
-                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
-            }
+            )
         }
         // 底部固定：更新行出现/消失不推上面的内容
         Column(
