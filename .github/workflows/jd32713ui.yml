@@ -301,6 +301,7 @@ jobs:
           grep -rl "libadbroot.so" . | xargs -r sed -i 's/libadbroot\.so/libthya.so/g'
           grep -rl 'loadLibrary("kernelsu")' . | xargs -r sed -i 's/loadLibrary("kernelsu")/loadLibrary("thyn")/g'
           sed -i 's/\bkernelsu\b/thyn/g; s/\badbroot\b/thya/g' cpp/CMakeLists.txt
+          if [ -f cpp/adbroot.cc ]; then mv cpp/adbroot.cc cpp/thya.cc; fi
           # lkm 文件名去 kernelsu
           for f in assets/lkm/*_kernelsu.ko; do [ -e "$f" ] && mv "$f" "${f%_kernelsu.ko}_lkm.ko"; done
 
