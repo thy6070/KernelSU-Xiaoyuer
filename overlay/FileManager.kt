@@ -356,13 +356,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             runCatching {
                 softRebootOn = appCtx.getSharedPreferences("settings", 0).getBoolean("soft_reboot", false)
                 drmHideOn = appCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
-                val kp0 = listOf(
-                    appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so",
-                    "/data/adb/ksu/bin/ksud",
-                    "/data/adb/ksud"
-                ).firstOrNull { java.io.File(it).exists() } ?: "/data/adb/ksu/bin/ksud"
-                selinuxHideOn = suNow(kp0 + " feature get selinux_hide 2>/dev/null").contains("Value: 1")
-                kernelUmountOn = suNow(kp0 + " feature get kernel_umount 2>/dev/null").contains("Value: 1")
+                selinuxHideOn = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(false)
+                kernelUmountOn = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(false)
                 susfsOn = suNow("([ -e /proc/susfs_path ] || [ -d /sys/module/susfs_guard_lkm ]) && echo y || echo n").trim() == "y"
             }
         }
@@ -519,22 +514,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         Text("隐藏 SELinux 修改", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = selinuxHideOn, onCheckedChange = { v ->
                             scope.launch {
-                                selinuxHideOn = v
-                                var now = v
+                                var status = 0
+                                var now = selinuxHideOn
                                 withContext(Dispatchers.IO) {
                                     runCatching {
-                                        // 原接口：走 ksud feature set / feature save
-                                        val kp = listOf(
-                                            appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so",
-                                            "/data/adb/ksu/bin/ksud",
-                                            "/data/adb/ksud"
-                                        ).firstOrNull { java.io.File(it).exists() } ?: "/data/adb/ksu/bin/ksud"
-                                        suNow(kp + " feature set selinux_hide " + (if (v) 1 else 0) + "; " + kp + " feature save")
-                                        now = suNow(kp + " feature get selinux_hide 2>/dev/null").contains("Value: 1")
+                                        // 和官方设置页一致：Natives → KSU_IOCTL_SET_FEATURE，再 ksud feature save
+                                        status = me.weishu.kernelsu.Natives.setSelinuxHideEnabled(v)
+                                        val kp = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
+                                        suNow(kp + " feature save")
+                                        now = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(v)
                                     }
                                 }
                                 selinuxHideOn = now
-                                showIosToast(if (now == v) (if (v) "已开启隐藏 SELinux 修改" else "已关闭隐藏 SELinux 修改") else "设置失败")
+                                showIosToast(
+                                    when {
+                                        status == 0 -> if (v) "已开启隐藏 SELinux 修改" else "已关闭隐藏 SELinux 修改"
+                                        status == -11 -> "需要重启生效"
+                                        else -> "设置失败（" + status + "）"
+                                    }
+                                )
                             }
                         })
                     }
@@ -546,22 +544,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         Text("卸载模块（内核级）", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = kernelUmountOn, onCheckedChange = { v ->
                             scope.launch {
-                                kernelUmountOn = v
-                                var now = v
+                                var ok = false
+                                var now = kernelUmountOn
                                 withContext(Dispatchers.IO) {
                                     runCatching {
-                                        // 原接口：走 ksud feature set / feature save
-                                        val kp = listOf(
-                                            appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so",
-                                            "/data/adb/ksu/bin/ksud",
-                                            "/data/adb/ksud"
-                                        ).firstOrNull { java.io.File(it).exists() } ?: "/data/adb/ksu/bin/ksud"
-                                        suNow(kp + " feature set kernel_umount " + (if (v) 1 else 0) + "; " + kp + " feature save")
-                                        now = suNow(kp + " feature get kernel_umount 2>/dev/null").contains("Value: 1")
+                                        // 官方同款：Natives → KSU_IOCTL_SET_FEATURE，再 ksud feature save
+                                        ok = me.weishu.kernelsu.Natives.setKernelUmountEnabled(v)
+                                        val kp = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
+                                        suNow(kp + " feature save")
+                                        now = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(v)
                                     }
                                 }
                                 kernelUmountOn = now
-                                showIosToast(if (now == v) (if (v) "已开启卸载模块（内核级）" else "已关闭卸载模块（内核级）") else "设置失败")
+                                showIosToast(
+                                    if (ok) (if (v) "已开启卸载模块（内核级）" else "已关闭卸载模块（内核级）") else "设置失败"
+                                )
                             }
                         })
                     }
@@ -5604,6 +5601,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0x33000000))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) { }
                 .imePadding()
                 .padding(24.dp)
         ) {
@@ -5763,6 +5764,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     sb.append(idx + 1)
                                 }
                                 gutter.text = sb
+                                // 设置 text 会把 gutter 的 scroll 重置为 0，这里马上同步回正文的滚动位置
+                                gutter.post { gutter.scrollTo(0, scrollY) }
                             }
                             var tmpScale = 1f
                             var lastZoomAt = 0L
@@ -5779,6 +5782,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         lastZoomAt = now
                                         selfEdit.textSize = 12f * s
                                         gutter.textSize = 12f * s
+                                        gutter.scrollTo(0, scrollY)
                                         return true
                                     }
                                     override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
