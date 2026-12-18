@@ -351,14 +351,29 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var softRebootOn by remember { mutableStateOf(false) }
     var drmHideOn by remember { mutableStateOf(false) }
     var susfsOn by remember { mutableStateOf(false) }
+    // 版本/接口匹配检测（照 KSU 官方的逻辑）
+    var ksuIsManager by remember { mutableStateOf(false) }
+    var ksuKernelVer by remember { mutableStateOf(0) }
+    var ksuKernelUapi by remember { mutableStateOf(0) }
+    var ksuManagerUapi by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             runCatching {
                 softRebootOn = appCtx.getSharedPreferences("settings", 0).getBoolean("soft_reboot", false)
                 drmHideOn = appCtx.getSharedPreferences("settings", 0).getBoolean("drm_hide", false)
-                selinuxHideOn = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(false)
-                kernelUmountOn = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(false)
+                val suM = { c: String ->
+                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", c))
+                    val o = pr.inputStream.bufferedReader().readText()
+                    pr.waitFor()
+                    o
+                }
+                selinuxHideOn = suM("/data/adb/ksud feature get selinux_hide 2>/dev/null").contains("Value: 1")
+                kernelUmountOn = suM("/data/adb/ksud feature get kernel_umount 2>/dev/null").contains("Value: 1")
                 susfsOn = suNow("([ -e /proc/susfs_path ] || [ -d /sys/module/susfs_guard_lkm ]) && echo y || echo n").trim() == "y"
+                ksuIsManager = runCatching { me.weishu.kernelsu.Natives.isManager }.getOrDefault(false)
+                ksuKernelVer = runCatching { me.weishu.kernelsu.Natives.version }.getOrDefault(0)
+                ksuKernelUapi = runCatching { me.weishu.kernelsu.Natives.kernelUAPIVersion }.getOrDefault(0)
+                ksuManagerUapi = runCatching { me.weishu.kernelsu.Natives.managerUAPIVersion }.getOrDefault(0)
             }
         }
     }
@@ -507,6 +522,33 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         textAlign = TextAlign.Center
                     )
                     Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    // 版本/接口不匹配提示（照 KSU 官方逻辑）
+                    run {
+                        val mgrVer = runCatching { com.tencent.THY.BuildConfig.VERSION_CODE }.getOrDefault(0)
+                        val verBad = ksuIsManager && (ksuKernelVer != 0 && ksuKernelVer != mgrVer)
+                        val uapiBad = ksuIsManager && (ksuKernelUapi != ksuManagerUapi)
+                        val mgrLow = ksuIsManager && ksuKernelVer != 0 && mgrVer < ksuKernelVer
+                        if (verBad || uapiBad || mgrLow) {
+                            androidx.compose.foundation.layout.Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                if (verBad) Text(
+                                    "管理器版本 (" + mgrVer + ") 与 KernelSU 驱动版本 (" + ksuKernelVer + ") 不匹配。",
+                                    fontSize = 11.sp, color = Color(0xFFFF3B30)
+                                )
+                                if (uapiBad) Text(
+                                    "管理器 uapi 版本 (" + ksuManagerUapi + ") 与 KernelSU 驱动 uapi 版本 (" + ksuKernelUapi + ") 不匹配。",
+                                    fontSize = 11.sp, color = Color(0xFFFF3B30)
+                                )
+                                if (mgrLow) Text(
+                                    "当前 KernelSU 管理器版本 " + mgrVer + " 过低，KernelSU 无法正常工作，请将 KernelSU 管理器版本升级至 " + ksuKernelVer + " 或以上！",
+                                    fontSize = 11.sp, color = Color(0xFFFF3B30)
+                                )
+                            }
+                            Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                        }
+                    }
                     androidx.compose.foundation.layout.Row(
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -514,25 +556,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         Text("隐藏 SELinux 修改", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = selinuxHideOn, onCheckedChange = { v ->
                             scope.launch {
-                                var status = 0
-                                var now = selinuxHideOn
+                                // 和上个月老版本一致：/data/adb/ksud + su --mount-master + feature set/save
+                                selinuxHideOn = v
                                 withContext(Dispatchers.IO) {
                                     runCatching {
-                                        // 和官方设置页一致：Natives → KSU_IOCTL_SET_FEATURE，再 ksud feature save
-                                        status = me.weishu.kernelsu.Natives.setSelinuxHideEnabled(v)
-                                        val kp = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
-                                        suNow(kp + " feature save")
-                                        now = runCatching { me.weishu.kernelsu.Natives.isSelinuxHideEnabled() }.getOrDefault(v)
+                                        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                            "/data/adb/ksud feature set selinux_hide " + (if (v) 1 else 0) + "; /data/adb/ksud feature save"))
+                                        pr.waitFor()
                                     }
                                 }
-                                selinuxHideOn = now
-                                showIosToast(
-                                    when {
-                                        status == 0 -> if (v) "已开启隐藏 SELinux 修改" else "已关闭隐藏 SELinux 修改"
-                                        status == -11 -> "需要重启生效"
-                                        else -> "设置失败（" + status + "）"
-                                    }
-                                )
+                                showIosToast(if (v) "已开启隐藏 SELinux 修改" else "已关闭隐藏 SELinux 修改")
                             }
                         })
                     }
@@ -544,21 +577,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         Text("卸载模块（内核级）", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = kernelUmountOn, onCheckedChange = { v ->
                             scope.launch {
-                                var ok = false
-                                var now = kernelUmountOn
+                                // 老版本同款：/data/adb/ksud + su --mount-master + feature set/save
+                                kernelUmountOn = v
                                 withContext(Dispatchers.IO) {
                                     runCatching {
-                                        // 官方同款：Natives → KSU_IOCTL_SET_FEATURE，再 ksud feature save
-                                        ok = me.weishu.kernelsu.Natives.setKernelUmountEnabled(v)
-                                        val kp = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
-                                        suNow(kp + " feature save")
-                                        now = runCatching { me.weishu.kernelsu.Natives.isKernelUmountEnabled() }.getOrDefault(v)
+                                        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+                                            "/data/adb/ksud feature set kernel_umount " + (if (v) 1 else 0) + "; /data/adb/ksud feature save"))
+                                        pr.waitFor()
                                     }
                                 }
-                                kernelUmountOn = now
-                                showIosToast(
-                                    if (ok) (if (v) "已开启卸载模块（内核级）" else "已关闭卸载模块（内核级）") else "设置失败"
-                                )
+                                showIosToast(if (v) "已开启卸载模块（内核级）" else "已关闭卸载模块（内核级）")
                             }
                         })
                     }
@@ -6104,9 +6132,13 @@ private fun DopamineScreen(
             ctx.assets.open("lkm/lkm_version.txt").bufferedReader().use { it.readLine().trim().toInt() }
         }.getOrNull()
         verMismatch = runCatching {
+            val kver = me.weishu.kernelsu.Natives.version
+            val mgrVer = com.tencent.THY.BuildConfig.VERSION_CODE
             isMgr && (
                 me.weishu.kernelsu.Natives.kernelUAPIVersion != me.weishu.kernelsu.Natives.managerUAPIVersion ||
-                (embedded != null && me.weishu.kernelsu.Natives.version != embedded)
+                (embedded != null && kver != embedded) ||
+                (kver != 0 && kver != mgrVer) ||
+                (kver != 0 && mgrVer < kver)
             )
         }.getOrDefault(false)
         android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " kernelVer=" + me.weishu.kernelsu.Natives.version + " embeddedKo=" + embedded + " mismatch=" + verMismatch)
