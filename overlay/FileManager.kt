@@ -6056,7 +6056,8 @@ private fun DopamineScreen(
     }
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
-    var showRebootConfirm by remember { mutableStateOf(false) }
+    var showRebootMenu by remember { mutableStateOf(false) }
+    var rebootReason by remember { mutableStateOf<String?>(null) }
     // 有更新可用：1) UAPI 版本不匹配（需要更新内核/管理器） 2) 内核 ko 版本 != APK 内置 ko 版本（我们重编了内核）
     var verMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -6199,26 +6200,103 @@ private fun DopamineScreen(
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Memory, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                // 重启（zygote 软重启，不动内核）；先弹确认
-                DopamineRow(Icons.Outlined.RestartAlt, "重启", true) { showRebootConfirm = true }
+                // 重启：先弹重启方式列表（照官方 RebootListPopup），再确认
+                DopamineRow(Icons.Outlined.RestartAlt, "重启", true) { showRebootMenu = true }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
         }
-        if (showRebootConfirm) {
+        if (showRebootMenu) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showRebootMenu = false },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    dismissOnClickOutside = true,
+                    dismissOnBackPress = true,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x33000000))
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { showRebootMenu = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier
+                            .width(260.dp)
+                            .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                            .clip(SmoothCornerShape(14.dp))
+                            .background(Color.White)
+                            .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                            .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) { }
+                    ) {
+                        Text(
+                            "重启",
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF1C1C1E),
+                            textAlign = TextAlign.Center
+                        )
+                        Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                        val rbOpts = listOf(
+                            "重启" to "",
+                            "用户空间重启" to "userspace",
+                            "软重启" to "soft_reboot",
+                            "重启到 Recovery" to "recovery",
+                            "重启到 Bootloader" to "bootloader",
+                            "重启到 Download" to "download",
+                            "重启到 EDL" to "edl"
+                        )
+                        rbOpts.forEach { (label, reason) ->
+                            androidx.compose.foundation.layout.Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clickable { showRebootMenu = false; rebootReason = reason }
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
+                            }
+                            Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                        }
+                    }
+                }
+            }
+        }
+        rebootReason?.let { reason ->
+            val label = when (reason) {
+                "" -> "重启"
+                "userspace" -> "用户空间重启"
+                "soft_reboot" -> "软重启"
+                "recovery" -> "重启到 Recovery"
+                "bootloader" -> "重启到 Bootloader"
+                "download" -> "重启到 Download"
+                "edl" -> "重启到 EDL"
+                else -> "重启"
+            }
             AppConfirmDialog(
-                title = "重启？",
-                okText = "重启",
-                onCancel = { showRebootConfirm = false },
+                title = "确定" + label + "？",
+                okText = "确定",
+                onCancel = { rebootReason = null },
                 onOk = {
-                    showRebootConfirm = false
+                    val r = reason
+                    rebootReason = null
                     doScope.launch {
                         kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            runCatching {
-                                Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "setprop ctl.restart zygote")).waitFor()
-                            }
+                            runCatching { me.weishu.kernelsu.ui.util.reboot(r) }
                         }
-                        showIosToast("正在重启…")
+                        showIosToast("正在" + label + "…")
                     }
                 }
             )
