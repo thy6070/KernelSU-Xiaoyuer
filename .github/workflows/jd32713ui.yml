@@ -6,11 +6,6 @@ on:
 permissions:
   contents: write
 
-# 同一分支只保留最新一次构建：新构建开始自动取消旧构建
-concurrency:
-  group: jd32713ui-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -41,19 +36,7 @@ jobs:
       - name: Clone official 32713
         run: |
           git clone -q https://github.com/tiann/KernelSU.git src
-          cd src && git checkout 2a60b289
-      - name: Rename bundled lkm suffix in ksud
-        run: |
-          grep -rl "_kernelsu.ko" src/userspace/ksud/src | xargs -r sed -i 's/_kernelsu\.ko/_lkm.ko/g'
-          grep -rn "_lkm.ko" src/userspace/ksud/src | head -5
-
-      - name: Remove ksud ASCII banner
-        run: |
-          # ksud 自带 KernelSU 的 ASCII logo（module.rs / boot_patch.rs 里 println!(include_str!("banner"))）
-          sed -i '/include_str!("banner")/d' src/userspace/ksud/src/module.rs
-          sed -i '/include_str!("banner")/d' src/userspace/ksud/src/boot_patch.rs
-          echo "--- check:"
-          grep -rn 'include_str!("banner")' src/userspace/ksud/src/ || echo "banner removed"
+          cd src && git checkout 5955f6bcb48a0fd8ab5cd7cec91be13bb2f5bdc3
       - name: Setup rust
         run: |
           rustup update stable
@@ -106,37 +89,11 @@ jobs:
       - name: Clone official 32713
         run: |
           git clone -q https://github.com/tiann/KernelSU.git src
-          cd src && git checkout 2a60b289
+          cd src && git checkout 5955f6bcb48a0fd8ab5cd7cec91be13bb2f5bdc3
           echo "commit count: $(git rev-list --count HEAD)"
 
       - name: Clone old UI repo
         run: git clone -q --depth 1 https://github.com/thy6070/KernelSU-Official.git old
-
-      - uses: nttld/setup-ndk@v1
-        id: ndk_yh
-        with:
-          ndk-version: r29
-
-      - name: Build yh_faker zygisk module (Rust)
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk_yh.outputs.ndk-path }}
-        run: |
-          curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain stable
-          source "$HOME/.cargo/env"
-          rustup target add aarch64-linux-android
-          cd modules/yh_faker
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-          
-          env "AR_aarch64-linux-android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" "CXX_aarch64-linux-android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++" "CC_aarch64-linux-android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" cargo clean || true
-          env "AR_aarch64-linux-android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" "CXX_aarch64-linux-android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++" "CC_aarch64-linux-android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" cargo build --release --target aarch64-linux-android
-          ls -l target/aarch64-linux-android/release/libzygisk.so
-          mkdir -p dist/zygisk
-          cp target/aarch64-linux-android/release/libzygisk.so dist/zygisk/arm64-v8a.so
-          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" dist/zygisk/
-          cp module.prop customize.sh dist/
-          ( cd dist && zip -qr ../yh_faker.zip . )
-          cp yh_faker.zip ../../overlay/assets/
-          ls -l ../../overlay/assets/yh_faker.zip
 
       - name: Overlay old UI files
         run: |
@@ -144,27 +101,9 @@ jobs:
           S=src/manager/app/src/main/java/me/weishu/kernelsu
           cp overlay/MainActivity.kt $S/ui/MainActivity.kt
           cp overlay/FileManager.kt $S/ui/screen/FileManager.kt
-          # 原生 PTY 库（git checkout 上游会覆盖，必须在这里重新拷回）
-          cp manager/app/src/main/cpp/CMakeLists.txt src/manager/app/src/main/cpp/CMakeLists.txt
-          cp manager/app/src/main/cpp/pty_exec.c src/manager/app/src/main/cpp/pty_exec.c
-          echo "pty_exec.c: $(ls -la src/manager/app/src/main/cpp/pty_exec.c 2>/dev/null || echo MISSING)"
-          echo "ptyexec in cmake: $(grep -c ptyexec src/manager/app/src/main/cpp/CMakeLists.txt || echo 0)"
           cp overlay/CardLogin.kt $S/ui/screen/CardLogin.kt
           cp overlay/FileLocate.kt $S/ui/screen/FileLocate.kt
           cp overlay/IntentDispatcher.kt $S/ui/navigation3/IntentDispatcher.kt
-          # 自定义 drawable（Dopamine 页背景图等）
-          mkdir -p src/manager/app/src/main/res/drawable
-          cp -f manager/app/src/main/res/drawable/*.jpg src/manager/app/src/main/res/drawable/ 2>/dev/null || true
-          cp -f manager/app/src/main/res/drawable/*.png src/manager/app/src/main/res/drawable/ 2>/dev/null || true
-          # 内置 device_faker 资源（按应用改机型）
-          mkdir -p src/manager/app/src/main/assets
-          cp -f overlay/assets/df_module.zip src/manager/app/src/main/assets/ 2>/dev/null || true
-          cp -f overlay/assets/df_models.json src/manager/app/src/main/assets/ 2>/dev/null || true
-          cp -f overlay/assets/repo.json src/manager/app/src/main/assets/ 2>/dev/null || true
-          cp -f overlay/assets/ssaid.sh overlay/assets/files.sh overlay/assets/values.sh src/manager/app/src/main/assets/ 2>/dev/null || true
-          echo "assets count: $(ls src/manager/app/src/main/assets/ 2>/dev/null | wc -l)"
-          # WebUI 补丁：UA 伪造 Chrome/134（骗过模块前端的 WebView 版本检查）
-          python3 scripts/patch_webui.py
           cp $U/ui/screen/XyTypography.kt $S/ui/screen/
           cp $U/ui/navigation3/Routes.kt $S/ui/navigation3/
           cp $U/ui/component/bottombar/NavigationRailMaterial.kt $S/ui/component/bottombar/
@@ -176,19 +115,6 @@ jobs:
             mkdir -p src/manager/app/src/main/res/mipmap-$d
             cp manager/app/src/main/res/mipmap-$d/ic_modules_foreground.jpg src/manager/app/src/main/res/mipmap-$d/ 2>/dev/null || cp old/manager/app/src/main/res/mipmap-$d/ic_modules_foreground.png src/manager/app/src/main/res/mipmap-$d/ 2>/dev/null || true
           done
-          # 软件名改成 Emperor
-          python3 - <<'PYEOF'
-          import re, io
-          p='src/manager/app/src/main/res/values/strings.xml'
-          t=io.open(p,encoding='utf-8').read()
-          if 'name="app_name"' in t:
-              t=re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">Emperor</string>', t)
-          else:
-              t=t.replace('<resources>', '<resources>\n    <string name="app_name">Emperor</string>', 1)
-          io.open(p,'w',encoding='utf-8').write(t)
-          print('app_name -> Emperor')
-          PYEOF
-
           mkdir -p src/manager/app/src/main/res/xml src/manager/app/src/main/res/drawable-nodpi
           cp old/kernel/feature/selinux_hide.c src/kernel/feature/
           echo overlay-ok
@@ -196,154 +122,18 @@ jobs:
       - name: Overlay our config
         run: |
           cp manager/app/build.gradle.kts src/manager/app/build.gradle.kts
-          # 依赖版本表（androidx.webkit 降级用）：之前没复制，改了也不生效
-          cp manager/gradle/libs.versions.toml src/manager/gradle/libs.versions.toml
           cp manager/app/src/main/AndroidManifest.xml src/manager/app/src/main/AndroidManifest.xml
-          # 加 PACKAGE_USAGE_STATS（前台检测免 su）
-          sed -i 's|</manifest>|<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/></manifest>|' src/manager/app/src/main/AndroidManifest.xml 2>/dev/null || true
-          # 弹窗音效需要的振动权限
-          sed -i 's|</manifest>|<uses-permission android:name="android.permission.VIBRATE"/></manifest>|' src/manager/app/src/main/AndroidManifest.xml 2>/dev/null || true
-          # 软件名：直接硬编码 manifest 的 android:label（不依赖 strings 翻译）
-          sed -i 's|android:label="@string/app_name"|android:label="Emperor"|g' src/manager/app/src/main/AndroidManifest.xml 2>/dev/null || true
-          grep -n "android:label" src/manager/app/src/main/AndroidManifest.xml | head -2 || true
-          grep -c "PACKAGE_USAGE_STATS" src/manager/app/src/main/AndroidManifest.xml || true
-          # 云更新：安装权限 + FileProvider
-          sed -i 's|</application>|<provider android:name="androidx.core.content.FileProvider" android:authorities="com.tencent.THY.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider></application>|' src/manager/app/src/main/AndroidManifest.xml
-          sed -i 's|</manifest>|<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/></manifest>|' src/manager/app/src/main/AndroidManifest.xml
-          mkdir -p src/manager/app/src/main/res/xml
-          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<paths><files-path name="files" path="."/><cache-path name="cache" path="."/><external-path name="external" path="."/><external-files-path name="download" path="."/></paths>' > src/manager/app/src/main/res/xml/file_paths.xml
-          grep -c "fileprovider" src/manager/app/src/main/AndroidManifest.xml || true
-          # 每次构建递增版本号（云更新可识别）
-          # 保持官方 Gradle 9.7.1 + AGP 9.4.1 原配置（8.13 与 Kotlin 2.x 构建脚本不兼容）
-          perl -pi -e 's/versionName = ".*"/versionName = "1.0.${{ github.run_number }}"/' src/manager/app/build.gradle.kts 2>/dev/null || true
-          grep -n "versionName" src/manager/app/build.gradle.kts | head -2 || true
           cp manager/app/src/main/res/mipmap-anydpi/ic_launcher.xml src/manager/app/src/main/res/mipmap-anydpi/ic_launcher.xml
-          # Inter 字体资源（iOS 风格）——从 assets 里的 Inter 复制成 res/font（R.font 需要）
-          mkdir -p src/manager/app/src/main/res/font
-          cp -f manager/app/src/main/res/font/*.ttf src/manager/app/src/main/res/font/ 2>/dev/null || true
-          # 中文字体：MiSans（小米，按 iOS 苹方风格设计）——构建时下载，不进仓库
-          mkdir -p manager/app/src/main/assets/fonts
-          for w in Regular Semibold; do
-            if [ ! -s "manager/app/src/main/assets/fonts/MiSans-$w.ttf" ]; then
-              curl -fsSL --retry 3 -m 180 -o "manager/app/src/main/assets/fonts/MiSans-$w.ttf" \
-                "https://github.com/boyan01/mi_sans_font/raw/main/lib/fonts/MiSans-$w.ttf"
-            fi
-            cp -f "manager/app/src/main/assets/fonts/MiSans-$w.ttf" \
-              "src/manager/app/src/main/res/font/misans_$(echo $w | tr 'A-Z' 'a-z').ttf" 2>/dev/null || true
-          done
-          # MiSans 同时放进 assets（App 运行时从 assets 加载，避免依赖 R.font 编译期存在性）
-          mkdir -p src/manager/app/src/main/assets/fonts
-          cp -f manager/app/src/main/assets/fonts/MiSans-*.ttf src/manager/app/src/main/assets/fonts/ 2>/dev/null || true
-          cp -f manager/app/src/main/assets/fonts/Inter-*.ttf src/manager/app/src/main/assets/fonts/ 2>/dev/null || true
-          ls -la src/manager/app/src/main/res/font/ || echo "font dir missing"
-          ls -la src/manager/app/src/main/assets/fonts/ | head -8
-          ls -la manager/app/src/main/assets/fonts/ | grep -i noto || echo "noto download failed"
           cp manager/app/src/main/res/mipmap-xxhdpi/mod_icon.png src/manager/app/src/main/res/mipmap-xxhdpi/mod_icon.png 2>/dev/null || true
           cp manager/app/src/main/res/drawable-nodpi/ic_zysu.jpg src/manager/app/src/main/res/drawable-nodpi/ic_zysu.jpg
           mkdir -p src/manager/app/src/main/assets
           cp -r manager/app/src/main/assets/. src/manager/app/src/main/assets/ 2>/dev/null || true
-          # 名称最后再改一次（前面复制 res 会覆盖）
-          python3 - <<'PYEOF'
-          import re, io, glob
-          for f in ['src/manager/app/src/main/res/values/strings.xml'] + glob.glob('src/manager/app/src/main/res/values-*/strings.xml'):
-              try:
-                  t=io.open(f,encoding='utf-8').read()
-              except: continue
-              if 'name="app_name"' in t:
-                  t=re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">Emperor</string>', t)
-                  io.open(f,'w',encoding='utf-8').write(t)
-                  print('renamed', f)
-          PYEOF
-
-      - name: App icons (dragon as app icon / module icon)
-        run: |
-          python3 -m pip install --quiet pillow
-          python3 - <<'PYEOF'
-          from PIL import Image
-          import os, glob
-          src = Image.open('manager/app/src/main/assets/app_icon.jpg').convert('RGBA')
-          sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
-          for d, s in sizes.items():
-              base = f'src/manager/app/src/main/res/mipmap-{d}'
-              os.makedirs(base, exist_ok=True)
-              im = src.resize((s, s), Image.LANCZOS)
-              im.save(f'{base}/ic_launcher.png')
-              # 与 #1182 一致：App 图标 + 分岛图标换 troll，胶囊 mod_icon 保持原样
-              im.save(f'{base}/ic_modules_foreground.png')
-              for jp in glob.glob(f'{base}/ic_modules_foreground.jpg'):
-                  os.remove(jp)
-          # adaptive icon xml 删掉，直接用 png
-          for f in glob.glob('src/manager/app/src/main/res/mipmap-anydpi/ic_launcher.xml'):
-              os.remove(f)
-          print('app icons done')
-          PYEOF
 
       - name: Spoof namespace
         run: |
           cd src
           python3 ../.github/brand/spoof_ns.py
           echo "spoof ok"
-
-      - name: De-KSU names
-        run: |
-          set -e
-          cd src/manager/app/src/main
-          # 类名 KernelSUApplication -> THYApplication
-          grep -rl "KernelSUApplication" . | xargs -r sed -i 's/KernelSUApplication/THYApplication/g'
-          if [ -f java/com/tencent/THY/KernelSUApplication.kt ]; then mv java/com/tencent/THY/KernelSUApplication.kt java/com/tencent/THY/THYApplication.kt; fi
-          # magica -> thysvc（包名、类名、文件名）
-          grep -rl "magica" . | xargs -r sed -i 's/magica/thysvc/g'
-          grep -rl "Magica" . | xargs -r sed -i 's/Magica/Thysvc/g'
-          if [ -d java/com/tencent/THY/magica ]; then mv java/com/tencent/THY/magica java/com/tencent/THY/thysvc; fi
-          if [ -f java/com/tencent/THY/thysvc/MagicaService.java ]; then mv java/com/tencent/THY/thysvc/MagicaService.java java/com/tencent/THY/thysvc/ThysvcService.java; fi
-          # 原生库名
-          grep -rl "libksud.so" . | xargs -r sed -i 's/libksud\.so/libthyk.so/g'
-          grep -rl "libadbroot.so" . | xargs -r sed -i 's/libadbroot\.so/libthya.so/g'
-          grep -rl 'loadLibrary("kernelsu")' . | xargs -r sed -i 's/loadLibrary("kernelsu")/loadLibrary("thyn")/g'
-          sed -i 's/\bkernelsu\b/thyn/g; s/\badbroot\b/thya/g' cpp/CMakeLists.txt
-          if [ -f cpp/adbroot.cc ]; then mv cpp/adbroot.cc cpp/thya.cc; fi
-          # lkm 文件名去 kernelsu
-          for f in assets/lkm/*_kernelsu.ko; do [ -e "$f" ] && mv "$f" "${f%_kernelsu.ko}_lkm.ko"; done
-
-      - name: Scrub KSU strings
-        run: |
-          set -e
-          cd src/manager/app/src/main
-          python3 - <<'PY'
-          import re, glob, os
-          pairs = [
-              ('home_click_to_learn_kernelsu','home_click_to_learn_emperor'),
-              ('home_learn_kernelsu_url','home_learn_emperor_url'),
-              ('home_learn_kernelsu','home_learn_emperor'),
-              ('Theme.KernelSU','Theme.Emperor'),
-              ('Theme_KernelSU','Theme_Emperor'),
-          ]
-          for f in glob.glob('**/*', recursive=True):
-              if not os.path.isfile(f): continue
-              if not f.lower().endswith(('.xml','.kt','.java','.kts','.properties','.json','.txt','.pro')): continue
-              try: t=open(f,encoding='utf-8').read()
-              except Exception: continue
-              o=t
-              if f.endswith('.xml'):
-                  def fix(m):
-                      s=m.group(1)
-                      s=s.replace('KernelSU','Emperor').replace('kernelsu','emperor').replace('SukiSU','Emperor')
-                      s=s.replace('ksud','SU')
-                      return '>'+s+'<'
-                  t=re.sub(r'>([^<]*)<', fix, t)
-                  t=t.replace('Theme.KernelSU','Theme.Emperor')
-              else:
-                  out=[]
-                  for line in t.split('\n'):
-                      out.append(line if '://' in line else line.replace('KernelSU','Emperor'))
-                  t='\n'.join(out)
-                  t=t.replace('Theme_KernelSU','Theme_Emperor')
-              for a,b in pairs:
-                  t=t.replace(a,b)
-              if t!=o:
-                  open(f,'w',encoding='utf-8').write(t)
-          print('scrub done')
-          PY
 
       - uses: actions/setup-java@v4
         with:
@@ -376,100 +166,8 @@ jobs:
           }
           MIRROR
 
-      - uses: nttld/setup-ndk@v1
-        id: ndk2
-        with:
-          ndk-version: r29
-
-
-
-
-
-
-      - name: fetch headers
-        run: |
-          B="https://raw.githubusercontent.com/LineageOS/android_frameworks_native/lineage-22.0"
-          mkdir -p aosp/libs/binder/include/binder aosp/libs/utils/include/utils aosp/libs/base/include
-          for f in IBinder Parcel ProcessState IPCThreadState IServiceManager IInterface BpBinder Binder Status Debug Common unique_fd ParcelableHolder IMemory IMemoryHeap; do
-            curl -sL --max-time 20 -o "aosp/libs/binder/include/binder/$f.h" "$B/libs/binder/include/binder/$f.h" || true
-          done
-          U="https://raw.githubusercontent.com/LineageOS/android_system_core/lineage-22.0/libutils/include/utils"
-          # system_core libutils 全部头（API 列）
-          curl -s "https://api.github.com/repos/LineageOS/android_system_core/contents/libutils/include/utils?ref=lineage-22.0" > /tmp/ul.json
-          for n in $(jq -r '.[].name' /tmp/ul.json 2>/dev/null); do
-            curl -sL --max-time 20 -o "aosp/libs/utils/include/utils/$n" "$U/$n" || true
-          done
-          # 真实 utils 头（覆盖 system_core 的转发头）
-          cp native/headers/real-utils/*.h aosp/libs/utils/include/utils/
-          # binder 完整头（仓库）
-          cp -r native/headers/binder/* aosp/libs/binder/include/binder/
-          # cutils 头
-          mkdir -p aosp/libs/cutils/include/cutils
-          cp -r native/headers/cutils/* aosp/libs/cutils/include/cutils/
-          # log/log.h（NDK 的 liblog 头）
-          mkdir -p aosp/libs/utils/include/log
-          printf '#pragma once\n#include <android/log.h>\n' > aosp/libs/utils/include/log/log.h
-          echo "system_core utils: $(ls aosp/libs/utils/include/utils | wc -l)"
-          # 转发头（Errors/Log/LightRefBase 等）的实际内容：chnromium googlesource 的 frameworks/native libs/binder/include/utils
-          CG="https://chromium.googlesource.com/aosp/platform/frameworks/native/+/refs/heads/main/libs/binder/include/utils"
-          for f in Errors Log LightRefBase RefBase StrongPointer String16 String8 Vector Unicode TextOutput Flattenable; do
-            curl -sL --max-time 20 "$CG/$f.h?format=TEXT" 2>/dev/null | base64 -d > "aosp/libs/binder/include/utils/$f.h" 2>/dev/null || true
-          done
-          mkdir -p aosp/libs/binder/include/utils
-          echo "binder utils: $(ls aosp/libs/binder/include/utils 2>/dev/null | wc -l)"
-          echo "utils: $(ls aosp/libs/utils/include/utils | wc -l) files"
-          echo "StrongPointer:"; head -2 aosp/libs/utils/include/utils/StrongPointer.h 2>/dev/null
-          echo "Errors:"; head -2 aosp/libs/utils/include/utils/Errors.h 2>/dev/null
-          echo "utils 完整列表:"; ls aosp/libs/utils/include/utils/ | tr '\n' ' '; echo
-          echo "utils 文件:"
-          ls aosp/libs/utils/include/utils/ 2>/dev/null | head -10
-          echo "utils 数量: $(ls aosp/libs/utils/include/utils/ 2>/dev/null | wc -l)"
-          cp -r native/headers/android-base aosp/libs/base/include/
-          echo "base: $(ls aosp/libs/base/include/android-base | wc -l)"
-          ls aosp/libs/base/include/android-base | head -5
-
-      - name: build fpsbinder2
-        run: |
-          NDK="${{ steps.ndk2.outputs.ndk-path }}"
-          CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang++"
-          "$CXX" -O2 -std=c++17 -fno-rtti -I aosp/libs/binder/include -I aosp/libs/utils/include -I aosp/libs/base/include -I aosp/libs/cutils/include -I aosp/include native/fpsbinder2.cpp -o fpsbinder2 -L native/libs -Wl,--allow-shlib-undefined -lbinder -lutils -lcutils -lbase -static-libstdc++ -ldl 2>&1 | tail -25
-          ls -lh fpsbinder2 2>/dev/null || echo "build failed"
-          mkdir -p src/manager/app/src/main/assets
-          cp fpsbinder2 src/manager/app/src/main/assets/fpsbinder2 2>/dev/null || true
-          ls -la src/manager/app/src/main/assets/ | grep -E "fps|total" || echo "assets ls failed"
-
-          mkdir -p src/manager/app/src/main/assets
-          cp fpsbinder2 src/manager/app/src/main/assets/fpsbinder2 2>/dev/null || true
-
-      - name: Build fpsbind (poll loop)
-        run: |
-          NDK="${{ steps.ndk2.outputs.ndk-path }}"
-          CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang"
-          rm -f fpsbind
-          "$CC" -O2 -static native/fpsbind.c -o fpsbind 2>&1 | tail -10
-          ls -lh fpsbind 2>/dev/null || echo "fpsbind build failed"
-          mkdir -p src/manager/app/src/main/assets
-          cp -f fpsbind src/manager/app/src/main/assets/fpsbind
-          echo "fpsbind pushed to assets: $(ls -l src/manager/app/src/main/assets/fpsbind)"
-          # 绑核守护：用源码编译（不再用预编译二进制），组名改为 h-top，去掉 AppOpt 特征
-          CC2="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang"
-          "$CC2" -O2 native/appopt/AppOpt.c -o native/appopt/AppOpt.built 2>&1 | tail -8
-          ls -lh native/appopt/AppOpt.built 2>/dev/null || echo "system_bg build failed"
-          cp -f native/appopt/AppOpt.built src/manager/app/src/main/assets/system_bg
-          # 小米温控配置 → assets
-          mkdir -p src/manager/app/src/main/assets/mi_thermal
-          cp -f native/mi_thermal/config/*.conf src/manager/app/src/main/assets/mi_thermal/ 2>/dev/null || true
-          cp -f native/appopt/AppOpt-ebpf src/manager/app/src/main/assets/AppOpt-ebpf
-          ls -l src/manager/app/src/main/assets/system_bg src/manager/app/src/main/assets/AppOpt-ebpf
-          cp fpsbind src/manager/app/src/main/assets/fpsbind 2>/dev/null || true
-
       - name: Build APK
         run: |
-          # 确保 native 二进制在 assets 里（在 gradle 打包前）
-          mkdir -p src/manager/app/src/main/assets
-          if [ -f fpsbinder2 ]; then cp -f fpsbinder2 src/manager/app/src/main/assets/fpsbinder2 && echo "fpsbinder2 copied"; else echo "fpsbinder2 missing in workspace"; fi
-          if [ -f fpsbind ]; then cp -f fpsbind src/manager/app/src/main/assets/fpsbind && echo "fpsbind copied"; else echo "fpsbind missing"; fi
-          ls src/manager/app/src/main/assets/ 2>/dev/null | head -3
           cd src/manager
           # 用腾讯镜像下载 Gradle（services.gradle.org 经常超时）
           sed -i 's|services.gradle.org/distributions|mirrors.cloud.tencent.com/gradle|' gradle/wrapper/gradle-wrapper.properties 2>/dev/null || true
@@ -491,9 +189,9 @@ jobs:
           APK=$(find src/manager/app/build/outputs/apk/release -name "*.apk" | head -n1)
           test -n "$KSUD"; test -n "$KINIT"; test -n "$APK"
           mkdir -p inj/lib/arm64-v8a inj/assets
-          cp "$KSUD" inj/lib/arm64-v8a/libthyk.so
-          cp "$KINIT" inj/assets/thysinit
-          chmod 644 inj/lib/arm64-v8a/libthyk.so inj/assets/thysinit
+          cp "$KSUD" inj/lib/arm64-v8a/libksud.so
+          cp "$KINIT" inj/assets/ksuinit
+          chmod 644 inj/lib/arm64-v8a/libksud.so inj/assets/ksuinit
           cd inj && zip -q -r "../$APK" lib assets && cd ..
           BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -n1)
           $BT/zipalign -f -p 4 "$APK" aligned.apk
@@ -511,15 +209,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: manager-32713-ui
-          path: |
-            manager-32713-ui.apk
-            fpsbinder2
+          path: manager-32713-ui.apk
 
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: 1.0.${{ github.run_number }}
+          tag_name: jd-32713-ui
           name: 极道帝兵 UI
-          files: |
-            manager-32713-ui.apk
-            fpsbinder2
+          files: manager-32713-ui.apk
