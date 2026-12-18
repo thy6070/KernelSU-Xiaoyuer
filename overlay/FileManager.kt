@@ -522,7 +522,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         textAlign = TextAlign.Center
                     )
                     Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                    // 版本/接口不匹配提示（照 KSU 官方逻辑）
+                    // 版本/接口不匹配提示：按用户要求只显示一句「内核需要更新」
                     run {
                         val mgrVer = runCatching { com.tencent.THY.BuildConfig.VERSION_CODE }.getOrDefault(0)
                         val verBad = ksuIsManager && (ksuKernelVer != 0 && ksuKernelVer != mgrVer)
@@ -530,21 +530,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val mgrLow = ksuIsManager && ksuKernelVer != 0 && mgrVer < ksuKernelVer
                         if (verBad || uapiBad || mgrLow) {
                             androidx.compose.foundation.layout.Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                             ) {
-                                if (verBad) Text(
-                                    "管理器版本 (" + mgrVer + ") 与 KernelSU 驱动版本 (" + ksuKernelVer + ") 不匹配。",
-                                    fontSize = 11.sp, color = Color(0xFFFF3B30)
-                                )
-                                if (uapiBad) Text(
-                                    "管理器 uapi 版本 (" + ksuManagerUapi + ") 与 KernelSU 驱动 uapi 版本 (" + ksuKernelUapi + ") 不匹配。",
-                                    fontSize = 11.sp, color = Color(0xFFFF3B30)
-                                )
-                                if (mgrLow) Text(
-                                    "当前 KernelSU 管理器版本 " + mgrVer + " 过低，KernelSU 无法正常工作，请将 KernelSU 管理器版本升级至 " + ksuKernelVer + " 或以上！",
-                                    fontSize = 11.sp, color = Color(0xFFFF3B30)
-                                )
+                                Text("内核需要更新", fontSize = 12.sp, color = Color(0xFFFF3B30))
                             }
                             Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                         }
@@ -620,64 +608,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     }
                                 }
                                 showIosToast(if (v) "DRM 目录已隐藏（重启后自动恢复）" else "DRM 目录已恢复")
-                            }
-                        })
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                    androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("SUSFS", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
-                        IosSwitch(checked = susfsOn, onCheckedChange = { v ->
-                            susfsOn = v
-                            scope.launch {
-                                var ok = false
-                                var now = false
-                                withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val ksud = appCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
-                                        fun sh(c: String): String {
-                                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", c))
-                                            val o = pr.inputStream.bufferedReader().readText()
-                                            pr.waitFor()
-                                            return o.trim()
-                                        }
-                                        fun isOn(): Boolean = sh(ksud + " susfs status").equals("true", true) ||
-                                            sh("([ -e /proc/susfs_path ] || [ -d /sys/module/susfs_guard_lkm ]) && echo y || echo n") == "y"
-                                        if (v) {
-                                            // 1) SUSFS LKM：没有就按 KMI 从下载目录复制到 /data/adb/loader
-                                            if (!sh("test -f /data/adb/loader/susfs_guard_lkm.ko && echo Y").contains("Y")) {
-                                                val rel = sh("uname -r")
-                                                val and = Regex("-?(android\\d+)-").find(rel)?.groupValues?.get(1) ?: ""
-                                                val mm = rel.split(".").take(2).joinToString(".")
-                                                val kmi = if (and.isNotEmpty()) and + "-" + mm else ""
-                                                if (kmi.isNotEmpty()) {
-                                                    sh("mkdir -p /data/adb/loader; cp -f '/sdcard/Download/DSH-Go/susfs_guard_lkm-" + kmi + ".ko' /data/adb/loader/susfs_guard_lkm.ko 2>/dev/null; chmod 644 /data/adb/loader/susfs_guard_lkm.ko 2>/dev/null")
-                                                }
-                                            }
-                                            // 2) 开机自动加载（post-fs-data 脚本，不生成模块）
-                                            sh("mkdir -p /data/adb/post-fs-data.d; printf '%s' '" + susfsBootScriptText().replace("'", "'\\''") + "' > /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh; chmod 755 /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh")
-                                            // 3) 立即加载
-                                            if (!sh(ksud + " susfs status").equals("true", true)) {
-                                                sh(ksud + " insmod /data/adb/loader/susfs_guard_lkm.ko")
-                                            }
-                                            sh(ksud + " susfs module remove")
-                                        } else {
-                                            // 关闭：移除开机脚本 + 卸载 LKM（内置/无法卸载会失败）
-                                            sh("rm -f /data/adb/post-fs-data.d/99-susfs-guard-lkm.sh")
-                                            sh("rmmod susfs_guard_lkm 2>/dev/null")
-                                            sh(ksud + " susfs module remove")
-                                        }
-                                        now = isOn()
-                                        ok = if (v) now else !now
-                                    }
-                                }
-                                susfsOn = now
-                                showIosToast(
-                                    if (v) (if (ok) "SUSFS 已激活" else "激活失败")
-                                    else (if (ok) "SUSFS 已关闭" else "关闭失败")
-                                )
                             }
                         })
                     }
@@ -5754,11 +5684,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         val gutter = android.widget.TextView(vctx).apply {
                             typeface = android.graphics.Typeface.MONOSPACE
-                            setTextColor(android.graphics.Color.parseColor("#66FFFFFF"))
+                            setTextColor(android.graphics.Color.parseColor("#991C1C1E"))
                             textSize = 12f * editFontScale
                             setPadding(12, 10, 12, 10)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.END
                             includeFontPadding = false
+                            setFallbackLineSpacing(false)
                             setLineSpacing(0f, 1f)
                         }
                         val et = android.widget.EditText(vctx).apply {
@@ -5825,7 +5756,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 sg.onTouchEvent(ev)
                                 false
                             }
-                            setTextColor(android.graphics.Color.WHITE)
+                            setTextColor(android.graphics.Color.parseColor("#1C1C1E"))
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             // 不折行：长行横向滚动，一行正文 = 一个行号（行号栏才对得上）
                             setHorizontallyScrolling(true)
@@ -5834,6 +5765,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             typeface = android.graphics.Typeface.MONOSPACE
                             // 与行号栏保持一致的行高/行距，否则每行会累积错位
                             includeFontPadding = false
+                            setFallbackLineSpacing(false)
                             setLineSpacing(0f, 1f)
                             setPadding(10, 10, 10, 10)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
@@ -6259,12 +6191,22 @@ private fun DopamineScreen(
                     .clip(SmoothCornerShape(20.dp))
                     .background(Color(0x66000000))
             ) {
-                DopamineRow(Icons.Outlined.Settings, "SUSFS", true) { onOpenSettings() }
+                // 完整改机型：先只加 UI，功能之后再说
+                DopamineRow(Icons.Outlined.Smartphone, "完整改机型", true) { }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Memory, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                // 完整改机型：先只加 UI，功能之后再说
-                DopamineRow(Icons.Outlined.Smartphone, "完整改机型", true) { }
+                // 重启用户空间（zygote 软重启，不动内核）
+                DopamineRow(Icons.Outlined.RestartAlt, "重启用户空间", true) {
+                    doScope.launch {
+                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            runCatching {
+                                Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "setprop ctl.restart zygote")).waitFor()
+                            }
+                        }
+                        showIosToast("正在重启用户空间…")
+                    }
+                }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
@@ -6282,13 +6224,12 @@ private fun DopamineScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
                         .align(Alignment.CenterHorizontally)
-                        .clickable { onFlashKernel() }
                         .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SystemUpdateAlt,
+                        imageVector = Icons.Outlined.ArrowCircleUp,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
