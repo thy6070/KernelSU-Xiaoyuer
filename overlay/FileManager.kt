@@ -1183,6 +1183,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     }
     // 重启方式弹窗（重启用户空间/重启）
     var rebootMenu by remember { mutableStateOf(false) }
+    var rebootConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     // 仿 Dopamine 首页盖在最上层
     if (showDopamine) {
         DopamineScreen(
@@ -1209,8 +1210,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 "重启到 EDL" to "reboot edl"
             ),
             onDismiss = { rebootMenu = false },
-            onPick = { cmd ->
+            onPick = { entry ->
                 rebootMenu = false
+                rebootConfirm = entry
+            }
+        )
+    }
+    // 选择重启方式后 → 「重启至 xxx？」确认弹窗（取消/确定）
+    rebootConfirm?.let { entry ->
+        val label = entry.first
+        val cmd = entry.second
+        AppConfirmDialog(
+            title = "重启至" + label + "？",
+            okText = "确定",
+            onCancel = { rebootConfirm = null },
+            onOk = {
+                rebootConfirm = null
                 uiScope.launch {
                     withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor() }
@@ -5864,7 +5879,7 @@ private fun susfsBootScriptText(): String {
 private fun RebootMenuDialog(
     entries: List<Pair<String, String>>,
     onDismiss: () -> Unit,
-    onPick: (String) -> Unit
+    onPick: (Pair<String, String>) -> Unit
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     val popView = androidx.compose.ui.platform.LocalView.current
@@ -5906,9 +5921,10 @@ private fun RebootMenuDialog(
                     textAlign = TextAlign.Center
                 )
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                entries.forEach { (label, cmd) ->
+                entries.forEach { entry ->
+                    val label = entry.first
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(42.dp).clickable { onPick(cmd) },
+                        modifier = Modifier.fillMaxWidth().height(42.dp).clickable { onPick(entry) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
