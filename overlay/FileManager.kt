@@ -280,11 +280,130 @@ data class ModItem(
     val versionCode: Int = 0,
     // 模块横幅（module.prop 的 banner=，KSU/SukiSU 同款）
     val banner: String = "",
+    // 官方模块状态（ksud module list JSON 里的字段）
+    val updatePending: Boolean = false,   // 待更新（update 标记）
+    val remove: Boolean = false,          // 待卸载（remove 标记）
+    val hasWebUi: Boolean = false,        // 有 webroot
+    val hasAction: Boolean = false,       // 有 action.sh
+    val metamodule: Boolean = false,      // meta 模块
+    val preinit: String = "",             // preinit 状态
     // 检查结果（远端 versionCode 更大时填充）
     val updateVer: String = "",
     val updateZip: String = "",
     val updateChangelog: String = ""
 )
+
+// 模块列表：解析 ksud module list 的 JSON（与官方 ModuleRepositoryImpl 同源）
+private fun parseModulesJson(raw: String): List<ModItem>? {
+    if (raw.isBlank()) return null
+    val json = raw.trim().let { s ->
+        // 容忍 su 在 JSON 前后输出的提示/警告：只取最外层数组
+        val a = s.indexOf('[')
+        val b = s.lastIndexOf(']')
+        if (a >= 0 && b > a) s.substring(a, b + 1) else s
+    }
+    val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return null
+    return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val id = o.optString("id")
+        if (id.isBlank() || id == "*") return@mapNotNull null
+        ModItem(
+            id = id,
+            name = o.optString("name").ifBlank { id },
+            version = o.optString("version"),
+            desc = o.optString("description"),
+            disabled = !o.optBoolean("enabled", true),
+            author = o.optString("author"),
+            updateJson = o.optString("updateJson"),
+            versionCode = o.optString("versionCode").toIntOrNull() ?: 0,
+            banner = o.optString("banner"),
+            updatePending = o.optBoolean("update", false),
+            remove = o.optBoolean("remove", false),
+            hasWebUi = o.optBoolean("web", false),
+            hasAction = o.optBoolean("action", false),
+            metamodule = o.optInt("metamodule", 0) != 0 || o.optBoolean("metamodule", false),
+            preinit = o.optString("preinit")
+        )
+    }
+}
+
+// ksud 不可用时的兜底：一条 shell 扫 /data/adb/modules
+// 注意 [ -d "$d" ] || continue：没有模块时通配符会原样保留成 "*"，否则会造出一个叫 "*" 的假模块
+private val MODULE_DUMP_CMD = "for d in /data/adb/modules/*/; do " +
+    "[ -d \"\$d\" ] || continue; " +
+    "id=\${d%/}; id=\${id##*/}; " +
+    "dis=0; [ -e \"\$d/disable\" ] && dis=1; " +
+    "upd=0; [ -e \"\$d/update\" ] && upd=1; " +
+    "rem=0; [ -e \"\$d/remove\" ] && rem=1; " +
+    "act=0; [ -f \"\$d/action.sh\" ] && act=1; " +
+    "web=0; [ -d \"\$d/webroot\" ] && web=1; " +
+    "p=\$(cat \"\$d/module.prop\" 2>/dev/null | tr '\\n' '\\001'); " +
+    "echo \"@@@\$id@@@\$dis@@@\$upd@@@\$rem@@@\$act@@@\$web@@@\$p\"; done"
+
+private fun parseModulesDump(lines: List<String>): List<ModItem> =
+    lines.filter { it.startsWith("@@@") }.mapNotNull { line ->
+        val parts = line.split("@@@")
+        if (parts.size < 8) return@mapNotNull null
+        val id = parts[1].trim()
+        if (id.isEmpty() || id == "*") return@mapNotNull null
+        val disabled = parts[2].trim() == "1"
+        val pendingUpdate = parts[3].trim() == "1"
+        val remove = parts[4].trim() == "1"
+        val hasAction = parts[5].trim() == "1"
+        val hasWeb = parts[6].trim() == "1"
+        val prop = parts[7].replace('\u0001', '\n')
+        val map = prop.lines().mapNotNull { l ->
+            val i = l.indexOf('=')
+            if (i > 0) l.substring(0, i).trim() to l.substring(i + 1).trim() else null
+        }.toMap()
+        val mm = map["metamodule"]?.trim()?.lowercase()
+        ModItem(
+            id = id,
+            name = map["name"] ?: id,
+            version = map["version"] ?: "",
+            desc = map["description"] ?: "",
+            disabled = disabled,
+            author = map["author"] ?: "",
+            updateJson = map["updateJson"] ?: "",
+            versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0,
+            banner = map["banner"] ?: "",
+            updatePending = pendingUpdate,
+            remove = remove,
+            hasWebUi = hasWeb,
+            hasAction = hasAction,
+            metamodule = mm == "1" || mm == "true",
+            preinit = map["preinit"] ?: ""
+        )
+    }
+
+// 与官方 ModuleViewModel.moduleComparator 一致的排序（默认同为只按 id 排序）
+private fun sortModulesForDisplay(ctx: android.content.Context, list: List<ModItem>): List<ModItem> {
+    val sp = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    val enabledFirst = sp.getBoolean("module_sort_enabled_first", false)
+    val actionFirst = sp.getBoolean("module_sort_action_first", false)
+    return list.sortedWith(
+        compareBy<ModItem>(
+            {
+                val executable = it.hasWebUi || it.hasAction
+                val enabled = !it.disabled
+                when {
+                    it.metamodule && enabled -> 0
+                    enabledFirst && actionFirst -> when {
+                        enabled && executable -> 1
+                        enabled -> 2
+                        executable -> 3
+                        else -> 4
+                    }
+                    enabledFirst && !actionFirst -> if (enabled) 1 else 2
+                    !enabledFirst && actionFirst -> if (executable) 1 else 2
+                    else -> 1
+                }
+            },
+            { if (enabledFirst) if (it.disabled) 1 else 0 else 0 },
+            { if (actionFirst) if (it.hasWebUi || it.hasAction) 0 else 1 else 0 },
+        ).thenBy(java.text.Collator.getInstance(java.util.Locale.getDefault()), ModItem::id)
+    )
+}
 
 data class SuApp(val pkg: String, val label: String, val uid: Int, val allowed: Boolean, val icon: android.graphics.Bitmap? = null)
 
@@ -540,7 +659,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         pr.waitFor()
                                     }
                                 }
-                                showIosToast(if (v) "已开启隐藏 SELinux 修改" else "已关闭隐藏 SELinux 修改")
                             }
                         })
                     }
@@ -561,7 +679,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                         pr.waitFor()
                                     }
                                 }
-                                showIosToast(if (v) "已开启卸载模块（内核级）" else "已关闭卸载模块（内核级）")
                             }
                         })
                     }
@@ -594,7 +711,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             "rm -f /data/adb/.xy_drm_hide /data/adb/service.d/xy_drm_hide.sh; umount /data/vendor/mediadrm 2>/dev/null; setprop ctl.restart vendor.drm-widevine-hal 2>/dev/null; setprop ctl.restart drm 2>/dev/null")
                                     }
                                 }
-                                showIosToast(if (v) "DRM 目录已隐藏（重启后自动恢复）" else "DRM 目录已恢复")
                             }
                         })
                     }
@@ -2517,6 +2633,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             uiPickerTitle = "选择要提取的应用"
             uiPickerSelected = null
             uiPicker = emptyList()
+            uiPickerLoading = true
             uiPickerIcons = null
             uiPickerMarks = emptyMap()   // 提取不显示「已签名」
             Thread {
@@ -2557,6 +2674,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         uiPicker = labels
                         uiPickerIcons = icons
+                        uiPickerLoading = false
                     }
                     uiPickerAction = { label ->
                         val pkg = pairs.firstOrNull { it.second == label }?.first ?: ""
@@ -2564,7 +2682,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         appMenuPkg = pkg
                         // 抽屉保持打开，操作菜单叠在上面
                     }
-                } catch (t: Throwable) {}
+                } catch (t: Throwable) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { uiPickerLoading = false }
+                }
             }.start()
         },
         suOpenTick = suOpenTick,
@@ -4550,12 +4670,26 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             color = Color(0xFFFF3B30)
                         )
                         Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = pickTitle ?: "选择",
-                            fontSize = 15.sp,
-                            color = Color(0xFF8E8E93),
-                            textAlign = TextAlign.Center
-                        )
+                        // 加载列表时标题位置显示与抽屉日志同款的双螺旋，加载完成后淡出成标题
+                        androidx.compose.animation.AnimatedContent(
+                            targetState = uiPickerLoading && pickList.isEmpty(),
+                            transitionSpec = {
+                                androidx.compose.animation.fadeIn(tween(180)) togetherWith
+                                    androidx.compose.animation.fadeOut(tween(180))
+                            },
+                            label = "pickLoading"
+                        ) { loading ->
+                            if (loading) {
+                                DoubleHelixIndicator(size = 28.dp, color = Color(0xFF1C1C1E))
+                            } else {
+                                Text(
+                                    text = pickTitle ?: "选择",
+                                    fontSize = 15.sp,
+                                    color = Color(0xFF8E8E93),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             if (pickTitle == "SUSFS") "添加" else "确定",
@@ -5705,21 +5839,59 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 原生 EditText：大文件也能编辑（BasicTextField 会卡死）
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { vctx ->
-                        // 左侧行号栏 + 右侧 EditText（行号随内容行数更新，并跟着滚动同步）
-                        val rootLay = android.widget.LinearLayout(vctx).apply {
-                            orientation = android.widget.LinearLayout.HORIZONTAL
-                        }
-                        val gutter = android.widget.TextView(vctx).apply {
+                        // 行号直接画在 EditText 自己的 onDraw 里，用同一个 Layout 的
+                        // line baseline 定位：之前用独立 TextView 做行号栏，两个 View
+                        // 的字体回退行高/度量不一致，会出现行号整体偏上、对不齐。
+                        val numPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                             typeface = android.graphics.Typeface.MONOSPACE
-                            setTextColor(android.graphics.Color.parseColor("#991C1C1E"))
-                            textSize = 12f * editFontScale
-                            setPadding(12, 10, 12, 10)
-                            gravity = android.view.Gravity.TOP or android.view.Gravity.END
-                            includeFontPadding = false
-                            setFallbackLineSpacing(false)
-                            setLineSpacing(0f, 1f)
+                            color = android.graphics.Color.parseColor("#991C1C1E")
+                            textAlign = android.graphics.Paint.Align.RIGHT
                         }
-                        val et = android.widget.EditText(vctx).apply {
+                        val et = object : android.widget.EditText(vctx) {
+                            var gutterW = 0
+                            fun refreshGutter() {
+                                val lineCount = (text?.toString()?.count { it == '\n' } ?: 0) + 1
+                                val digits = lineCount.toString().length.coerceAtLeast(1)
+                                numPaint.textSize = textSize
+                                val need = (12f + numPaint.measureText("9".repeat(digits)) + 12f).toInt()
+                                if (need != gutterW) {
+                                    gutterW = need
+                                    setPadding(gutterW + 10, 10, 10, 10)
+                                }
+                            }
+                            override fun onDraw(canvas: android.graphics.Canvas) {
+                                val lay = layout
+                                if (lay == null || gutterW <= 0) {
+                                    super.onDraw(canvas)
+                                    return
+                                }
+                                val vx = scrollX
+                                val vy = scrollY
+                                val padTop = compoundPaddingTop
+                                // 行号固定贴在可视区左侧，不随正文横向滚动
+                                canvas.save()
+                                canvas.clipRect(vx, vy, vx + gutterW, vy + height)
+                                numPaint.textSize = textSize
+                                val first = lay.getLineForVertical((vy - padTop).coerceAtLeast(0))
+                                val last = lay.getLineForVertical((vy + height - padTop).coerceAtLeast(0))
+                                val nx = vx + gutterW - 12f
+                                for (i in first..last) {
+                                    canvas.drawText(
+                                        (i + 1).toString(),
+                                        nx,
+                                        (padTop + lay.getLineBaseline(i)).toFloat(),
+                                        numPaint
+                                    )
+                                }
+                                canvas.restore()
+                                // 正文裁在行号栏右侧，避免横向滚动时压到行号上
+                                canvas.save()
+                                canvas.clipRect(vx + gutterW, vy, vx + width, vy + height)
+                                super.onDraw(canvas)
+                                canvas.restore()
+                            }
+                        }
+                        et.apply {
                             editView = this
                             setText(editText)
                             // 允许长按选择/复制/粘贴
@@ -5740,43 +5912,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // 缩放：过程中只做 scaleX/scaleY 视觉预览（GPU 变换，不触发重新布局），
                             // 松手才真正改 textSize —— 大文件下每帧改字号会卡死
                             // 用 lambda 而不是局部函数：匿名 ScaleGestureDetector 里捕获不到局部函数
-                            val rebuildGutter: () -> Unit = {
-                                // 每行都编号（含空行）：之前空行只补空格不编号，
-                                // 文件空行一多行号就"少一截"，而且和正文对不齐
-                                val lines = text?.toString()?.split('\n') ?: emptyList()
-                                val sb = StringBuilder()
-                                lines.take(99999).forEachIndexed { idx, _ ->
-                                    if (idx > 0) sb.append('\n')
-                                    sb.append(idx + 1)
-                                }
-                                gutter.text = sb
-                                // 设置 text 会把 gutter 的 scroll 重置为 0，这里马上同步回正文的滚动位置
-                                gutter.post { gutter.scrollTo(0, scrollY) }
-                            }
                             var tmpScale = 1f
                             var lastZoomAt = 0L
-                            val selfEdit = this   // EditText 自身，下面匿名类里要用
+                            val selfEdit = this
                             val sg = android.view.ScaleGestureDetector(vctx,
                                 object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
                                     override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                                         tmpScale *= d.scaleFactor
                                         val s = (editFontScale * tmpScale).coerceIn(0.5f, 3f)
-                                        // 真缩放：正文和行号一起改字号（之前的 scaleX/scaleY 视觉预览
-                                        // 会把正文以中心为原点缩放，和行号对不上，还模糊）
                                         val now = System.currentTimeMillis()
                                         if (now - lastZoomAt < 30) return true
                                         lastZoomAt = now
                                         selfEdit.textSize = 12f * s
-                                        gutter.textSize = 12f * s
-                                        gutter.scrollTo(0, scrollY)
                                         return true
                                     }
                                     override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
                                         editFontScale = (editFontScale * tmpScale).coerceIn(0.6f, 3f)
                                         tmpScale = 1f
                                         selfEdit.textSize = 12f * editFontScale
-                                        gutter.textSize = 12f * editFontScale
-                                        rebuildGutter()
+                                        selfEdit.refreshGutter()
                                     }
                                 })
                             setOnTouchListener { v, ev ->
@@ -5785,36 +5939,24 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             }
                             setTextColor(android.graphics.Color.parseColor("#1C1C1E"))
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            // 不折行：长行横向滚动，一行正文 = 一个行号（行号栏才对得上）
+                            // 不折行：长行横向滚动，一行正文 = 一个行号
                             setHorizontallyScrolling(true)
                             setHorizontalScrollBarEnabled(false)
                             textSize = 12f * editFontScale
                             typeface = android.graphics.Typeface.MONOSPACE
-                            // 与行号栏保持一致的行高/行距，否则每行会累积错位
                             includeFontPadding = false
                             setFallbackLineSpacing(false)
                             setLineSpacing(0f, 1f)
-                            setPadding(10, 10, 10, 10)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
+                            refreshGutter()
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
-                            // 行号：行数变化就重建（最多 9999 行，避免超大文件卡）
                             addTextChangedListener(object : android.text.TextWatcher {
                                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { rebuildGutter() }
+                                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { refreshGutter() }
                                 override fun afterTextChanged(s: android.text.Editable?) {}
                             })
-                            post { rebuildGutter() }
-                            // 滚动联动行号栏
-                            setOnScrollChangeListener { _, _, _, _, _ -> gutter.scrollTo(0, scrollY) }
                         }
-                        rootLay.addView(gutter, android.widget.LinearLayout.LayoutParams(
-                            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                            android.widget.LinearLayout.LayoutParams.MATCH_PARENT
-                        ))
-                        rootLay.addView(et, android.widget.LinearLayout.LayoutParams(
-                            0, android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1f
-                        ))
-                        rootLay
+                        et
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
@@ -5882,11 +6024,6 @@ private fun RebootMenuDialog(
     onPick: (Pair<String, String>) -> Unit
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
-    val popView = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { applyImmersiveToDialog(popView) }
-        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -5896,6 +6033,14 @@ private fun RebootMenuDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        // 必须在 Dialog 内容里取 LocalView，才能找到 Dialog 自己的窗口并把系统 dim 清零；
+        // 之前取在外面，applyImmersiveToDialog 找不到 DialogWindowProvider，
+        // 弹窗保留系统默认暗化 + 自己的 0x33000000 遮罩 → 比其他弹窗更黑。
+        val popView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            runCatching { applyImmersiveToDialog(popView) }
+            pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
             contentAlignment = Alignment.Center
@@ -6126,6 +6271,18 @@ private fun DopamineScreen(
     val sbView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(Unit) {
         val act = xyFindActivity(sbView.context)
+        // 按可用高度判断会不会被挤压：横屏高度放不下首页内容（手机横屏/小屏）就竖屏；
+        // 平板横屏高度够用就保持横屏。首页内容大约需要 640dp 高度。
+        val cfg = sbView.context.resources.configuration
+        val needsPortrait = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+            cfg.screenHeightDp < 640
+        // 退出后恢复原来的方向（文件管理器/其它界面保持横屏）
+        val prevOrientation = act?.requestedOrientation
+        if (needsPortrait) {
+            runCatching {
+                act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
         val w = act?.window
         if (w != null) {
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
@@ -6134,7 +6291,15 @@ private fun DopamineScreen(
         }
         // 退出不动系统栏：文件管理器本来就是沉浸（隐藏）状态，
         // 之前这里 show(systemBars()) 会把主界面的通知栏/导航栏放出来
-        onDispose { }
+        onDispose {
+            if (needsPortrait) {
+                runCatching {
+                    act?.requestedOrientation = if (prevOrientation == null ||
+                        prevOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    ) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else prevOrientation
+                }
+            }
+        }
     }
     // 系统栏会被弹窗隐藏（insets 变化），页面不能跟着动：记住正常的状态栏高度，用固定 padding
     val densDp = androidx.compose.ui.platform.LocalDensity.current
@@ -6739,10 +6904,11 @@ updScope.launch {
         if (navTarget == "module") {
             modules = withContext(Dispatchers.IO) {
                 try {
-                    // 完全照官方 KernelSU 的 listModules()：ksud module list（JSON），
-                    // 不自己拼 shell 循环、也不依赖 Shell.cmd 的初始化时机
                     val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
                     val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
+                    // 1) 首选 ksud module list（和官方 listModules 同源）。
+                    //    合法的空数组也必须直接返回：不能再回退到 shell 扫描，
+                    //    否则 /data/adb/modules/*/ 没有匹配时会把字面量 "*" 当成模块。
                     val ksudJson = runCatching {
                         val p = ProcessBuilder(suBin(), "-c", ksudPath + " module list 2>/dev/null")
                             .redirectErrorStream(true).start()
@@ -6750,119 +6916,25 @@ updScope.launch {
                         p.waitFor()
                         text.trim()
                     }.getOrDefault("")
-                    val ksudArr = runCatching { org.json.JSONArray(ksudJson.ifBlank { "[]" }) }.getOrNull()
-                    if (ksudArr != null && ksudArr.length() > 0) {
-                        return@withContext (0 until ksudArr.length()).mapNotNull { i ->
-                            val o = ksudArr.optJSONObject(i) ?: return@mapNotNull null
-                            val id = o.optString("id")
-                            if (id.isBlank()) return@mapNotNull null
-                            ModItem(
-                                id = id,
-                                name = o.optString("name").ifBlank { id },
-                                version = o.optString("version"),
-                                desc = o.optString("description"),
-                                disabled = o.optString("enabled") == "false",
-                                author = o.optString("author"),
-                                updateJson = o.optString("updateJson"),
-                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0,
-                                banner = o.optString("banner")
-                            )
-                        }
-                    }
-                    // 兜底：ksud 不可用时用一条 shell 读完
+                    parseModulesJson(ksudJson)?.let { return@withContext it }
+                    // 2) 兜底：直接用 shell 扫（libsu 未初始化时也能工作）
                     val dump = runCatching {
-                        val p = ProcessBuilder(
-                            suBin(), "-c",
-                            "for d in /data/adb/modules/*/; do " +
-                                "id=\${d%/}; id=\${id##*/}; " +
-                                "dis=0; [ -e \"\$d/disable\" ] && dis=1; " +
-                                "p=\$(cat \"\$d/module.prop\" 2>/dev/null | tr '\\n' '\\001'); " +
-                                "echo \"@@@\$id@@@\$dis@@@\$p\"; done"
-                        ).redirectErrorStream(true).start()
+                        val p = ProcessBuilder(suBin(), "-c", MODULE_DUMP_CMD)
+                            .redirectErrorStream(true).start()
                         val lines = p.inputStream.bufferedReader().readLines()
                         p.waitFor()
                         lines
                     }.getOrDefault(emptyList())
                     if (dump.any { it.startsWith("@@@") }) {
-                        dump.filter { it.startsWith("@@@") }.mapNotNull { line ->
-                            val parts = line.split("@@@")
-                            if (parts.size < 4) return@mapNotNull null
-                            val id = parts[1].trim()
-                            if (id.isEmpty()) return@mapNotNull null
-                            val disabled = parts[2].trim() == "1"
-                            val prop = parts[3].replace('\u0001', '\n')
-                            val map = prop.lines().mapNotNull { l ->
-                                val i = l.indexOf('=')
-                                if (i > 0) l.substring(0, i).trim() to l.substring(i + 1).trim() else null
-                            }.toMap()
-                            ModItem(
-                                id = id,
-                                name = map["name"] ?: id,
-                                version = map["version"] ?: "",
-                                desc = map["description"] ?: "",
-                                disabled = disabled,
-                                author = map["author"] ?: "",
-                                updateJson = map["updateJson"] ?: "",
-                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0,
-                                banner = map["banner"] ?: ""
-                            )
-                        }
-                    } else {
-                    val libKsud = navCtx.applicationInfo.nativeLibraryDir + "/libthyk.so"
-                    val ksudPath = if (java.io.File(libKsud).exists()) libKsud else "/data/adb/ksud"
-                    val json = Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
-                    val arr = runCatching { org.json.JSONArray(json.ifBlank { "[]" }) }.getOrNull()
-                    if (arr != null && arr.length() > 0) {
-                        (0 until arr.length()).mapNotNull { i ->
-                            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                            val id = o.optString("id")
-                            if (id.isBlank()) return@mapNotNull null
-                            ModItem(
-                                id = id,
-                                name = o.optString("name").ifBlank { id },
-                                version = o.optString("version"),
-                                desc = o.optString("description"),
-                                disabled = o.optString("enabled") == "false",
-                                author = o.optString("author"),
-                                updateJson = o.optString("updateJson"),
-                                versionCode = o.optString("versionCode").toIntOrNull() ?: 0,
-                                banner = o.optString("banner")
-                            )
-                        }
-                    } else {
-                        // 兜底：ksud 不可用时，仍用一条 shell 读完（不是每个模块一次）
-                        val dump = Shell.cmd(
-                            "for d in /data/adb/modules/*/; do " +
-                                "id=\${d%/}; id=\${id##*/}; " +
-                                "dis=0; [ -e \"\$d/disable\" ] && dis=1; " +
-                                "p=\$(cat \"\$d/module.prop\" 2>/dev/null | tr '\\n' '\\001'); " +
-                                "echo \"@@@\$id@@@\$dis@@@\$p\"; done"
-                        ).exec().out
-                        dump.filter { it.startsWith("@@@") }.mapNotNull { line ->
-                            val parts = line.split("@@@")
-                            if (parts.size < 4) return@mapNotNull null
-                            val id = parts[1].trim()
-                            if (id.isEmpty()) return@mapNotNull null
-                            val disabled = parts[2].trim() == "1"
-                            val prop = parts[3].replace('\u0001', '\n')
-                            val map = prop.lines().mapNotNull { l ->
-                                val i = l.indexOf('=')
-                                if (i > 0) l.substring(0, i).trim() to l.substring(i + 1).trim() else null
-                            }.toMap()
-                            ModItem(
-                                id = id,
-                                name = map["name"] ?: id,
-                                version = map["version"] ?: "",
-                                desc = map["description"] ?: "",
-                                disabled = disabled,
-                                author = map["author"] ?: "",
-                                updateJson = map["updateJson"] ?: "",
-                                versionCode = (map["versionCode"] ?: "0").toIntOrNull() ?: 0,
-                                banner = map["banner"] ?: ""
-                            )
-                        }
+                        return@withContext parseModulesDump(dump)
                     }
-                    }
+                    // 3) 最后再试一次 Shell.cmd + 扫描
+                    val json2 = runCatching {
+                        Shell.cmd(ksudPath + " module list 2>/dev/null").exec().out.joinToString("\n").trim()
+                    }.getOrDefault("")
+                    parseModulesJson(json2)?.let { return@withContext it }
+                    val dump2 = runCatching { Shell.cmd(MODULE_DUMP_CMD).exec().out }.getOrDefault(emptyList())
+                    parseModulesDump(dump2)
                 } catch (t: Throwable) {
                     emptyList()
                 }
@@ -6874,6 +6946,7 @@ updScope.launch {
                     runCatching {
                         val out = Shell.cmd(
                             "for d in /data/adb/modules/*/; do " +
+                                "[ -d \"\$d\" ] || continue; " +
                                 "id=\${d%/}; id=\${id##*/}; " +
                                 "u=\$(grep -m1 '^updateJson=' \"\$d/module.prop\" 2>/dev/null | cut -d= -f2-); " +
                                 "[ -n \"\$u\" ] && echo \"@@@\$id@@@\$u\"; done"
@@ -6896,6 +6969,8 @@ updScope.launch {
                     if (r.updateZip.isNotEmpty()) r else m
                 }
             }
+            // 与官方一致的排序（读取 settings 里的 module_sort_enabled_first / module_sort_action_first）
+            modules = sortModulesForDisplay(navCtx, modules)
         }
         // 点超级用户图标：调用与游戏清理完全相同的加载函数
         if (false) {
@@ -7872,12 +7947,23 @@ updScope.launch {
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                         color = Color.White,
+                                                        textDecoration = if (m.remove) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                     Text(
-                                                        text = if (m.disabled) "已禁用" else "启用",
+                                                        text = when {
+                                                            m.remove -> "待卸载"
+                                                            m.updatePending -> "待更新"
+                                                            m.disabled -> "已禁用"
+                                                            else -> "启用"
+                                                        },
                                                         fontSize = 10.sp,
-                                                        color = if (m.disabled) Color(0xFFFF9800) else Color(0xFF4CAF50)
+                                                        color = when {
+                                                            m.remove -> Color(0xFFFF3B30)
+                                                            m.updatePending -> Color(0xFFFFB300)
+                                                            m.disabled -> Color(0xFFFF9800)
+                                                            else -> Color(0xFF4CAF50)
+                                                        }
                                                     )
                                                 }
                                                 if (m.version.isNotEmpty() || m.author.isNotEmpty()) {
@@ -7896,34 +7982,53 @@ updScope.launch {
                                                         color = Color(0xFF9E9E9E)
                                                     )
                                                 }
-                                                // 官方同款：每个模块直接显示「执行 / 打开UI」（左移 + 灰色圆球）
+                                                val preinitText = when (m.preinit) {
+                                                    "no_space" -> "preinit 跳过：/metadata 空间不足"
+                                                    "error" -> "preinit 跳过：目录无效"
+                                                    "bootloop" -> "preinit 已停用：多次启动失败"
+                                                    "unsupported" -> "preinit 跳过：内核不支持"
+                                                    else -> ""
+                                                }
+                                                if (m.metamodule || preinitText.isNotEmpty()) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        if (m.metamodule) {
+                                                            Text(
+                                                                text = "META",
+                                                                fontSize = 9.sp,
+                                                                color = Color.White,
+                                                                modifier = Modifier
+                                                                    .background(Color(0xFF0A84FF), SmoothCornerShape(4.dp))
+                                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                        if (preinitText.isNotEmpty()) {
+                                                            Text(
+                                                                text = preinitText,
+                                                                fontSize = 9.sp,
+                                                                color = Color(0xFFFF9800)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                // 官方同款：每个模块按 ksud 返回的 action/web 标志显示「执行 / 打开UI」
+                                                val actionsEnabled = !m.remove && !m.disabled
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                                                     horizontalArrangement = Arrangement.Start,
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(30.dp)
-                                                            .clip(RoundedCornerShape(percent = 50))
-                                                            .background(Color(0xFF0D0D10))
-                                                            .clickable {
-                                                                navScope.launch {
-                                                                    val exists = withContext(Dispatchers.IO) {
-                                                                        runCatching {
-                                                                            Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                                "test -f \"/data/adb/modules/${m.id}/action.sh\" && echo y")).let { pr ->
-                                                                                val o = pr.inputStream.bufferedReader().readText()
-                                                                                pr.waitFor()
-                                                                                o.trim() == "y"
-                                                                            }
-                                                                        }.getOrDefault(false)
-                                                                    }
-                                                                    if (!exists) {
-                                                                        withContext(Dispatchers.Main) {
-                                                                            android.widget.Toast.makeText(navCtx, "该模块没有 action.sh", android.widget.Toast.LENGTH_SHORT).show()
-                                                                        }
-                                                                    } else {
+                                                    if (m.hasAction && actionsEnabled) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(30.dp)
+                                                                .clip(RoundedCornerShape(percent = 50))
+                                                                .background(Color(0xFF0D0D10))
+                                                                .clickable {
+                                                                    navScope.launch {
                                                                         // 输出到抽屉终端（实时），不再弹 Toast
                                                                         withContext(Dispatchers.Main) {
                                                                             onShowTermDrawer("模块：${m.id}\n")
@@ -7952,29 +8057,18 @@ updScope.launch {
                                                                             }
                                                                         }
                                                                     }
-                                                                }
-                                                            },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.PlayArrow,
-                                                            contentDescription = "执行",
-                                                            tint = Color(0xFF0A84FF),
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
+                                                                },
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.PlayArrow,
+                                                                contentDescription = "执行",
+                                                                tint = Color(0xFF0A84FF),
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
                                                     }
-                                                    // 只查一次（避免每帧 shell 导致卡顿）
-                                                    val hasWeb = remember(m.id) {
-                                                        runCatching {
-                                                            Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                                                                "test -d \"/data/adb/modules/${m.id}/webroot\" && echo y")).let { pr ->
-                                                                val o = pr.inputStream.bufferedReader().readText()
-                                                                pr.waitFor()
-                                                                o.trim() == "y"
-                                                            }
-                                                        }.getOrDefault(false)
-                                                    }
-                                                    if (hasWeb) {
+                                                    if (m.hasWebUi && actionsEnabled) {
                                                         // 与「执行」一致的灰色圆球底
                                                         Box(
                                                             modifier = Modifier
@@ -8078,12 +8172,14 @@ updScope.launch {
                                     }
                                     Box(modifier = Modifier.weight(1f)) {
                                         val curMod = modules.getOrNull(modSel)
-                                        IslandActionButton(
-                                            if (curMod?.disabled == true) "启用" else "禁用",
-                                            Color(0xFF0A84FF)
-                                        ) {
-                                            val mod = curMod
-                                            if (mod != null) {
+                                        // 与官方一致：待更新（update）的模块不能再切换启用状态；
+                                        // 待卸载（remove）的模块也不提供启用/禁用。
+                                        if (curMod != null && !curMod.updatePending && !curMod.remove) {
+                                            IslandActionButton(
+                                                if (curMod.disabled) "启用" else "禁用",
+                                                Color(0xFF0A84FF)
+                                            ) {
+                                                val mod = curMod
                                                 navScope.launch {
                                                     withContext(Dispatchers.IO) {
                                                         try {
@@ -8273,12 +8369,14 @@ updScope.launch {
                                         Box(modifier = Modifier.weight(1f)) {
                                             IslandActionButton("创建文件", Color(0xFF3A3A3C)) {
                                                 createIsDir = false
+                                                jumpInput = ""
                                                 switchStep(6)
                                             }
                                         }
                                         Box(modifier = Modifier.weight(1f)) {
                                             IslandActionButton("创建文件夹", Color(0xFF0A84FF)) {
                                                 createIsDir = true
+                                                jumpInput = ""
                                                 switchStep(6)
                                             }
                                         }
@@ -8294,14 +8392,12 @@ updScope.launch {
                                                 // 直接按活动区域跳转（不再点一下）
                                                 if (fromRight) onGoRight("/data/") else onGoLeft("/data/")
                                                 closeIsland()
-                                                showIosToast("已跳转")
                                             }
                                         }
                                         Box(modifier = Modifier.weight(1f)) {
                                             IslandActionButton("储存", Color(0xFF0A84FF)) {
                                                 if (fromRight) onGoRight("/storage/emulated/0/") else onGoLeft("/storage/emulated/0/")
                                                 closeIsland()
-                                                showIosToast("已跳转")
                                             }
                                         }
                                     }
@@ -8312,7 +8408,6 @@ updScope.launch {
                                             // 按活动区域跳转
                                             if (fromRight) onGoRight(paneTarget) else onGoLeft(paneTarget)
                                             closeIsland()
-                                            showIosToast("已跳转")
                                         }
                                     }
                                 }
@@ -8335,7 +8430,6 @@ updScope.launch {
                                             // 按活动区域跳转（右滑右、左滑左）
                                             if (fromRight) onGoRight(jumpInput) else onGoLeft(jumpInput)
                                             closeIsland()
-                                            showIosToast("已跳转")
                                         }
                                     }
                                 }
@@ -8421,8 +8515,14 @@ updScope.launch {
                                                             val dir = (if (fromRight) rightPath else leftPath).trimEnd('/').ifEmpty { "/" }
                                                             val full = if (dir == "/") "/" + nm else dir + "/" + nm
                                                             val q = "'" + full.replace("'", "'\\''") + "'"
-                                                            suNow(if (createIsDir) "mkdir -p " + q + " 2>/dev/null" else "touch " + q + " 2>/dev/null")
-                                                            ok = suNow("test -e " + q + " && echo y").trim() == "y"
+                                                            // 创建 + 校验合成一次 su，并用明确的退出码标记判断，
+                                                            // 不再依赖 su 输出里恰好只有 "y"（su 的提示/警告会导致误判失败）。
+                                                            val check = if (createIsDir) "[ -d " else "[ -f "
+                                                            val out = suNow(
+                                                                (if (createIsDir) "mkdir -p " else "touch ") + q + " 2>/dev/null; " +
+                                                                    "if " + check + q + " ]; then echo __XYRC=0; else echo __XYRC=1; fi"
+                                                            )
+                                                            ok = xyrcOf(out) == 0
                                                         } catch (t: Throwable) {
                                                         }
                                                     }
@@ -10049,13 +10149,11 @@ private fun BrowserPane(
                             if (kind == "D") {
                                 pathEditOpen = false
                                 onNavigate(norm)
-                                showIosToast("已跳转")
                             } else if (kind == "F") {
                                 // 和「定位/跳转」一致：跳到所在目录并高亮该文件
                                 pathEditOpen = false
                                 onNavigate(norm.substringBeforeLast('/', "/"))
                                 onSetHighlight?.invoke(norm)
-                                showIosToast("已跳转")
                             } else {
                                 showIosToast("路径不存在")
                             }
@@ -10219,6 +10317,61 @@ private fun BrowserPane(
     }
 }
 
+// ==== 远程 QQ 白名单 ====
+// 仓库里 allowed_qq.txt：一行一个 QQ（也支持逗号/空格分隔，# 后面是注释）。
+// 远程改文件即可生效，不用重新发版。
+private const val QQ_WHITELIST_PATH = "https://raw.githubusercontent.com/thy6070/KernelSU-Xiaoyuer/main/allowed_qq.txt"
+private val QQ_WHITELIST_URLS = listOf(
+    "https://ghfast.top/" + QQ_WHITELIST_PATH,
+    QQ_WHITELIST_PATH,
+    "https://gh-proxy.com/" + QQ_WHITELIST_PATH,
+    "https://ghproxy.net/" + QQ_WHITELIST_PATH
+)
+
+private fun parseAllowedQqList(text: String): Set<String> =
+    text.lines().flatMap { line ->
+        line.substringBefore('#').split(Regex("[^0-9]+"))
+    }.map { it.trim() }
+        .filter { it.length in 5..11 && !it.startsWith("0") }
+        .toSet()
+
+private fun cachedAllowedQqList(ctx: android.content.Context): Set<String> =
+    parseAllowedQqList(runCatching {
+        ctx.getSharedPreferences("yx_mode", 0).getString("allowed_qq_cache", "") ?: ""
+    }.getOrDefault(""))
+
+// 阻塞网络请求，调用方放到 Dispatchers.IO
+private fun fetchAllowedQqList(ctx: android.content.Context): Set<String>? {
+    for (u in QQ_WHITELIST_URLS) {
+        val body = runCatching {
+            val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+            c.requestMethod = "GET"
+            c.connectTimeout = 4000
+            c.readTimeout = 4000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "KernelSU-Manager")
+            try {
+                if (c.responseCode in 200..299) c.inputStream.bufferedReader().readText() else null
+            } finally {
+                runCatching { c.disconnect() }
+            }
+        }.getOrNull()
+        if (!body.isNullOrBlank()) {
+            val set = parseAllowedQqList(body)
+            if (set.isNotEmpty()) {
+                runCatching {
+                    ctx.getSharedPreferences("yx_mode", 0).edit()
+                        .putString("allowed_qq_cache", set.joinToString(","))
+                        .apply()
+                }
+                return set
+            }
+        }
+    }
+    // 远程不可用：用上次缓存；没有缓存返回 null，由界面提示无法获取
+    return cachedAllowedQqList(ctx).takeIf { it.isNotEmpty() }
+}
+
 @Composable
 private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     var key by remember { mutableStateOf("") }
@@ -10227,6 +10380,8 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     var msg by remember { mutableStateOf("") }
     // 只有「手动点过验证并通过」过，之后才自动验证；验证失败过就不自动，要手动再验证
     var autoVerify by remember { mutableStateOf(false) }
+    // 远程 QQ 白名单（null = 还没拉到）
+    var allowedQqs by remember { mutableStateOf<Set<String>?>(null) }
     val scope = rememberCoroutineScope()
     // 沿用旧版保存位置：/data/user/0/com.tencent.THY/files/小鱼儿密钥（第一行）
     LaunchedEffect(Unit) {
@@ -10275,10 +10430,17 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             if (pk.isNotEmpty() && qq.isEmpty()) qq = pk
         } catch (t: Throwable) {}
     }
+    // 远程 QQ 白名单：先用缓存，再后台拉最新
+    LaunchedEffect(Unit) {
+        val cached = cachedAllowedQqList(ctx)
+        if (cached.isNotEmpty()) allowedQqs = cached
+        val remote = withContext(Dispatchers.IO) { fetchAllowedQqList(ctx) }
+        if (remote != null && remote.isNotEmpty()) allowedQqs = remote
+    }
     // QQ 号校验：5~11 位数字、不能以 0 开头
     fun qqOk(v: String) = v.length in 5..11 && v.all { it.isDigit() } && !v.startsWith("0")
     // 卡密正确 → 自动验证并收起（不用手动点激活）；只有之前手动验证通过过才自动
-    LaunchedEffect(key, qq) {
+    LaunchedEffect(key, qq, allowedQqs) {
         if (!autoVerify) return@LaunchedEffect
         // 没填 QQ 号不允许进入
         if (key.isBlank() || qq.isBlank()) {
@@ -10287,6 +10449,17 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         }
         if (!qqOk(qq)) {
             msg = "QQ号不正确"
+            return@LaunchedEffect
+        }
+        // 远程白名单：必须是指定的 QQ 才允许进入
+        val allow = allowedQqs
+        if (allow == null) return@LaunchedEffect   // 白名单还没拉到，等它变化后重跑
+        if (allow.isEmpty()) {
+            msg = "未配置授权QQ"
+            return@LaunchedEffect
+        }
+        if (qq.trim() !in allow) {
+            msg = "QQ号未授权"
             return@LaunchedEffect
         }
         if (busy) return@LaunchedEffect
@@ -10336,6 +10509,21 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             busy = true
             msg = "验证中…"
             scope.launch {
+                // 远程白名单：QQ 必须在 allowed_qq.txt 里
+                val cachedAllow = allowedQqs
+                val allow = if (cachedAllow != null) cachedAllow
+                else withContext(Dispatchers.IO) { fetchAllowedQqList(ctx) }
+                if (allow != null && allow.isNotEmpty()) allowedQqs = allow
+                if (allow.isNullOrEmpty()) {
+                    busy = false
+                    msg = if (allow == null) "无法获取QQ授权列表" else "未配置授权QQ"
+                    return@launch
+                }
+                if (qq.trim() !in allow) {
+                    busy = false
+                    msg = "QQ号未授权"
+                    return@launch
+                }
                 val err = withContext(Dispatchers.IO) {
                     try { me.weishu.kernelsu.ui.screen.WeiYan.verify(ctx, key.trim()) } catch (t: Throwable) { t.message ?: "验证失败" }
                 }
@@ -12454,6 +12642,7 @@ internal fun loadAppPicker(
 ) {
     uiPickerTitle = title
     uiPicker = emptyList()
+    uiPickerLoading = true
     uiPickerIcons = null
     uiPickerSelected = null
     Thread {
@@ -12502,12 +12691,14 @@ internal fun loadAppPicker(
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 uiPicker = apps.map { it.label }
                 uiPickerIcons = icons
+                uiPickerLoading = false
                 onLoaded(apps, icons)
             }
         } catch (t: Throwable) {
             runCatching {
                 java.io.File(ctx.cacheDir, "xy_su_log.txt").appendText("ERR " + title + " " + t + "\n")
             }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { uiPickerLoading = false }
         }
     }.start()
 }
@@ -12517,7 +12708,8 @@ internal fun loadAppPicker(
 // GET module.prop 里的 updateJson → 解析 version/versionCode/zipUrl/changelog
 // 只要远端 versionCode 更大且 zipUrl 非空，就认为有更新
 internal suspend fun checkModuleUpdateOnce(m: ModItem): ModItem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-    if (m.updateJson.isBlank() || m.disabled) return@withContext m
+    // 与官方 checkUpdate 一致：待卸载 / 待更新 / 已禁用的模块不检查更新
+    if (m.updateJson.isBlank() || m.disabled || m.remove || m.updatePending) return@withContext m
     return@withContext runCatching {
         val url = java.net.URL(m.updateJson)
         val conn = url.openConnection() as java.net.HttpURLConnection
@@ -12546,6 +12738,7 @@ internal suspend fun checkModuleUpdateOnce(m: ModItem): ModItem = kotlinx.corout
 internal fun loadSuperUserPicker(ctx: android.content.Context) {
     uiPickerTitle = "超级用户"
     uiPicker = emptyList()
+    uiPickerLoading = true
     uiPickerIcons = null
     uiPickerSelected = null
     uiPickerMarks = emptyMap()
@@ -12595,6 +12788,7 @@ internal fun loadSuperUserPicker(ctx: android.content.Context) {
                 uiPicker = labels
                 uiPickerIcons = icons
                 uiPickerMarks = apps.filter { it.allowed }.associate { it.label to "已签名" }
+                uiPickerLoading = false
                 uiPickerAction = { sel ->
                     val app = apps.firstOrNull { it.label == sel }
                     // 和「提取」一样：弹应用菜单（提取/打开普通目录/打开根目录 + 签名）
@@ -12603,6 +12797,7 @@ internal fun loadSuperUserPicker(ctx: android.content.Context) {
             }
         } catch (t: Throwable) {
             runCatching { java.io.File(ctx.cacheDir, "xy_su_log.txt").appendText("ERR " + t + "\n") }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { uiPickerLoading = false }
         }
     }.start()
 }
@@ -12612,6 +12807,7 @@ internal fun gameCleanCache(ctx: android.content.Context, silent: Boolean = fals
     if (!silent) {
         uiPickerTitle = "选择要重置的应用"
         uiPicker = emptyList()
+        uiPickerLoading = true
     }
     uiPickerIcons = null
     uiPickerSelected = null
@@ -12665,6 +12861,7 @@ internal fun gameCleanCache(ctx: android.content.Context, silent: Boolean = fals
             if (!silent) {
                 uiPicker = labels
                 uiPickerIcons = icons
+                uiPickerLoading = false
             }
         }
         uiPickerAction = { label ->
@@ -12673,6 +12870,7 @@ internal fun gameCleanCache(ctx: android.content.Context, silent: Boolean = fals
 
     } catch (t: Throwable) {
         android.widget.Toast.makeText(ctx, "失败: " + (t.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+        if (!silent) android.os.Handler(android.os.Looper.getMainLooper()).post { uiPickerLoading = false }
     }
     }.start()
 }
@@ -12889,6 +13087,8 @@ var uiPickerIcons by androidx.compose.runtime.mutableStateOf<List<androidx.compo
 var uiPickerAction by androidx.compose.runtime.mutableStateOf<((String) -> Unit)?>(null)
 // 抽屉项右侧标记（如"已签名"）
 var uiPickerMarks by androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
+// 选择列表是否还在加载（加载中抽屉标题位置显示双螺旋，加载完淡出）
+var uiPickerLoading by androidx.compose.runtime.mutableStateOf(false)
 // SUSFS 隐藏目录添加弹窗
 var susfsAddOpen by androidx.compose.runtime.mutableStateOf(false)
 var susfsAddText by androidx.compose.runtime.mutableStateOf("")
@@ -13027,14 +13227,35 @@ internal fun xyrcOf(out: String): Int =
 
 /** Runs a root command with a bounded wait so a hidden grant dialog cannot stall the UI. */
 internal fun suNow(cmd: String, timeoutMs: Long = 20000L): String {
+    // 注意：旧实现每次调用都 newSingleThreadExecutor 且不 shutdown，线程会永久泄漏；
+    // 而且先 waitFor 再读输出，输出超过管道缓冲（如大目录 ls）会互相卡死到超时。
+    // 现在只用一个临时守护线程并发读输出，等待超时后销毁进程。
+    var proc: Process? = null
     return try {
-        val pr = ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start()
-        val done = java.util.concurrent.Executors.newSingleThreadExecutor().submit<Boolean> {
-            pr.waitFor(); true
-        }.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-        val out = pr.inputStream.bufferedReader().readText()
-        if (done) out else ""
+        val p = ProcessBuilder(suBin(), "-c", cmd).redirectErrorStream(true).start()
+        proc = p
+        val sb = StringBuffer()
+        val reader = Thread {
+            try {
+                p.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { sb.append(it).append('\n') }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        reader.isDaemon = true
+        reader.start()
+        val done = p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!done) {
+            try { p.destroy() } catch (_: Throwable) {}
+            reader.join(1000)
+            ""
+        } else {
+            reader.join(2000)
+            sb.toString()
+        }
     } catch (t: Throwable) {
+        try { proc?.destroy() } catch (_: Throwable) {}
         ""
     }
 }

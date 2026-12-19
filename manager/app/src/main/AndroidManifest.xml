@@ -47,6 +47,7 @@
             android:name=".ui.MainActivity"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
+            android:configChanges="density|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|keyboard|keyboardHidden"
             android:exported="true"
             android:theme="@style/Theme.KernelSU"
             android:windowSoftInputMode="adjustResize">
