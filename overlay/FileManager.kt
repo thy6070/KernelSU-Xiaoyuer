@@ -524,21 +524,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         textAlign = TextAlign.Center
                     )
                     Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                    // 版本/接口不匹配提示：按用户要求只显示一句「内核需要更新」
-                    run {
-                        val mgrVer = runCatching { com.tencent.THY.BuildConfig.VERSION_CODE }.getOrDefault(0)
-                        val verBad = ksuIsManager && (ksuKernelVer != 0 && ksuKernelVer != mgrVer)
-                        val uapiBad = ksuIsManager && (ksuKernelUapi != ksuManagerUapi)
-                        val mgrLow = ksuIsManager && ksuKernelVer != 0 && mgrVer < ksuKernelVer
-                        if (verBad || uapiBad || mgrLow) {
-                            androidx.compose.foundation.layout.Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text("内核需要更新", fontSize = 12.sp, color = Color(0xFFFF3B30))
-                            }
-                            Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                        }
-                    }
                     androidx.compose.foundation.layout.Row(
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -6286,8 +6271,8 @@ private fun DopamineScreen(
                 else -> "重启"
             }
             AppConfirmDialog(
-                title = "确定" + label + "？",
-                okText = "确定",
+                title = label + "？",
+                okText = "重启",
                 onCancel = { rebootReason = null },
                 onOk = {
                     val r = reason
