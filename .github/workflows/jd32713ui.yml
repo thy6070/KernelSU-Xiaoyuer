@@ -109,6 +109,11 @@ jobs:
           cd src && git checkout 2a60b289
           echo "commit count: $(git rev-list --count HEAD)"
 
+      - name: Use 6f02 uapi headers (manager uapi 7)
+        run: |
+          cp -f uapi_6f02/*.h src/uapi/
+          grep -n "KERNEL_SU_UAPI_VERSION" src/uapi/supercall.h | head -2
+
       - name: Clone old UI repo
         run: git clone -q --depth 1 https://github.com/thy6070/KernelSU-Official.git old
 
