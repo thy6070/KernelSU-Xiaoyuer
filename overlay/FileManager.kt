@@ -3838,10 +3838,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     )
                 }
             }
-            // 关闭：原地淡出（不再缩放，避免看起来「往上移一点」），遮罩跟着一起淡
+            // 关闭：缩小回长按行角落 + 淡出（和打开时的 0.45→1 反向），遮罩跟着一起淡
             LaunchedEffect(ctxMenuClosing) {
                 if (ctxMenuClosing) {
-                    cmAlpha.animateTo(0f, tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    kotlinx.coroutines.coroutineScope {
+                        launch {
+                            cmAlpha.animateTo(
+                                0f,
+                                tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                            )
+                        }
+                        cmScale.animateTo(
+                            0.45f,
+                            tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        )
+                    }
                     ctxMenuClosing = false
                     ctxMenuPath = null
                 }
@@ -3904,7 +3915,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     longPressPath = cmPath
                     longPressIsDir = isDirCm
                     ctxMenuClosing = true
-                    fileOp(op, arg)
+                    if (op == "execute") {
+                        // 长按「执行」不再静默：走和灵动岛「执行」完全相同的 doActionFile 流程，
+                        // 输出进灵动岛终端，running/摆动状态一致
+                        swayTick += 1
+                        doActionFile("")
+                    } else {
+                        fileOp(op, arg)
+                    }
                 }
                 fun cmAct(op: String) {
                     val p = cmPath
@@ -4670,26 +4688,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             color = Color(0xFFFF3B30)
                         )
                         Spacer(modifier = Modifier.weight(1f))
-                        // 加载列表时标题位置显示与抽屉日志同款的双螺旋，加载完成后淡出成标题
-                        androidx.compose.animation.AnimatedContent(
-                            targetState = uiPickerLoading && pickList.isEmpty(),
-                            transitionSpec = {
-                                androidx.compose.animation.fadeIn(tween(180)) togetherWith
-                                    androidx.compose.animation.fadeOut(tween(180))
-                            },
-                            label = "pickLoading"
-                        ) { loading ->
-                            if (loading) {
-                                DoubleHelixIndicator(size = 28.dp, color = Color(0xFF1C1C1E))
-                            } else {
-                                Text(
-                                    text = pickTitle ?: "选择",
-                                    fontSize = 15.sp,
-                                    color = Color(0xFF8E8E93),
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        Text(
+                            text = pickTitle ?: "选择",
+                            fontSize = 15.sp,
+                            color = Color(0xFF8E8E93),
+                            textAlign = TextAlign.Center
+                        )
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             if (pickTitle == "SUSFS") "添加" else "确定",
@@ -5011,99 +5015,111 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         kotlinx.coroutines.delay(70)
                         listAlpha.animateTo(1f, tween(200))
                     }
-                    androidx.compose.foundation.lazy.LazyColumn(
-                        // 半屏再低一点；内容加载后高度变化走动画（不突兀长高）
-                        modifier = Modifier
-                            // 列表抽屉加高：约屏幕 80%
-                            .heightIn(
-                                min = 200.dp,
-                                // 整体 80%：扣掉标题栏+按钮行（约 44dp）
-                                max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
-                            )
-                            .animateContentSize(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                            .graphicsLayer { alpha = listAlpha.value }
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        // key 用 索引+名称：不同应用可能同名，只用名称会 Duplicate key 直接崩
-                        items(pickList.size, key = { i -> "$i:" + pickList[i] }) { i ->
-                            val item = pickList[i]
-                            val icon = uiPickerIcons?.getOrNull(i)
-                            // 和文件管理器一致的入场：从小到大(0.9→1) + 淡入 + 模糊(3dp→0)，逐行错开
-                            val pkAlpha = androidx.compose.runtime.remember(i, item) { androidx.compose.animation.core.Animatable(0f) }
-                            val pkScale = androidx.compose.runtime.remember(i, item) { androidx.compose.animation.core.Animatable(0.90f) }
-                            androidx.compose.runtime.LaunchedEffect(i, item) {
-                                kotlinx.coroutines.delay((i % 12) * 10L)
-                                kotlinx.coroutines.coroutineScope {
-                                    val ease = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
-                                    launch { pkScale.animateTo(1f, tween(520, easing = ease)) }
-                                    pkAlpha.animateTo(1f, tween(420, easing = ease))
-                                }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .then(
-                                        if (pkAlpha.value < 0.98f) Modifier.blur(((1f - pkAlpha.value) * 3f).dp)
-                                        else Modifier
-                                    )
-                                    .graphicsLayer {
-                                        alpha = pkAlpha.value
-                                        val sc = pkScale.value
-                                        scaleX = sc; scaleY = sc
-                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = uiPickerLoading && pickList.isEmpty() && pickTitle == "超级用户",
+                            enter = androidx.compose.animation.fadeIn(tween(120)),
+                            exit = androidx.compose.animation.fadeOut(tween(200))
+                        ) {
+                            DoubleHelixIndicator(size = 28.dp, color = Color(0xFF1C1C1E))
+                        }
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            // 半屏再低一点；内容加载后高度变化走动画（不突兀长高）
+                            modifier = Modifier
+                                // 列表抽屉加高：约屏幕 80%
+                                .heightIn(
+                                    min = 200.dp,
+                                    // 整体 80%：扣掉标题栏+按钮行（约 44dp）
+                                    max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f - 44f).dp
+                                )
+                                .animateContentSize(animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                                .graphicsLayer { alpha = listAlpha.value }
+                        ) {
+                            // key 用 索引+名称：不同应用可能同名，只用名称会 Duplicate key 直接崩
+                            items(pickList.size, key = { i -> "$i:" + pickList[i] }) { i ->
+                                val item = pickList[i]
+                                val icon = uiPickerIcons?.getOrNull(i)
+                                // 和文件管理器一致的入场：从小到大(0.9→1) + 淡入 + 模糊(3dp→0)，逐行错开
+                                val pkAlpha = androidx.compose.runtime.remember(i, item) { androidx.compose.animation.core.Animatable(0f) }
+                                val pkScale = androidx.compose.runtime.remember(i, item) { androidx.compose.animation.core.Animatable(0.90f) }
+                                androidx.compose.runtime.LaunchedEffect(i, item) {
+                                    kotlinx.coroutines.delay((i % 12) * 10L)
+                                    kotlinx.coroutines.coroutineScope {
+                                        val ease = androidx.compose.animation.core.CubicBezierEasing(0.33f, 0f, 0.2f, 1f)
+                                        launch { pkScale.animateTo(1f, tween(520, easing = ease)) }
+                                        pkAlpha.animateTo(1f, tween(420, easing = ease))
                                     }
-                            ) {
-                                Row(
+                                }
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (uiPickerSelected == item) Color(0x4D007AFF)
-                                            else Color.Transparent
+                                        .then(
+                                            if (pkAlpha.value < 0.98f) Modifier.blur(((1f - pkAlpha.value) * 3f).dp)
+                                            else Modifier
                                         )
-                                        .clickable {
-                                            // 点击只选中（高亮），点顶部「确定」才应用
-                                            uiPickerSelected = item
+                                        .graphicsLayer {
+                                            alpha = pkAlpha.value
+                                            val sc = pkScale.value
+                                            scaleX = sc; scaleY = sc
+                                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Start
                                 ) {
-                                    if (icon != null) {
-                                        Image(
-                                            bitmap = icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(29.dp).clip(SmoothCornerShape(8.dp))
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                    }
-                                    Text(
-                                        // 机型列表：去掉【品牌】前缀
-                                        text = if (pickTitle == "选择机型") item.substringAfter("】", item).trim() else item,
-                                        modifier = Modifier.weight(1f),
-                                        fontSize = 15.sp,
-                                        fontFamily = AppFontFamily,
-                                        color = Color.Black,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Start
-                                    )
-                                    // 已授权的应用：行尾蓝色「已签名」
-                                    val mk = uiPickerMarks[item]
-                                    if (mk != null) {
-                                        Text(
-                                            text = mk,
-                                            fontSize = 12.sp,
-                                            color = Color(0xFF007AFF),
-                                            modifier = Modifier.padding(start = 6.dp)
-                                        )
-                                    }
-                                }
-                                if (i < pickList.size - 1) {
-                                    Box(
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 16.dp)
-                                            .height(0.33.dp)
-                                            .background(Color(0x22000000))
-                                    )
+                                            .background(
+                                                if (uiPickerSelected == item) Color(0x4D007AFF)
+                                                else Color.Transparent
+                                            )
+                                            .clickable {
+                                                // 点击只选中（高亮），点顶部「确定」才应用
+                                                uiPickerSelected = item
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Start
+                                    ) {
+                                        if (icon != null) {
+                                            Image(
+                                                bitmap = icon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(29.dp).clip(SmoothCornerShape(8.dp))
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                        }
+                                        Text(
+                                            // 机型列表：去掉【品牌】前缀
+                                            text = if (pickTitle == "选择机型") item.substringAfter("】", item).trim() else item,
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = 15.sp,
+                                            fontFamily = AppFontFamily,
+                                            color = Color.Black,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Start
+                                        )
+                                        // 已授权的应用：行尾蓝色「已签名」
+                                        val mk = uiPickerMarks[item]
+                                        if (mk != null) {
+                                            Text(
+                                                text = mk,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFF007AFF),
+                                                modifier = Modifier.padding(start = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    if (i < pickList.size - 1) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp)
+                                                .height(0.33.dp)
+                                                .background(Color(0x22000000))
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -6320,6 +6336,10 @@ private fun DopamineScreen(
     }
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
+    // 首页第三行：内核版本检测（当前内核 KSU 版本 vs APK 内置 ko 版本）
+    var kernelChecked by remember { mutableStateOf(false) }
+    var kernelVer by remember { mutableStateOf(0) }
+    var embeddedVer by remember { mutableStateOf<Int?>(null) }
     // 有更新可用：1) UAPI 版本不匹配（需要更新内核/管理器） 2) 内核 ko 版本 != APK 内置 ko 版本（我们重编了内核）
     var verMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -6329,8 +6349,10 @@ private fun DopamineScreen(
         val embedded = runCatching {
             ctx.assets.open("lkm/lkm_version.txt").bufferedReader().use { it.readLine().trim().toInt() }
         }.getOrNull()
+        embeddedVer = embedded
+        val kver = runCatching { me.weishu.kernelsu.Natives.version }.getOrDefault(0)
+        kernelVer = kver
         verMismatch = runCatching {
-            val kver = me.weishu.kernelsu.Natives.version
             val mgrVer = com.tencent.THY.BuildConfig.VERSION_CODE
             isMgr && (
                 me.weishu.kernelsu.Natives.kernelUAPIVersion != me.weishu.kernelsu.Natives.managerUAPIVersion ||
@@ -6339,10 +6361,10 @@ private fun DopamineScreen(
                 (kver != 0 && mgrVer < kver)
             )
         }.getOrDefault(false)
-        android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " kernelVer=" + me.weishu.kernelsu.Natives.version + " embeddedKo=" + embedded + " mismatch=" + verMismatch)
+        kernelChecked = true
+        android.util.Log.e("XY", "ksu isManager=" + isMgr + " kernelUAPI=" + me.weishu.kernelsu.Natives.kernelUAPIVersion + " managerUAPI=" + me.weishu.kernelsu.Natives.managerUAPIVersion + " kernelVer=" + kver + " embeddedKo=" + embedded + " mismatch=" + verMismatch)
     }
     // SUSFS 状态：ksud susfs status（SukiSU ksud 才有这个命令）
-    var susfsText by remember { mutableStateOf("SUSFS：检测中…") }
     var susfsEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val r = runCatching {
@@ -6365,18 +6387,7 @@ private fun DopamineScreen(
                 }
             }
         }
-        // 取 SUSFS 版本（SukiSU ksud 的 susfs version 命令）
-        val ver = runCatching {
-            val ksud = ctx.applicationInfo.nativeLibraryDir + "/libthyk.so"
-            val pr = ProcessBuilder(suBin(), "-c", ksud + " susfs version").redirectErrorStream(true).start()
-            val o = pr.inputStream.bufferedReader().readText(); pr.waitFor()
-            o.trim()
-        }.getOrDefault("")
-        val verLine = ver.lines().firstOrNull {
-            it.isNotBlank() && !it.contains("unsupport", true) && !it.contains("unknown", true)
-        }?.trim()
-        susfsText = if (susfsEnabled) "SUSFS：正常" + (if (!verLine.isNullOrBlank()) " · " + verLine else "") else "SUSFS：失效"
-        android.util.Log.e("XY", "susfs status raw=[" + r.take(80) + "] enabled=" + susfsEnabled + " version=[" + ver.take(80) + "]")
+        android.util.Log.e("XY", "susfs status raw=[" + r.take(80) + "] enabled=" + susfsEnabled)
     }
     androidx.compose.foundation.layout.Box(
         // 必须盖在最上层（胶囊/面板都在它前面）
@@ -6437,9 +6448,20 @@ private fun DopamineScreen(
                     .fillMaxWidth(0.68f)
                     .align(Alignment.CenterHorizontally)
             )
-            // 第三行：SUSFS 状态（正常/失效）
+            // 第三行：内核版本检测（当前内核版本 vs APK 内置最新内核版本）
+            val kernelLine = when {
+                !kernelChecked -> "内核版本：检测中…"
+                !rooted -> "内核版本：未激活"
+                kernelVer == 0 -> "内核版本：未知"
+                verMismatch -> {
+                    val target = embeddedVer?.takeIf { it != kernelVer }
+                    if (target != null) "内核版本：$kernelVer（需更新至 $target）"
+                    else "内核版本：$kernelVer（需更新）"
+                }
+                else -> "内核版本：$kernelVer（已是最新）"
+            }
             Text(
-                text = susfsText,
+                text = kernelLine,
                 fontSize = 12.sp,
                 // 和之前「作者」那行一样的颜色，不按状态变色
                 color = Color(0x99FFFFFF),
@@ -8569,12 +8591,26 @@ updScope.launch {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        var termInputFocused by remember { mutableStateOf(false) }
                         androidx.compose.foundation.text.BasicTextField(
                             value = termInput,
                             onValueChange = onTermInput,
                             modifier = Modifier
                                 .weight(1f)
+                                .onFocusChanged { termInputFocused = it.isFocused }
+                                .shadow(
+                                    elevation = if (termInputFocused) 8.dp else 3.dp,
+                                    shape = SmoothCornerShape(6.dp),
+                                    clip = false,
+                                    ambientColor = Color(0x66000000),
+                                    spotColor = Color(0x66000000)
+                                )
                                 .background(Color(0xFF0E0E10), SmoothCornerShape(6.dp))
+                                .border(
+                                    width = 0.5.dp,
+                                    color = if (termInputFocused) Color(0xCC0A84FF) else Color(0x33FFFFFF),
+                                    shape = SmoothCornerShape(6.dp)
+                                )
                                 .padding(4.dp),
                             textStyle = androidx.compose.ui.text.TextStyle(
                                 color = Color.White,
@@ -10321,10 +10357,14 @@ private fun BrowserPane(
 // 仓库里 allowed_qq.txt：一行一个 QQ（也支持逗号/空格分隔，# 后面是注释）。
 // 远程改文件即可生效，不用重新发版。
 private const val QQ_WHITELIST_PATH = "https://raw.githubusercontent.com/thy6070/KernelSU-Xiaoyuer/main/allowed_qq.txt"
+// 和「发现新版本」用同一条 api.github.com 通道：raw/镜像在手机网络下可能慢或被墙，
+// 更新弹窗能拉到，说明 api.github.com 是可用的，所以把它放第一位。
+private const val QQ_WHITELIST_API = "https://api.github.com/repos/thy6070/KernelSU-Xiaoyuer/contents/allowed_qq.txt?ref=main"
 private val QQ_WHITELIST_URLS = listOf(
+    QQ_WHITELIST_API,
+    "https://gh-proxy.com/" + QQ_WHITELIST_PATH,
     "https://ghfast.top/" + QQ_WHITELIST_PATH,
     QQ_WHITELIST_PATH,
-    "https://gh-proxy.com/" + QQ_WHITELIST_PATH,
     "https://ghproxy.net/" + QQ_WHITELIST_PATH
 )
 
@@ -10341,24 +10381,45 @@ private fun cachedAllowedQqList(ctx: android.content.Context): Set<String> =
     }.getOrDefault(""))
 
 // 阻塞网络请求，调用方放到 Dispatchers.IO
+private fun fetchWhitelistBody(url: String): String? {
+    val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+    val isApi = url.startsWith("https://api.github.com/")
+    c.requestMethod = "GET"
+    c.connectTimeout = 3000
+    c.readTimeout = 3000
+    c.instanceFollowRedirects = true
+    c.setRequestProperty("User-Agent", "KernelSU-Manager")
+    if (isApi) c.setRequestProperty("Accept", "application/vnd.github+json")
+    return try {
+        if (c.responseCode !in 200..299) null
+        else {
+            val body = c.inputStream.bufferedReader().readText()
+            if (!isApi) body
+            else {
+                // contents API 返回 base64 的 content 字段
+                val content = org.json.JSONObject(body).optString("content", "")
+                if (content.isBlank()) null
+                else String(
+                    android.util.Base64.decode(
+                        content.replace("\n", "").replace("\r", ""),
+                        android.util.Base64.DEFAULT
+                    )
+                )
+            }
+        }
+    } finally {
+        runCatching { c.disconnect() }
+    }
+}
+
 private fun fetchAllowedQqList(ctx: android.content.Context): Set<String>? {
     for (u in QQ_WHITELIST_URLS) {
-        val body = runCatching {
-            val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
-            c.requestMethod = "GET"
-            c.connectTimeout = 4000
-            c.readTimeout = 4000
-            c.instanceFollowRedirects = true
-            c.setRequestProperty("User-Agent", "KernelSU-Manager")
-            try {
-                if (c.responseCode in 200..299) c.inputStream.bufferedReader().readText() else null
-            } finally {
-                runCatching { c.disconnect() }
-            }
-        }.getOrNull()
+        val body = runCatching { fetchWhitelistBody(u) }.getOrNull()
         if (!body.isNullOrBlank()) {
             val set = parseAllowedQqList(body)
-            if (set.isNotEmpty()) {
+            // api.github.com 能正常返回但列表为空（只剩注释）→ 说明白名单被清空了，
+            // 以远程为准清掉本地缓存并返回空集合，而不是继续用旧缓存放行。
+            if (set.isNotEmpty() || u == QQ_WHITELIST_API) {
                 runCatching {
                     ctx.getSharedPreferences("yx_mode", 0).edit()
                         .putString("allowed_qq_cache", set.joinToString(","))
@@ -10374,15 +10435,25 @@ private fun fetchAllowedQqList(ctx: android.content.Context): Set<String>? {
 
 @Composable
 private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
-    var key by remember { mutableStateOf("") }
-    var qq by remember { mutableStateOf("") }
+    // 直接从存档同步初始化：有验证记录时第一帧就能开始自动验证，不再等文件/su/网络读完
+    val prefs0 = remember { ctx.getSharedPreferences("yx_mode", 0) }
+    var key by remember { mutableStateOf(prefs0.getString("card_key", "") ?: "") }
+    var qq by remember { mutableStateOf(prefs0.getString("qq", "") ?: "") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     // 只有「手动点过验证并通过」过，之后才自动验证；验证失败过就不自动，要手动再验证
-    var autoVerify by remember { mutableStateOf(false) }
-    // 远程 QQ 白名单（null = 还没拉到）
-    var allowedQqs by remember { mutableStateOf<Set<String>?>(null) }
+    var autoVerify by remember { mutableStateOf(prefs0.getBoolean("card_ok", false)) }
+    // 远程 QQ 白名单（null = 还没拉到）；有缓存时第一帧就用缓存，不用等远程
+    val cachedAllow0 = remember { cachedAllowedQqList(ctx) }
+    var allowedQqs by remember { mutableStateOf<Set<String>?>(cachedAllow0.takeIf { it.isNotEmpty() }) }
+    var whitelistReady by remember { mutableStateOf(cachedAllow0.isNotEmpty()) }
     val scope = rememberCoroutineScope()
+    // 自动验证只要有任何失败（白名单拉不到/QQ 未授权/卡密无效）就不再自动重试，交回给用户手动重新认证
+    val failAuto: (String) -> Unit = { m ->
+        msg = m
+        autoVerify = false
+        runCatching { prefs0.edit().putBoolean("card_ok", false).apply() }
+    }
     // 沿用旧版保存位置：/data/user/0/com.tencent.THY/files/小鱼儿密钥（第一行）
     LaunchedEffect(Unit) {
         val saved = withContext(Dispatchers.IO) {
@@ -10421,26 +10492,35 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             if (pk0.isNotEmpty() && key.isEmpty()) key = pk0
         } catch (t: Throwable) {}
         if (saved.isNotEmpty() && key.isEmpty()) key = saved
-        autoVerify = runCatching {
-            ctx.getSharedPreferences("yx_mode", 0).getBoolean("card_ok", false)
-        }.getOrDefault(false)
+        // autoVerify 已在上面同步从存档初始化；这里不再异步重设，
+        // 避免用户已经开始改 QQ/卡密时又把自动验证重新打开。
         // 已保存的 QQ 号也带出来
         try {
             val pk = ctx.getSharedPreferences("yx_mode", 0).getString("qq", "") ?: ""
             if (pk.isNotEmpty() && qq.isEmpty()) qq = pk
         } catch (t: Throwable) {}
     }
-    // 远程 QQ 白名单：先用缓存，再后台拉最新
+    // 远程 QQ 白名单：先用缓存（有缓存就立刻放行去验证），再后台拉最新
     LaunchedEffect(Unit) {
         val cached = cachedAllowedQqList(ctx)
-        if (cached.isNotEmpty()) allowedQqs = cached
+        if (cached.isNotEmpty()) {
+            allowedQqs = cached
+            whitelistReady = true
+        }
         val remote = withContext(Dispatchers.IO) { fetchAllowedQqList(ctx) }
-        if (remote != null && remote.isNotEmpty()) allowedQqs = remote
+        if (remote != null) {
+            // 空集合也照收：远程把 QQ 清空时立刻生效，不再用旧缓存
+            allowedQqs = remote
+            whitelistReady = true
+        } else if (!whitelistReady) {
+            // 拉不到且没有缓存：标记完成，让自动验证给出明确提示，不无限等
+            whitelistReady = true
+        }
     }
     // QQ 号校验：5~11 位数字、不能以 0 开头
     fun qqOk(v: String) = v.length in 5..11 && v.all { it.isDigit() } && !v.startsWith("0")
     // 卡密正确 → 自动验证并收起（不用手动点激活）；只有之前手动验证通过过才自动
-    LaunchedEffect(key, qq, allowedQqs) {
+    LaunchedEffect(key, qq, whitelistReady, autoVerify) {
         if (!autoVerify) return@LaunchedEffect
         // 没填 QQ 号不允许进入
         if (key.isBlank() || qq.isBlank()) {
@@ -10452,14 +10532,18 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             return@LaunchedEffect
         }
         // 远程白名单：必须是指定的 QQ 才允许进入
+        if (!whitelistReady) return@LaunchedEffect   // 白名单还在加载，等 ready 后再验证
         val allow = allowedQqs
-        if (allow == null) return@LaunchedEffect   // 白名单还没拉到，等它变化后重跑
+        if (allow == null) {
+            failAuto("无法获取QQ授权列表")
+            return@LaunchedEffect
+        }
         if (allow.isEmpty()) {
-            msg = "未配置授权QQ"
+            failAuto("未配置授权QQ")
             return@LaunchedEffect
         }
         if (qq.trim() !in allow) {
-            msg = "QQ号未授权"
+            failAuto("QQ号未授权")
             return@LaunchedEffect
         }
         if (busy) return@LaunchedEffect
@@ -10468,10 +10552,13 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         if (key.isBlank() || qq.isBlank() || busy) return@LaunchedEffect
         busy = true
         msg = "验证中…"
-        val err = withContext(Dispatchers.IO) {
-            try { me.weishu.kernelsu.ui.screen.WeiYan.verify(ctx, key.trim()) } catch (t: Throwable) { t.message ?: "验证失败" }
+        val err = try {
+            withContext(Dispatchers.IO) {
+                try { me.weishu.kernelsu.ui.screen.WeiYan.verify(ctx, key.trim()) } catch (t: Throwable) { t.message ?: "验证失败" }
+            }
+        } finally {
+            busy = false
         }
-        busy = false
         if (err == null) {
             try {
                 ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", true).putString("qq", qq.trim()).putString("card_key", key.trim()).apply()
@@ -10490,9 +10577,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             msg = "激活成功"
             onDone()
         } else {
-            msg = err
-            autoVerify = false
-            runCatching { ctx.getSharedPreferences("yx_mode", 0).edit().putBoolean("card_ok", false).apply() }
+            failAuto(err)
         }
     }
     // 验证逻辑（购买按钮跳浏览器；这里手动/自动都走同一个函数）
@@ -10606,7 +10691,14 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = qq,
-                    onValueChange = { v -> qq = v.filter { it.isDigit() }.take(12) },
+                    onValueChange = { v ->
+                        // 用户开始修改 QQ → 取消自动验证，避免还没输完就自动提交
+                        if (autoVerify) {
+                            autoVerify = false
+                            msg = ""
+                        }
+                        qq = v.filter { it.isDigit() }.take(12)
+                    },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(
                         color = Color(0xFF1C1C1E), fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
@@ -10633,7 +10725,14 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = key,
-                    onValueChange = { key = it },
+                    onValueChange = { v ->
+                        // 用户开始修改卡密 → 取消自动验证，等手动点验证
+                        if (autoVerify) {
+                            autoVerify = false
+                            msg = ""
+                        }
+                        key = v
+                    },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(
                         color = Color(0xFF1C1C1E), fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
@@ -11539,18 +11638,8 @@ private fun RowIcon(isDir: Boolean, name: String, fullPath: String) {
                 }
                 val tmp = java.io.File(ctx.cacheDir, "thumb_$key")
                 if (!tmp.exists() || tmp.length() == 0L) {
-                    // App 自己能读的路径（公共目录 / 自己的 data）直接读，不走 root，避免权限问题
-                    val src = java.io.File(fullPath)
-                    var directOk = false
-                    if (src.canRead() && src.length() > 0) {
-                        directOk = runCatching { src.copyTo(tmp, overwrite = true) }.isSuccess
-                    }
-                    if (!directOk) {
-                    val qq = "'" + fullPath.replace("'", "'\\''") + "'"
-                    // 先 cp，失败再用 cat 兜底（大文件/特殊路径更稳）
-                    // cp 出来的文件属 root，App 可能读不了 → 补 chmod 644
-                    suNow("(cp -f " + qq + " '" + tmp.absolutePath + "' 2>/dev/null || cat " + qq + " > '" + tmp.absolutePath + "') ; chmod 644 '" + tmp.absolutePath + "' 2>/dev/null")
-                    }
+                    // 统一走 preview 的提取逻辑：支持普通路径（root 读）、压缩包虚拟路径、tar/7z/rar
+                    copyForPreview(fullPath, tmp)
                     runCatching {
                         java.io.File(ctx.cacheDir, "xy_thumb_log.txt").appendText(
                             "thumb " + fullPath + " -> " + tmp.length() + "\n"
@@ -11760,13 +11849,41 @@ private fun loadPkgIcon(ctx: Context, pkg: String): ImageBitmap? {
 // 预览用临时文件：App 能直接读就复制，不能读（别的 App 私有目录）才走 root，最后统一 chmod 644
 private fun copyForPreview(src: String, dst: java.io.File) {
     try {
-        // 压缩包内的文件是虚拟路径（zipview://<zip>!<inner>）：从 zip 里提取该条目到缓存再预览
+        // 压缩包内的文件是虚拟路径（zipview://<zip>!<inner>）：按压缩包格式提取该条目到缓存再预览/做缩略图
         if (ZipView.isZipPath(src)) {
             val (zp, inner) = ZipView.parse(src)
-            if (inner.isBlank()) return
+            if (inner.isBlank() || inner.split('/').contains("..")) return
             fun q1(x: String) = "'" + x.replace("'", "'\\''") + "'"
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                "unzip -p " + q1(zp) + " " + q1(inner) + " > " + q1(dst.absolutePath) + " ; chmod 644 " + q1(dst.absolutePath)))
+            val lz = zp.lowercase()
+            val outQ = q1(dst.absolutePath)
+            val inQ = q1(inner)
+            val isTar = lz.endsWith(".tar") || lz.endsWith(".tar.gz") || lz.endsWith(".tgz") ||
+                lz.endsWith(".tar.xz") || lz.endsWith(".txz") || lz.endsWith(".tar.bz2") ||
+                lz.endsWith(".tbz2") || lz.endsWith(".tar.zst")
+            val cmd = when {
+                isTar -> {
+                    val flag = when {
+                        lz.endsWith(".tar.gz") || lz.endsWith(".tgz") -> "-xzf"
+                        lz.endsWith(".tar.xz") || lz.endsWith(".txz") -> "-xJf"
+                        lz.endsWith(".tar.bz2") || lz.endsWith(".tbz2") -> "-xjf"
+                        lz.endsWith(".tar.zst") -> "--zstd -xf"
+                        else -> "-xf"
+                    }
+                    // tar 不方便输出到 stdout：解到临时目录再取出该条目
+                    "D=\$(mktemp -d /data/local/tmp/xy_thumb.XXXXXX 2>/dev/null || echo /data/local/tmp/xy_thumb_\$\$); " +
+                        "mkdir -p \"\$D\" && tar " + flag + " " + q1(zp) + " -C \"\$D\" " + inQ + " >/dev/null 2>&1 && " +
+                        "cat \"\$D\"/" + inQ + " > " + outQ + " 2>/dev/null; " +
+                        "rm -rf \"\$D\" ; chmod 644 " + outQ + " 2>/dev/null"
+                }
+                lz.endsWith(".7z") ->
+                    "7z x -so " + q1(zp) + " " + inQ + " > " + outQ + " 2>/dev/null ; chmod 644 " + outQ + " 2>/dev/null"
+                lz.endsWith(".rar") ->
+                    "(unrar p -inul " + q1(zp) + " " + inQ + " 2>/dev/null || 7z x -so " + q1(zp) + " " + inQ + " 2>/dev/null) > " + outQ +
+                        " ; chmod 644 " + outQ + " 2>/dev/null"
+                else ->
+                    "unzip -p " + q1(zp) + " " + inQ + " > " + outQ + " 2>/dev/null ; chmod 644 " + outQ + " 2>/dev/null"
+            }
+            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd))
             pr.waitFor()
             return
         }
@@ -11776,7 +11893,7 @@ private fun copyForPreview(src: String, dst: java.io.File) {
             return
         }
         val q = "'" + src.replace("'", "'\\''") + "'"
-        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
+        val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
             "(cp -f " + q + " '" + dst.absolutePath + "' 2>/dev/null || cat " + q + " > '" + dst.absolutePath + "') ; chmod 644 '" + dst.absolutePath + "'"))
         pr.waitFor()
     } catch (t: Throwable) {}
