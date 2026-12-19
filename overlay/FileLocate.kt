@@ -13,8 +13,21 @@ object FileLocate {
     var tick by mutableStateOf(0)
     /** "L" 左区域 / "R" 右区域（定位到哪个 pane） */
     var side by mutableStateOf("L")
+    /** 用户最近滑动/点击的活跃区域；外部应用打开时定位跟随它 */
+    var activeSide by mutableStateOf("L")
+
+    /** 读取当前活跃面板；优先用内存值，冷启动时读存档，保证定位分到正确的左右栏 */
+    fun currentActiveSide(): String {
+        val saved = runCatching {
+            me.weishu.kernelsu.ksuApp.getSharedPreferences("yx_mode", 0)
+                .getString("active_side", activeSide) ?: activeSide
+        }.getOrDefault(activeSide)
+        return if (saved == "R") "R" else "L"
+    }
 
     fun request(target: String) {
+        // 外部打开：定位到当前活跃的面板（用户刚滑过哪边就定位到哪边）
+        side = currentActiveSide()
         path = target
         tick += 1
     }

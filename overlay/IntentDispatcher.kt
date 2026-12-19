@@ -274,15 +274,15 @@ fun IntentDispatcher(intentChannel: ReceiveChannel<Intent>) {
                         resolveRealPath(context, action.uri)
                     }
                     if (realPath != null && java.io.File(realPath).exists()) {
-                        me.weishu.kernelsu.ui.screen.FileLocate.side = "L"
+                        me.weishu.kernelsu.ui.screen.FileLocate.side =
+                            me.weishu.kernelsu.ui.screen.FileLocate.currentActiveSide()
                         me.weishu.kernelsu.ui.screen.FileLocate.path = realPath
                         me.weishu.kernelsu.ui.screen.FileLocate.tick += 1
                         navigator.popUntil { it is Route.Main }
                         return@launch
                     }
                     // 找不到真实路径就到此为止：不再把文件复制一份到 cache/incoming 充数，
-                    // 否则用户看到的「定位」到的其实是缓存里的副本
-                    Toast.makeText(context, "定位失败：找不到该文件的原位置", Toast.LENGTH_SHORT).show()
+                    // 也不弹提示；主入口（MainActivity.locateIntent）会用更完整的解析继续定位。
                 }
             }
         }

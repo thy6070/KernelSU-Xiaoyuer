@@ -800,19 +800,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
                 if (!fp.isNullOrBlank()) {
-                    val f = java.io.File(fp)
-                    if (f.isDirectory) {
-                        leftPath = fp
-                        FileLocate.path = fp
-                        FileLocate.tick += 1
-                    } else {
-                        val pdir = f.parent
-                        if (!pdir.isNullOrBlank()) {
-                            leftPath = pdir
-                            FileLocate.path = fp
-                            FileLocate.tick += 1
-                        }
-                    }
+                    // 交给统一的 FileLocate 消费：根据当前活跃面板决定左/右，不再固定左边
+                    FileLocate.side = FileLocate.currentActiveSide()
+                    FileLocate.path = fp
+                    FileLocate.tick += 1
                 }
             }
         } catch (t: Throwable) {}
@@ -906,7 +897,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val ctxMenuView = androidx.compose.ui.platform.LocalView.current
     var forceSoPanelTick by remember { mutableStateOf(0) }
     var shareFailTick by remember { mutableStateOf(0) }
-    var longPressFromRight by remember { mutableStateOf(false) }
+    var longPressFromRight by remember {
+        // 进程重启后也沿用上次滑动的面板（默认左边）
+        mutableStateOf(
+            appCtx.getSharedPreferences("yx_mode", 0).getString("active_side", "L") == "R"
+        )
+    }
+    // 记住用户最近滑动/点击的面板：外部应用打开文件时定位跟随这边
+    LaunchedEffect(longPressFromRight) {
+        val side = if (longPressFromRight) "R" else "L"
+        FileLocate.activeSide = side
+        runCatching { appCtx.getSharedPreferences("yx_mode", 0).edit().putString("active_side", side).apply() }
+    }
     var editPath by remember { mutableStateOf<String?>(null) }
     var editText by remember { mutableStateOf("") }
     LaunchedEffect(FileLocate.tick) {
@@ -2921,6 +2923,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     uiScope.launch {
                         val list = withContext(Dispatchers.IO) {
                             val qz = "'" + p.replace("'", "'\\''") + "'"
+                            ZipView.sizes = emptyMap()
                             // tar 系列 / 7z / rar 只列条目
                             if (isTarLike) {
                                 var out = runCatching { suNow("tar -tf " + qz + " 2>/dev/null") }.getOrDefault("")
@@ -2968,6 +2971,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     val m = Regex("^\\s*\\d+\\s+\\S+\\s+\\S+\\s+(.+)$").find(ln)
                                     m?.groupValues?.get(1)?.trim()
                                 }.filter { it.isNotEmpty() && it != "Name" }
+                            }
+                            if (entries.isNotEmpty()) {
+                                // 解析 unzip -l 的长度列，给压缩包内文件列表显示大小
+                                val sizesOut = runCatching { suNow("unzip -l " + qz + " 2>/dev/null") }.getOrDefault("")
+                                ZipView.sizes = sizesOut.lines().mapNotNull { ln ->
+                                    val m = Regex("^\\s*(\\d+)\\s+\\S+\\s+\\S+\\s+(.+)$").find(ln)
+                                    if (m != null) m.groupValues[2].trim() to (m.groupValues[1].toLongOrNull() ?: 0L) else null
+                                }.toMap()
                             }
                             entries.distinct()
                         }
@@ -4005,14 +4016,37 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val inner = innerRaw.trimEnd('/')
                         val nm = inner.substringAfterLast('/')
                         val isDirE = ZipView.entries.any { it == inner + "/" || it.startsWith(inner + "/") }
+                        val rels = if (isDirE) {
+                            ZipView.entries.filter { it.startsWith(inner + "/") }
+                        } else listOf(inner)
+                        val extractCount = rels.size.coerceAtLeast(1)
+                        // 和普通列表解压同一规则：只有 1 条不展开抽屉，>1 才展开
+                        val showDrawer = extractCount > 1
                         val dstDir = otherDir
+                        // 目标行（另一侧）会新出现的顶层路径，用于凝聚动画
+                        val dstTop = (rels.map { dstDir.trimEnd('/') + "/" + it.substringBefore('/') } +
+                            listOf(dstDir.trimEnd('/') + "/" + inner.substringBefore('/'))).toSet()
+                        val srcDust = setOf(vp)
                         ctxMenuPath = null
                         uiScope.launch {
-                            termDrawerTitle = nm
-                            termDrawerIcon = null
-                            termDrawer = "解压：" + nm + (if (isDirE) "/（整个目录）" else "") + "\n" +
-                                "源压缩包：" + zipP + "\n" +
-                                "目标目录：" + dstDir + "\n"
+                            if (showDrawer) {
+                                termDrawerTitle = nm
+                                termDrawerIcon = null
+                                termDrawer = "解压：" + nm + (if (isDirE) "/（整个目录）" else "") + "\n" +
+                                    "源压缩包：" + zipP + "\n" +
+                                    "目标目录：" + dstDir + "\n"
+                            }
+                            // 源行消散；完成后源行和对面目标行一起凝聚（和普通列表解压一致）
+                            DustState.paths = DustState.paths + srcDust
+                            suspend fun finishDust(success: Boolean) {
+                                val cond = (if (success) dstTop else emptySet()) + srcDust
+                                DustState.condense = DustState.condense + cond
+                                DustState.paths = DustState.paths - srcDust
+                                refreshTick += 1
+                                kotlinx.coroutines.delay(2600)
+                                DustState.condense = DustState.condense - cond
+                                DustState.paths = DustState.paths - srcDust
+                            }
                             var out = withContext(Dispatchers.IO) {
                                 runCatching {
                                     val qz = "'" + zipP.replace("'", "'\\''") + "'"
@@ -4029,6 +4063,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     val pwd = zipPwdText
                                     if (pwd.isNotEmpty()) {
                                         uiScope.launch {
+                                            DustState.paths = DustState.paths + srcDust
                                             out = withContext(Dispatchers.IO) {
                                                 runCatching {
                                                     val qz = "'" + zipP.replace("'", "'\\''") + "'"
@@ -4039,25 +4074,29 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 }.getOrDefault("")
                                             }
                                             needPwd = out.contains("password", true) || out.contains("incorrect", true)
-                                            out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
-                                                termDrawer = (termDrawer ?: "") + ln + "\n"
+                                            if (showDrawer) {
+                                                out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
+                                                    termDrawer = (termDrawer ?: "") + ln + "\n"
+                                                }
+                                                termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败/密码错误 .NO\n已完成 .NO\n")
+                                                termDrawerConfirm = { termDrawerConfirm = null }
                                             }
-                                            termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败/密码错误 .NO\n已完成 .NO\n")
-                                            termDrawerConfirm = { termDrawerConfirm = null }
-                                            refreshTick += 1
+                                            finishDust(xyrcOf(out) == 0)
                                         }
                                     }
                                 }
-                                zipPwdVisible = true
-                                termDrawer = (termDrawer ?: "") + "该压缩包需要密码\n"
+                                if (showDrawer) termDrawer = (termDrawer ?: "") + "该压缩包需要密码\n"
+                                finishDust(false)
                                 return@launch
                             }
-                            out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
-                                termDrawer = (termDrawer ?: "") + ln + "\n"
+                            if (showDrawer) {
+                                out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
+                                    termDrawer = (termDrawer ?: "") + ln + "\n"
+                                }
+                                termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
+                                termDrawerConfirm = { termDrawerConfirm = null }
                             }
-                            termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
-                            termDrawerConfirm = { termDrawerConfirm = null }
-                            refreshTick += 1
+                            finishDust(xyrcOf(out) == 0)
                         }
                     })
                 } else {
@@ -8608,7 +8647,8 @@ updScope.launch {
                                 .background(Color(0xFF0E0E10), SmoothCornerShape(6.dp))
                                 .border(
                                     width = 0.5.dp,
-                                    color = if (termInputFocused) Color(0xCC0A84FF) else Color(0x33FFFFFF),
+                                    // 选中/聚焦也不变色：始终用同一描边色
+                                    color = Color(0x33FFFFFF),
                                     shape = SmoothCornerShape(6.dp)
                                 )
                                 .padding(4.dp),
@@ -8885,7 +8925,8 @@ private fun TerminalOverlay(
             Column(modifier = Modifier.fillMaxSize()) {
                 SelectionContainer(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Text(
-                        text = ansiAnnotated(text),
+                        // 全屏终端和日志抽屉统一用 ansiToAnnotated（浅底深字配色）
+                        text = ansiToAnnotated(text),
                         modifier = Modifier
                             .fillMaxWidth()
                             .pointerInput(Unit) {
@@ -8907,7 +8948,7 @@ private fun TerminalOverlay(
                         fontSize = (12f * fontScale).sp,
                         lineHeight = (18f * fontScale).sp,
                         fontFamily = FontFamily.Monospace,
-                        color = Color(0xFFDDDDDD)
+                        color = Color(0xFF1C1C1E)
                     )
                 }
                 Row(
@@ -10594,11 +10635,10 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             busy = true
             msg = "验证中…"
             scope.launch {
-                // 远程白名单：QQ 必须在 allowed_qq.txt 里
-                val cachedAllow = allowedQqs
-                val allow = if (cachedAllow != null) cachedAllow
-                else withContext(Dispatchers.IO) { fetchAllowedQqList(ctx) }
-                if (allow != null && allow.isNotEmpty()) allowedQqs = allow
+                // 手动点「验证」时强制拉一次最新白名单：远程刚加/删 QQ 立刻生效；
+                // 拉不到时 fetchAllowedQqList 自己会回退缓存。
+                val allow = withContext(Dispatchers.IO) { fetchAllowedQqList(ctx) }
+                if (allow != null) allowedQqs = allow
                 if (allow.isNullOrEmpty()) {
                     busy = false
                     msg = if (allow == null) "无法获取QQ授权列表" else "未配置授权QQ"
@@ -10751,7 +10791,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     .clickable {
                         try {
                             val it2 = android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://qm.qq.com/q/bQBm89RVwk"))
+                                android.net.Uri.parse("https://cdn.jsdelivr.net/gh/thy6070/KernelSU-Xiaoyuer@main/images/qq/qq_2410908593.jpg"))
                             it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             ctx.startActivity(it2)
                         } catch (t: Throwable) {}
@@ -11984,8 +12024,10 @@ private suspend fun listDir(path: String): List<FsEntry> = withContext(Dispatche
             ZipView.zipPath = zip
             ZipView.inner = inner
         }
+        val prefix = ZipView.inner.trimStart('/').let { if (it.isEmpty() || it.endsWith("/")) it else "$it/" }
         return@withContext ZipView.children().map { (n, isDir) ->
-            FsEntry(name = n, isDir = isDir)
+            val size = if (isDir) null else ZipView.sizes[prefix + n]
+            FsEntry(name = n, isDir = isDir, sizeText = size?.let { formatSizeText(it) } ?: "")
         }
     }
     val norm = if (path.endsWith("/")) path else "$path/"
@@ -13241,6 +13283,7 @@ object ZipView {
     var zipPath: String = ""                 // 真实 zip 路径
     var inner: String = ""                   // 内部路径，如 "" 或 "res/" 
     var entries: List<String> = emptyList()  // 全量条目名
+    var sizes: Map<String, Long> = emptyMap() // 条目大小（进入压缩包时解析）
     var tick by androidx.compose.runtime.mutableStateOf(0)
     fun isZipPath(p: String) = p.startsWith(SCHEME)
     fun makePath(zip: String, inner: String) = SCHEME + zip + "!" + inner
