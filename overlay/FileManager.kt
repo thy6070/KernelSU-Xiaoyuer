@@ -1181,10 +1181,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
         }
     }
+    // 重启方式弹窗（重启用户空间/重启）
+    var rebootMenu by remember { mutableStateOf(false) }
     // 仿 Dopamine 首页盖在最上层
     if (showDopamine) {
         DopamineScreen(
             onClose = { showDopamine = false },
+            onReboot = { rebootMenu = true },
             onOpenSettings = {
                 // SUSFS → 隐藏目录列表（SukiSU 的方法：susfs config 的 sus_paths）
                 // 不关 Dopamine 页：抽屉要盖在它上面，而不是退回文件列表
@@ -1192,6 +1195,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             },
             onOpenAbout = { showAboutDialog = true },
             onFlashKernel = { kernelChoice = true }
+        )
+    }
+    // 重启方式菜单（以前那套 RebootMenuDialog）
+    if (rebootMenu) {
+        RebootMenuDialog(
+            entries = listOf(
+                "重启" to "reboot",
+                "软重启" to "setprop ctl.restart zygote",
+                "重启到 Recovery" to "reboot recovery",
+                "重启到 Bootloader" to "reboot bootloader",
+                "重启到 Download" to "reboot download",
+                "重启到 EDL" to "reboot edl"
+            ),
+            onDismiss = { rebootMenu = false },
+            onPick = { cmd ->
+                rebootMenu = false
+                uiScope.launch {
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd)).waitFor() }
+                    }
+                }
+            }
         )
     }
     // 安装内核成功 → 弹重启确认
@@ -5834,6 +5859,78 @@ private fun susfsBootScriptText(): String {
         "echo \"\$P\" | tr ';' '\\n' | while IFS= read -r x; do [ -n \"\$x\" ] && \"\$KSUD\" susfs add-sus-path \"\$x\" >> /data/adb/susfs_load.log 2>&1; done\n"
 }
 
+// 重启方式菜单弹窗（之前接好的那套，样式同 240dp 弹窗）
+@androidx.compose.runtime.Composable
+private fun RebootMenuDialog(
+    entries: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
+    val popView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { applyImmersiveToDialog(popView) }
+        pop.animateTo(1f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(240.dp)
+                    .graphicsLayer {
+                        scaleX = pop.value; scaleY = pop.value
+                        alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                    }
+                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .clip(SmoothCornerShape(20.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            ) {
+                Text(
+                    "重启至？",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                entries.forEach { (label, cmd) ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(42.dp).clickable { onPick(cmd) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable { onDismiss() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("取消", fontSize = 15.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
 // 让 Dialog 自己的窗口也保持沉浸式（否则弹窗出现时会唤出系统栏）
 // 只把 Dialog 窗口的 dim 设成 20%（用于没有自己画遮罩的弹窗）
 @androidx.compose.runtime.Composable
@@ -6005,7 +6102,8 @@ private fun DopamineScreen(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
-    onFlashKernel: () -> Unit = {}
+    onFlashKernel: () -> Unit = {},
+    onReboot: () -> Unit = {}
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // 这个界面也隐藏系统栏（沉浸）：系统栏一直在/不在，弹窗开合都不会让页面动
@@ -6041,8 +6139,6 @@ private fun DopamineScreen(
     }
     // 用 KSU 原版的检测（是否已安装内核 + 工作中），不再自己 su -c id
     var rooted by remember { mutableStateOf(false) }
-    var showRebootMenu by remember { mutableStateOf(false) }
-    var rebootReason by remember { mutableStateOf<String?>(null) }
     // 有更新可用：1) UAPI 版本不匹配（需要更新内核/管理器） 2) 内核 ko 版本 != APK 内置 ko 版本（我们重编了内核）
     var verMismatch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -6185,106 +6281,11 @@ private fun DopamineScreen(
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Memory, "安装内核", false) { onFlashKernel() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
-                // 重启：先弹重启方式列表（照官方 RebootListPopup），再确认
-                DopamineRow(Icons.Outlined.RestartAlt, "重启", true) { showRebootMenu = true }
+                // 重启（按以前接好的那套：重启方式菜单弹窗）
+                DopamineRow(Icons.Outlined.Refresh, "重启", false) { onReboot() }
                 Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Color(0x1FFFFFFF)))
                 DopamineRow(Icons.Outlined.Info, "关于", true) { onOpenAbout() }
             }
-        }
-        if (showRebootMenu) {
-            androidx.compose.ui.window.Dialog(
-                onDismissRequest = { showRebootMenu = false },
-                properties = androidx.compose.ui.window.DialogProperties(
-                    dismissOnClickOutside = true,
-                    dismissOnBackPress = true,
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false
-                )
-            ) {
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x33000000))
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) { showRebootMenu = false },
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.foundation.layout.Column(
-                        modifier = Modifier
-                            .width(260.dp)
-                            .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                            .clip(SmoothCornerShape(14.dp))
-                            .background(Color.White)
-                            .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
-                            .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) { }
-                    ) {
-                        Text(
-                            "重启",
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF1C1C1E),
-                            textAlign = TextAlign.Center
-                        )
-                        Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                        val rbOpts = listOf(
-                            "重启" to "",
-                            "用户空间重启" to "userspace",
-                            "软重启" to "soft_reboot",
-                            "重启到 Recovery" to "recovery",
-                            "重启到 Bootloader" to "bootloader",
-                            "重启到 Download" to "download",
-                            "重启到 EDL" to "edl"
-                        )
-                        rbOpts.forEach { (label, reason) ->
-                            androidx.compose.foundation.layout.Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .clickable { showRebootMenu = false; rebootReason = reason }
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
-                            }
-                            Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
-                        }
-                    }
-                }
-            }
-        }
-        rebootReason?.let { reason ->
-            val label = when (reason) {
-                "" -> "重启"
-                "userspace" -> "用户空间重启"
-                "soft_reboot" -> "软重启"
-                "recovery" -> "重启到 Recovery"
-                "bootloader" -> "重启到 Bootloader"
-                "download" -> "重启到 Download"
-                "edl" -> "重启到 EDL"
-                else -> "重启"
-            }
-            AppConfirmDialog(
-                title = label + "？",
-                okText = "重启",
-                onCancel = { rebootReason = null },
-                onOk = {
-                    val r = reason
-                    rebootReason = null
-                    doScope.launch {
-                        kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            runCatching { me.weishu.kernelsu.ui.util.reboot(r) }
-                        }
-                        showIosToast("正在" + label + "…")
-                    }
-                }
-            )
         }
         // 底部固定：更新行出现/消失不推上面的内容
         Column(
