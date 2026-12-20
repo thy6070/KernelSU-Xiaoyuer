@@ -2600,6 +2600,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         selectedFile = selectedFile,
         onClearSelection = { selectedFile = null },
         onGoLeft = { pth ->
+            // 从胶囊面板跳转左栏时，左栏就是当前活跃栏
+            longPressFromRight = false
             // App 读不到 /data 等路径，isFile 恒为 false；用 su 判断是文件还是目录
             val pthQ = "'" + pth.replace("'", "'\\''") + "'"
             val isFile = runCatching {
@@ -2617,6 +2619,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
         },
         onGoRight = { pth ->
+            // 从胶囊面板跳转右栏时，右栏就是当前活跃栏
+            longPressFromRight = true
             val pthQ = "'" + pth.replace("'", "'\\''") + "'"
             val isFile = runCatching {
                 val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "test -f " + pthQ + " && echo F || echo D"))
@@ -3875,7 +3879,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val dens = androidx.compose.ui.platform.LocalDensity.current
             val rowY = rowYs[cmPath] ?: 0f
             val rowH = rowHs[cmPath] ?: 0f
-            val inLeftPane = cmPath.startsWith(leftPath)
+            val inLeftPane = !longPressFromRight
             val rowX = rowXs[cmPath] ?: 0f
             val menuWpx = 260f * dens.density
             var cmMenuH by remember { mutableStateOf(0) }
@@ -4008,7 +4012,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
                 // 参照目录：另一侧当前目录
-                val otherDir = if (cmPath.startsWith(leftPath.trimEnd('/') + "/")) rightPath else leftPath
+                // 对面目录必须按「长按来自哪一栏」判断；
+                // 不能用路径前缀：左栏是右栏的父目录时，会把右栏文件误判成左栏，移动又移回右栏
+                val otherDir = if (longPressFromRight) leftPath else rightPath
                 // 移动/复制（直接移到/复制到另一侧目录）
                 // 压缩包内：文件不在磁盘上 → 「移动」改为「解压到对面」
                 if (ZipView.isZipPath(cmPath)) {
@@ -4122,7 +4128,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     // 解压到对面目录，不跳转；完成后高亮对面新解压出来的文件/目录
                     val archSrc = cmPath
                     val archDst = otherDir
-                    val fromLeft = archSrc.startsWith(leftPath.trimEnd('/') + "/")
+                    val fromLeft = !longPressFromRight
                     cmFile(if (cmIsArchive) "unzip" else "zip", if (cmIsArchive) otherDir else "")
                     if (cmIsArchive) {
                         Thread {
@@ -8584,27 +8590,63 @@ updScope.launch {
                                             val nm = jumpInput.trim()
                                             if (nm.isNotEmpty()) {
                                                 navScope.launch {
-                                                    var ok = false
+                                                    val dir = (if (fromRight) rightPath else leftPath).trimEnd('/').ifEmpty { "/" }
+                                                    val full = if (dir == "/") "/" + nm else dir + "/" + nm
+                                                    if (ZipView.isZipPath(dir)) {
+                                                        closeIsland()
+                                                        showIosToast("压缩包内不能创建")
+                                                        return@launch
+                                                    }
+                                                    var code = -1
+                                                    var errText = ""
                                                     withContext(Dispatchers.IO) {
                                                         try {
-                                                            val dir = (if (fromRight) rightPath else leftPath).trimEnd('/').ifEmpty { "/" }
-                                                            val full = if (dir == "/") "/" + nm else dir + "/" + nm
                                                             val q = "'" + full.replace("'", "'\\''") + "'"
-                                                            // 创建 + 校验合成一次 su，并用明确的退出码标记判断，
-                                                            // 不再依赖 su 输出里恰好只有 "y"（su 的提示/警告会导致误判失败）。
+                                                            // 创建 + 校验合成一次 su，并用明确的退出码标记判断；
+                                                            // 已存在返回 2，避免“看起来没效果”。
                                                             val check = if (createIsDir) "[ -d " else "[ -f "
                                                             val out = suNow(
-                                                                (if (createIsDir) "mkdir -p " else "touch ") + q + " 2>/dev/null; " +
-                                                                    "if " + check + q + " ]; then echo __XYRC=0; else echo __XYRC=1; fi"
+                                                                "if [ -e " + q + " ]; then echo __XYRC=2; else " +
+                                                                    (if (createIsDir) "mkdir -p " else "touch ") + q + " 2>&1; " +
+                                                                    "if " + check + q + " ]; then echo __XYRC=0; else echo __XYRC=1; fi; fi"
                                                             )
-                                                            ok = xyrcOf(out) == 0
+                                                            code = xyrcOf(out)
+                                                            errText = out.lines()
+                                                                .map { it.trim() }
+                                                                .lastOrNull { it.isNotEmpty() && !it.startsWith("__XYRC=") }
+                                                                ?.take(90) ?: ""
                                                         } catch (t: Throwable) {
                                                         }
                                                     }
-                                                    // 刷新当前目录（同路径 → 触发刷新）
-                                                    if (fromRight) onGoRight(rightPath) else onGoLeft(leftPath)
+                                                    val ok = code == 0
+                                                    if (ok) {
+                                                        DustState.condense = DustState.condense + setOf(full)
+                                                    }
+                                                    // 直接刷新当前列表；350ms 后再刷一次，避免文件刚落地时列表抢读
+                                                    onRefresh()
                                                     closeIsland()
-                                                    showIosToast(if (ok) "已创建 " + nm else "创建失败")
+                                                    showIosToast(
+                                                        when (code) {
+                                                            0 -> "已创建 " + nm
+                                                            2 -> "已存在 " + nm
+                                                            else -> {
+                                                                val why = when {
+                                                                    errText.contains("Read-only file system", true) -> "只读文件系统（需挂载读写）"
+                                                                    errText.contains("Permission denied", true) -> "没有权限"
+                                                                    errText.contains("No such file or directory", true) -> "父目录不存在"
+                                                                    errText.isNotEmpty() -> errText
+                                                                    else -> "未知原因"
+                                                                }
+                                                                "创建失败：" + why
+                                                            }
+                                                        }
+                                                    )
+                                                    if (ok) {
+                                                        kotlinx.coroutines.delay(350)
+                                                        onRefresh()
+                                                        kotlinx.coroutines.delay(2600)
+                                                        DustState.condense = DustState.condense - setOf(full)
+                                                    }
                                                 }
                                             }
                                         }
@@ -12081,7 +12123,9 @@ private suspend fun listDir(path: String): List<FsEntry> = withContext(Dispatche
 
     // go straight through su: libsu may be uninitialised and silently yields an empty list
     // ls -l 顺便拿到大小和修改时间（显示在行右侧小字）
-    val shellOut = suNow("ls -lL \"$norm\" 2>/dev/null")
+    // 单引号安全包裹：路径里有 $、反引号、引号等字符时目录仍能正常列出
+    val normQ = "'" + norm.replace("'", "'\\''") + "'"
+    val shellOut = suNow("ls -lL " + normQ + " 2>/dev/null")
         .lines().filter { it.isNotBlank() }
 
     val fromShell = shellOut.mapNotNull { raw ->
