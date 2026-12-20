@@ -1507,8 +1507,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     val (zip, innerRaw) = ZipView.parse(vp)
                     val inner = innerRaw.trimEnd('/')
                     val name = inner.substringAfterLast('/')
-                    // 判断是目录还是文件：entries 里有 "inner/..." 即为目录
-                    val isDir = ZipView.entries.any { it == inner + "/" || it.startsWith(inner + "/") }
+                    // 判断是目录还是文件：优先看是否有精确文件条目，避免同名文件+文件夹误判
+                    val isDir = !ZipView.entries.contains(inner) &&
+                        (ZipView.entries.contains(inner + "/") || ZipView.entries.any { it.startsWith(inner + "/") })
                     val target = if (longPressFromRight) leftPath else rightPath
                     uiScope.launch {
                         termDrawerTitle = name
@@ -1641,8 +1642,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     val (zip, innerRaw) = ZipView.parse(vp)
                     val inner = innerRaw.trimEnd('/')
                     val name = inner.substringAfterLast('/')
-                    // 判断是目录还是文件：entries 里有 "inner/..." 即为目录
-                    val isDir = ZipView.entries.any { it == inner + "/" || it.startsWith(inner + "/") }
+                    // 判断是目录还是文件：优先看是否有精确文件条目，避免同名文件+文件夹误判
+                    val isDir = !ZipView.entries.contains(inner) &&
+                        (ZipView.entries.contains(inner + "/") || ZipView.entries.any { it.startsWith(inner + "/") })
                     val target = if (longPressFromRight) leftPath else rightPath
                     uiScope.launch {
                         termDrawerTitle = name
@@ -4015,7 +4017,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val (zipP, innerRaw) = ZipView.parse(vp)
                         val inner = innerRaw.trimEnd('/')
                         val nm = inner.substringAfterLast('/')
-                        val isDirE = ZipView.entries.any { it == inner + "/" || it.startsWith(inner + "/") }
+                        // 用长按行自己的 isDir，避免压缩包里存在同名文件+文件夹时把文件误判成文件夹
+                        val isDirE = isDirCm
                         val rels = if (isDirE) {
                             ZipView.entries.filter { it.startsWith(inner + "/") }
                         } else listOf(inner)
@@ -4023,9 +4026,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         // 和普通列表解压同一规则：只有 1 条不展开抽屉，>1 才展开
                         val showDrawer = extractCount > 1
                         val dstDir = otherDir
-                        // 目标行（另一侧）会新出现的顶层路径，用于凝聚动画
-                        val dstTop = (rels.map { dstDir.trimEnd('/') + "/" + it.substringBefore('/') } +
-                            listOf(dstDir.trimEnd('/') + "/" + inner.substringBefore('/'))).toSet()
+                        // 目标行（另一侧）会新出现的顶层路径，用于凝聚动画；
+                        // 单文件解压用 -j 只取出文件本身，不再重建它原来的父文件夹
+                        val dstTop = if (isDirE) {
+                            (rels.map { dstDir.trimEnd('/') + "/" + it.substringBefore('/') } +
+                                listOf(dstDir.trimEnd('/') + "/" + inner.substringBefore('/'))).toSet()
+                        } else {
+                            setOf(dstDir.trimEnd('/') + "/" + nm)
+                        }
                         val srcDust = setOf(vp)
                         ctxMenuPath = null
                         uiScope.launch {
@@ -4052,7 +4060,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     val qz = "'" + zipP.replace("'", "'\\''") + "'"
                                     val qt = "'" + dstDir.replace("'", "'\\''") + "'"
                                     val pat = if (isDirE) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                    suNow("cd " + qt + " && unzip -o " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
+                                    val junk = if (isDirE) "" else "-j "
+                                    suNow("cd " + qt + " && unzip " + junk + "-o " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                                 }.getOrDefault("")
                             }
                             var needPwd = out.contains("password", true) || out.contains("encrypted", true) || out.contains("incorrect", true)
@@ -4070,7 +4079,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     val qt = "'" + dstDir.replace("'", "'\\''") + "'"
                                                     val qp = "'" + pwd.replace("'", "'\\''") + "'"
                                                     val pat = if (isDirE) "'" + (inner + "/").replace("'", "'\\''") + "*'" else "'" + inner.replace("'", "'\\''") + "'"
-                                                    suNow("cd " + qt + " && unzip -o -P " + qp + " " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
+                                                    val junk = if (isDirE) "" else "-j "
+                                                    suNow("cd " + qt + " && unzip " + junk + "-o -P " + qp + " " + qz + " " + pat + " 2>&1; echo __XYRC=\$?", 120000L)
                                                 }.getOrDefault("")
                                             }
                                             needPwd = out.contains("password", true) || out.contains("incorrect", true)
@@ -4144,7 +4154,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val p = cmPath
                         val nm = cmPath.substringAfterLast('/')
                         ctxMenuClosing = true
-                        // 与"重置应用"同款确认弹窗
+                        // 与"重置应用"同款确认弹窗；按钮文案必须显式重置，否则会残留上一个弹窗的「打开」
+                        pickConfirmOk = "确定"
+                        pickConfirmAccentWord = null
+                        pickConfirmSingle = false
+                        pickCancelClosesDrawer = false
                         pickConfirm = "确认删除 $nm" to {
                             longPressPath = p
                             longPressIsDir = true
@@ -10476,6 +10490,8 @@ private fun fetchAllowedQqList(ctx: android.content.Context): Set<String>? {
 
 @Composable
 private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
+    // 用 Activity 自己的 Context 去 startActivity（比 Application Context 更可靠）
+    val activityCtx = androidx.compose.ui.platform.LocalContext.current
     // 直接从存档同步初始化：有验证记录时第一帧就能开始自动验证，不再等文件/su/网络读完
     val prefs0 = remember { ctx.getSharedPreferences("yx_mode", 0) }
     var key by remember { mutableStateOf(prefs0.getString("card_key", "") ?: "") }
@@ -10789,12 +10805,34 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     .weight(1f)
                     .fillMaxHeight()
                     .clickable {
+                        val url = "https://cdn.jsdelivr.net/gh/thy6070/KernelSU-Xiaoyuer@main/images/qq/qq_2410908593.jpg"
                         try {
                             val it2 = android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://cdn.jsdelivr.net/gh/thy6070/KernelSU-Xiaoyuer@main/images/qq/qq_2410908593.jpg"))
-                            it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            ctx.startActivity(it2)
-                        } catch (t: Throwable) {}
+                                android.net.Uri.parse(url)).apply {
+                                addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            activityCtx.startActivity(it2)
+                        } catch (t: Throwable) {
+                            // 直接打开失败时再给一次系统选择器；还不行就把链接复制出来
+                            try {
+                                val chooser = android.content.Intent.createChooser(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url)).apply {
+                                        addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                                    }, "打开购买链接"
+                                ).apply {
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                activityCtx.startActivity(chooser)
+                            } catch (t2: Throwable) {
+                                runCatching {
+                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url))
+                                }
+                                android.widget.Toast.makeText(activityCtx, "没有可用浏览器，链接已复制", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
