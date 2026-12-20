@@ -10488,6 +10488,41 @@ private fun fetchAllowedQqList(ctx: android.content.Context): Set<String>? {
     return cachedAllowedQqList(ctx).takeIf { it.isNotEmpty() }
 }
 
+
+/** 浏览器不可用/被系统拦住时，直接在应用内显示购买二维码 */
+private fun showPurchaseQrApp(ctx: android.content.Context) {
+    try {
+        val act = xyFindActivity(ctx) ?: ctx
+        val bmp = act.assets.open("qq_qr.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }
+        val dlg = android.app.Dialog(act)
+        val root = android.widget.FrameLayout(act).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            setOnClickListener { dlg.dismiss() }
+        }
+        val iv = android.widget.ImageView(act).apply {
+            setImageBitmap(bmp)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding(24, 24, 24, 24)
+        }
+        root.addView(
+            iv,
+            android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        dlg.setContentView(root)
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.show()
+        dlg.window?.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    } catch (t: Throwable) {
+        android.widget.Toast.makeText(ctx, "二维码读取失败", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     // 用 Activity 自己的 Context 去 startActivity（比 Application Context 更可靠）
@@ -10805,34 +10840,8 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     .weight(1f)
                     .fillMaxHeight()
                     .clickable {
-                        val url = "https://cdn.jsdelivr.net/gh/thy6070/KernelSU-Xiaoyuer@main/images/qq/qq_2410908593.jpg"
-                        try {
-                            val it2 = android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(url)).apply {
-                                addCategory(android.content.Intent.CATEGORY_BROWSABLE)
-                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            activityCtx.startActivity(it2)
-                        } catch (t: Throwable) {
-                            // 直接打开失败时再给一次系统选择器；还不行就把链接复制出来
-                            try {
-                                val chooser = android.content.Intent.createChooser(
-                                    android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(url)).apply {
-                                        addCategory(android.content.Intent.CATEGORY_BROWSABLE)
-                                    }, "打开购买链接"
-                                ).apply {
-                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                activityCtx.startActivity(chooser)
-                            } catch (t2: Throwable) {
-                                runCatching {
-                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url))
-                                }
-                                android.widget.Toast.makeText(activityCtx, "没有可用浏览器，链接已复制", android.widget.Toast.LENGTH_LONG).show()
-                            }
-                        }
+                        // 不跳浏览器，直接在应用内显示购买二维码
+                        showPurchaseQrApp(activityCtx)
                     },
                 contentAlignment = Alignment.Center
             ) {
