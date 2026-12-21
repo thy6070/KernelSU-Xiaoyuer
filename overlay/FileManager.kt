@@ -746,6 +746,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     android.content.Intent(autoFpsCtx, FpsOverlayService::class.java)
                 )
             }
+            // 性能模式完全独立：自己的服务，不依赖显示帧率/FPS+
+            if (sp.getBoolean("perf_mode", false)) {
+                autoFpsCtx.startForegroundService(
+                    android.content.Intent(autoFpsCtx, PerfModeService::class.java)
+                )
+            }
         } catch (t: Throwable) {}
     }
 
@@ -2890,7 +2896,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         onOpenTerminal = { termFull = true },
         onPreview = { previewPath = it },
         onOpen = {
-            // 分岛点击：打开模式面板（FPS+/禁用温控/执行此文件）
+            // 分岛点击：打开模式面板（FPS+/性能模式/执行此文件）
             uiScope.launch {
                 panelP.snapTo(0f)
                 panel = true
@@ -5685,7 +5691,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             onRun = { termRun() },
             onExit = {
                 termFull = false
-                // 等 TerminalOverlay 的退出动画（260ms）走完、岛真正露出来再摇，否则摇晃被盖住看不到
+                // 等 TerminalOverlay 的退出动画（280ms）走完、岛真正露出来再摇，否则摇晃被盖住看不到
                 uiScope.launch {
                     kotlinx.coroutines.delay(320)
                     swayTick += 1
@@ -5698,6 +5704,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(60f)
                     .graphicsLayer {
                         val s = 0.25f + 0.75f * panelP.value
                         scaleX = s
@@ -6276,21 +6283,47 @@ private fun ansiAnnotated(src: String): androidx.compose.ui.text.AnnotatedString
                         val fin = src[j]
                         val params = src.substring(i + 2, j)
                         if (fin == 'm') {
-                            when (params) {
-                                "0", "" -> color = Color.White
-                                "31" -> color = Color(0xFFFF3B30)
-                                "32" -> color = Color(0xFF34C759)
-                                "33" -> color = Color(0xFFFFCC00)
-                                "34" -> color = Color(0xFF0A84FF)
-                                "35" -> color = Color(0xFFFF2D95)
-                                "36" -> color = Color(0xFF32ADE6)
-                                "37" -> color = Color.White
-                                "91" -> color = Color(0xFFFF6961)
-                                "92" -> color = Color(0xFF34C759)
-                                "93" -> color = Color(0xFFFFD60A)
-                                "94" -> color = Color(0xFF0A84FF)
-                                "95" -> color = Color(0xFFFF2D95)
-                                "96" -> color = Color(0xFF32ADE6)
+                            // 按分号逐个解析：脚本里常见的是 0;32、1;31 这类组合码，
+                            // 只认单独的 "32" 会导致整段输出变回白色
+                            val parts = if (params.isEmpty()) listOf("0") else params.split(';')
+                            var k = 0
+                            while (k < parts.size) {
+                                val v = parts[k].toIntOrNull()
+                                if (v == null) {
+                                    k++
+                                    continue
+                                }
+                                when (v) {
+                                    0, 39 -> color = Color.White
+                                    30 -> color = Color(0xFF6B6B6B)   // 暗底上黑色改成深灰，避免完全看不见
+                                    31 -> color = Color(0xFFFF3B30)
+                                    32 -> color = Color(0xFF34C759)
+                                    33 -> color = Color(0xFFFFCC00)
+                                    34 -> color = Color(0xFF0A84FF)
+                                    35 -> color = Color(0xFFFF2D95)
+                                    36 -> color = Color(0xFF32ADE6)
+                                    37 -> color = Color.White
+                                    90 -> color = Color(0xFF8E8E93)
+                                    91 -> color = Color(0xFFFF6961)
+                                    92 -> color = Color(0xFF34C759)
+                                    93 -> color = Color(0xFFFFD60A)
+                                    94 -> color = Color(0xFF0A84FF)
+                                    95 -> color = Color(0xFFFF2D95)
+                                    96 -> color = Color(0xFF32ADE6)
+                                    97 -> color = Color.White
+                                    38, 48 -> {
+                                        // 38;5;n / 48;5;n（256色）或 38;2;r;g;b（真彩）：跳过参数，不让后面的数字被误当颜色码
+                                        if (k + 2 < parts.size && parts[k + 1] == "5") {
+                                            k += 3
+                                            continue
+                                        }
+                                        if (k + 4 < parts.size && parts[k + 1] == "2") {
+                                            k += 5
+                                            continue
+                                        }
+                                    }
+                                }
+                                k++
                             }
                         }
                         i = j + 1
@@ -7325,7 +7358,8 @@ updScope.launch {
 
 
     Box(
-        modifier = Modifier.fillMaxWidth().offset(y = 10.dp),
+        // 粒子层 zIndex=50；灵动岛要压住它（用户要求粒子从岛下面穿过）
+        modifier = Modifier.fillMaxWidth().offset(y = 10.dp).zIndex(60f),
         contentAlignment = Alignment.TopCenter
     ) {
         // wing sits UNDER the pill and slides out of it
@@ -7370,7 +7404,7 @@ updScope.launch {
                         onOpenTerminal()
                     } else {
                         undoPanelOnly = false
-                        // 分岛点击：打开模式面板（FPS+/禁用温控/执行此文件）
+                        // 分岛点击：打开模式面板（FPS+/性能模式/执行此文件）
                         onOpen()
                     }
                     }
@@ -7607,7 +7641,9 @@ updScope.launch {
                                     navScope.launch {
                                         // 先标记凝聚：否则恢复期间被中间刷新先整行显示出来，再突然消失才凝聚
                                         withContext(Dispatchers.Main) {
-                                            DustState.condense = DustState.condense + op.src.toSet()
+                                            // 清掉旧操作残留的消散态，避免 dissolving 优先把行一直按在透明
+                                            DustState.paths = DustState.paths - op.src.toSet()
+                                            DustState.undoCondense = DustState.undoCondense + op.src.toSet()
                                         }
                                         withContext(Dispatchers.IO) {
                                             try {
@@ -7709,7 +7745,7 @@ updScope.launch {
                                         onRefresh()
                                         kotlinx.coroutines.delay(2600)
                                         withContext(Dispatchers.Main) {
-                                            DustState.condense = DustState.condense - op.src.toSet()
+                                            DustState.undoCondense = DustState.undoCondense - op.src.toSet()
                                         }
                                     }
                                 }
@@ -8953,36 +8989,59 @@ private fun TerminalOverlay(
 ) {
     val scroll = rememberScrollState()
     var fontScale by remember { mutableStateOf(1f) }
-    var open by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { open = true }
+    // 进入动画和模式面板（FPS+/性能模式/执行此文件）一致：
+    // 从岛上的放大按钮位置缩放展开 + 淡入
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    val exitScope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        enter.animateTo(
+            1f,
+            animationSpec = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        )
+    }
+    // 缩小：先按面板同款缩放淡出，再交给父级移除
+    val closeWithAnim: () -> Unit = {
+        if (!closing) {
+            closing = true
+            exitScope.launch {
+                enter.animateTo(
+                    0f,
+                    animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                )
+                onExit()
+            }
+        }
+    }
     LaunchedEffect(text) {
         scroll.animateScrollTo(scroll.maxValue)
     }
 
-    // 和编辑文本同款：半透明黑 + 根层模糊背景
-    androidx.compose.animation.AnimatedVisibility(
-        visible = open,
-        modifier = Modifier.fillMaxSize().zIndex(100f),
-        enter = androidx.compose.animation.expandVertically(
-            animationSpec = tween(360, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
-            expandFrom = Alignment.CenterVertically
-        ) + androidx.compose.animation.fadeIn(tween(160)),
-        exit = androidx.compose.animation.shrinkVertically(
-            animationSpec = tween(260, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
-            shrinkTowards = Alignment.CenterVertically
-        ) + androidx.compose.animation.fadeOut(tween(160))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
+            // 深色底：压住底层浅色模糊，不再泛白
+            .background(Color(0xE6000000).copy(alpha = enter.value))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x33000000))
+                .graphicsLayer {
+                    val p = enter.value
+                    val s = 0.25f + 0.75f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = p
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.735f, 0.075f)
+                }
                 .padding(12.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 SelectionContainer(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Text(
-                        // 全屏终端和日志抽屉统一用 ansiToAnnotated（浅底深字配色）
-                        text = ansiToAnnotated(text),
+                        // 全屏终端和灵动岛里的小终端一致：深底浅字 + ansiAnnotated 配色
+                        text = ansiAnnotated(text),
                         modifier = Modifier
                             .fillMaxWidth()
                             .pointerInput(Unit) {
@@ -9004,7 +9063,7 @@ private fun TerminalOverlay(
                         fontSize = (12f * fontScale).sp,
                         lineHeight = (18f * fontScale).sp,
                         fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF1C1C1E)
+                        color = Color.White
                     )
                 }
                 Row(
@@ -9030,7 +9089,7 @@ private fun TerminalOverlay(
                             onSend = { onRun() }
                         )
                     )
-                    IconButton(onClick = onExit, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = closeWithAnim, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.FullscreenExit,
                             contentDescription = "缩小",
@@ -9162,7 +9221,7 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
                 }
             }
             ModeButton(Icons.Rounded.DarkMode, "FPS+", subtitle = "根据帧率调节频率")
-            ModeButton(Icons.Rounded.AcUnit, "禁用温控", subtitle = "小米/OPPO禁用温控")
+            ModeButton(Icons.Rounded.AcUnit, "性能模式", subtitle = "固定85%频率 + 线程优化")
             ModeButton(Icons.Rounded.Folder, "执行此文件", onRun = {
                 onDismiss()
                 onRunExec(it)
@@ -9210,35 +9269,6 @@ private fun ModeButton(
 ) {
     var on by remember { mutableStateOf(false) }
     var clickTick by remember { mutableStateOf(0) }
-    var onInitDone by remember { mutableStateOf(false) }
-    // 禁用温控：识别系统（小米/绿厂）
-    LaunchedEffect(Unit) {
-        if (title == "禁用温控") {
-            val sysName = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                        "b=$(getprop ro.product.brand 2>/dev/null); m=$(getprop ro.product.manufacturer 2>/dev/null); " +
-                        "case \"\$b\$m\" in *Xiaomi*|*xiaomi*|*Redmi*|*redmi*|*POCO*|*poco*) echo mi ;; " +
-                        "*OnePlus*|*oneplus*|*OPPO*|*oppo*|*realme*|*oplus*|*Oplus*) echo oplus ;; " +
-                        "*) echo other ;; esac"))
-                    val o = pr.inputStream.bufferedReader().readText().trim(); pr.waitFor()
-                    o.trim()
-                }.getOrDefault("other")
-            }
-            val off = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c",
-                        "if [ -f /data/adb/xy_thermal_orig/mode.txt ] || [ -f ${xyFlagRoot}/xy_thermal_off ]; then echo 1; elif [ \"\$(getprop init.svc.horae 2>/dev/null)\" = \"stopped\" ]; then echo 1; else echo 0; fi"))
-                    val o = pr.inputStream.bufferedReader().readText().trim(); pr.waitFor()
-                    o == "1"
-                }.getOrDefault(false)
-            }
-            on = off
-            onInitDone = true
-            return@LaunchedEffect
-        }
-        onInitDone = true
-    }
     var execPath by remember { mutableStateOf<String?>(null) }
     val ctxMsg = androidx.compose.ui.platform.LocalContext.current
     var latencyMsg by remember { mutableStateOf<String?>(null) }
@@ -9248,9 +9278,12 @@ private fun ModeButton(
         if (title == "执行此文件") {
             execPath = withContext(kotlinx.coroutines.Dispatchers.IO) { loadExecPath(ctxMsg, slot) }
         }
-        // 进界面检测 FPS+ 开关
+        // 进界面检测 FPS+ / 性能模式开关
         if (title == "FPS+") {
             on = ctxMsg.getSharedPreferences("settings", 0).getBoolean("fps_plus", false)
+        }
+        if (title == "性能模式") {
+            on = ctxMsg.getSharedPreferences("settings", 0).getBoolean("perf_mode", false)
         }
     }
     LaunchedEffect(latencyMsg) {
@@ -9305,48 +9338,19 @@ private fun ModeButton(
             latencyMsg = if (enabling) "已开启（按实时帧率调节）" else "已关闭"
             return@LaunchedEffect
         }
-        if (title == "禁用温控") {
+        if (title == "性能模式") {
             val enabling = on
-            latencyMsg = "处理中…"
-            scope2.launch {
-                val msg = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        fun su(c: String): String {
-                            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "--mount-master", "-c", c))
-                            val o = pr.inputStream.bufferedReader().readText()
-                            pr.waitFor()
-                            return o
-                        }
-                        // 脚本落盘后执行：分项禁用 / 按备份恢复
-                        val shFile = java.io.File(ctx3.filesDir, "xy_thermal.sh")
-                        shFile.writeText(thermalScript())
-                        val out = su("sh " + shFile.absolutePath + (if (enabling) " on" else " off"))
-                        // 小米：开启时把无限制配置覆盖上去（原配置已由脚本备份到 /data/adb）
-                        if (enabling) {
-                            val b = su("getprop ro.product.brand").trim().lowercase()
-                            if (b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")) {
-                                val dir = java.io.File(ctx3.filesDir, "mi_thermal")
-                                dir.mkdirs()
-                                ctx3.assets.list("mi_thermal")?.forEach { n ->
-                                    try { ctx3.assets.open("mi_thermal/$n").use { i -> java.io.File(dir, n).outputStream().use { o -> i.copyTo(o) } } } catch (t: Throwable) {}
-                                }
-                                su("mkdir -p /data/vendor/thermal; cp -f " + dir.absolutePath + "/*.conf /data/vendor/thermal/ 2>/dev/null; chmod 644 /data/vendor/thermal/*.conf 2>/dev/null")
-                            }
-                        }
-                        val oks = out.lines().count { it.startsWith("OK ") }
-                        val fails = out.lines().filter { it.startsWith("FAIL") }
-                        writeOpLog(ctx3, "温控" + (if (enabling) "开启" else "关闭") +
-                            "：成功 $oks 步" + (if (fails.isNotEmpty()) "，失败 ${fails.size} 步" else "") +
-                            "\n" + out.trim().take(600))
-                        if (out.contains("done")) {
-                            if (enabling) "已禁用温控（$oks 步成功）" else "已恢复温控（$oks 步成功）"
-                        } else {
-                            "执行异常: " + out.trim().take(120)
-                        }
-                    } catch (t: Throwable) { "失败: " + (t.message ?: "") }
+            writePerfLog(ctx3, "点击: 性能模式 " + if (enabling) "开" else "关")
+            ctx3.getSharedPreferences("settings", 0).edit().putBoolean("perf_mode", enabling).apply()
+            try {
+                if (enabling) {
+                    // 独立服务：不碰显示帧率/ FPS+ / FpsOverlayService
+                    ctx3.startForegroundService(android.content.Intent(ctx3, PerfModeService::class.java))
+                } else {
+                    ctx3.stopService(android.content.Intent(ctx3, PerfModeService::class.java))
                 }
-                latencyMsg = msg
-            }
+            } catch (t: Throwable) {}
+            latencyMsg = if (enabling) "已开启（固定85%频率 + 线程优化）" else "已关闭"
             return@LaunchedEffect
         }
         if (title == "执行此文件") {
@@ -11137,8 +11141,10 @@ private fun IosToastHost() {
 
 object DustState {
     var paths by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
-    // 撤回恢复：被恢复的行用「粒子凝聚」出现（消散的反向）
+    // 普通操作/创建：目标行粒子凝聚
     var condense by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+    // 撤回恢复单独一份：避免被上一次操作 2.6s 后的清理提前删掉
+    var undoCondense by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
     // 全局粒子（行消失后仍继续飞）
     var particles by androidx.compose.runtime.mutableStateOf<List<DustParticle>>(emptyList())
 }
@@ -11360,7 +11366,7 @@ private fun FsRow(
     var rowLeft by remember { mutableStateOf(0f) }
     var rowHeight by remember { mutableStateOf(0f) }
     val dissolving = fullPath in DustState.paths
-    val condensing = fullPath in DustState.condense
+    val condensing = fullPath in DustState.condense || fullPath in DustState.undoCondense
     // 消散：整行同步淡出；凝聚：从 0 淡入（粒子从四周汇回来的反向）
     // 初始值也要给 0：否则行会先以 alpha=1 出现一帧，看起来「先出现再凝聚」
     val dissolveAlpha = remember {
@@ -12194,148 +12200,6 @@ private val RT_DRIVER_MIRRORS = listOf(
 // ── 模块仓库：从 GitHub API 取最新 release 的 zip 并安装 ──
 var repoRepos: List<String> = emptyList()
 
-
-private fun thermalScript(): String = """
-#!/system/bin/sh
-# XY 温控 v2：分项禁用 + 断根 + 原值回滚
-B=/data/adb/xy_thermal_orig
-DUMMY=/data/local/tmp/xy_thermal_dummy
-MODE=§1
-SERVICES="mi_thermald thermal-engine vendor.thermal-engine vendor.qti.hardware.perf vendor.qti.thermalservice thermalloadalgo thermalloadalgod vendor.mtk.thermal vendor.mtk.thermalservice thermal_manager thermalserviced horae thermal_core thermald vendor.thermal-mediatek"
-
-backup() {
-  [ -f §B/meta.txt ] && return
-  mkdir -p §B
-  { echo "brand=§(getprop ro.product.brand)"; echo "model=§(getprop ro.product.model)"; echo "time=§(date '+%Y-%m-%d %H:%M:%S')"; } > §B/meta.txt
-  : > §B/services.txt
-  for s in §SERVICES; do
-    st=§(getprop init.svc.§s 2>/dev/null)
-    [ -n "§st" ] && echo "§s=§st" >> §B/services.txt
-  done
-  : > §B/zones.txt
-  for z in /sys/class/thermal/thermal_zone*/mode; do
-    [ -f "§z" ] && echo "§z=§(cat §z 2>/dev/null)" >> §B/zones.txt
-  done
-  : > §B/cooling.txt
-  for c in /sys/class/thermal/cooling_device*/cur_state; do
-    [ -f "§c" ] && echo "§c=§(cat §c 2>/dev/null)" >> §B/cooling.txt
-  done
-  : > §B/emul.txt
-  for e in /sys/class/thermal/*/emul_temp; do
-    [ -f "§e" ] && echo "§e=§(cat §e 2>/dev/null)" >> §B/emul.txt
-  done
-  if [ -d /data/vendor/thermal ] && [ ! -d §B/mi_thermal ]; then cp -rf /data/vendor/thermal §B/mi_thermal 2>/dev/null; fi
-  rm -f §B/mode.txt
-  echo "OK backup"
-}
-
-do_on() {
-  backup
-  # 1) mi_thermald 断根：假二进制 bind mount
-  printf '#!/system/bin/sh\nwhile true; do sleep 36000; done\n' > §DUMMY
-  chmod 755 §DUMMY
-  for bin in /vendor/bin/mi_thermald /system/bin/mi_thermald /vendor/bin/hw/mi_thermald /system/vendor/bin/mi_thermald; do
-    if [ -f "§bin" ] && ! mountpoint -q "§bin" 2>/dev/null; then mount -o bind §DUMMY "§bin" 2>/dev/null; fi
-  done
-  echo "OK mi_thermald (bind-mount)"
-  # 2) 动态发现 thermal 服务并停用
-  for s in §SERVICES; do
-    [ "§(getprop init.svc.§s 2>/dev/null)" = "running" ] || continue
-    stop §s 2>/dev/null
-    setprop ctl.stop §s 2>/dev/null
-    echo "§s=1" >> §B/state.txt
-  done
-  killall -9 mi_thermald thermal-engine thermal_manager 2>/dev/null
-  echo "OK services"
-  # 3) thermal zone 全部 disabled
-  for z in /sys/class/thermal/thermal_zone*/mode; do
-    [ -f "§z" ] || continue
-    chmod 644 "§z" 2>/dev/null
-    echo disabled > "§z" 2>/dev/null
-  done
-  resetprop -n sys.thermal.enable false 2>/dev/null
-  resetprop -n dalvik.vm.dexopt.thermal-cutoff 0 2>/dev/null
-  echo "OK thermal_zones"
-  # 4) cooling_device：GPU/电池类写 0 后 chmod 000 锁死
-  for c in /sys/class/thermal/cooling_device*; do
-    [ -d "§c" ] || continue
-    t=§(cat §c/type 2>/dev/null | tr 'A-Z' 'a-z')
-    case "§t" in
-      *kgsl*|*gpu*|*adreno*|*mali*|*battery*|*charger*|*bms*|*bcl*)
-        chmod 644 "§c/cur_state" 2>/dev/null
-        echo 0 > "§c/cur_state" 2>/dev/null
-        chmod 000 "§c/cur_state" 2>/dev/null
-        ;;
-    esac
-  done
-  echo "OK cooling_device"
-  # 5) 绿厂：shell-temp 虚报
-  case "§(getprop ro.product.brand)" in
-    *OPPO*|*OnePlus*|*realme*|*oplus*)
-      for tz in /sys/class/thermal/*; do
-        [ -f "§tz/temp" ] || continue
-        case "§(cat §tz/type 2>/dev/null)" in
-          shell*) echo 29500 > "§tz/emul_temp" 2>/dev/null ;;
-        esac
-      done
-      for i in 0 1 2 3 4 5 6 7 8 9; do echo "§i 29500" > /proc/shell-temp 2>/dev/null; done
-      ;;
-  esac
-  echo "OK shell-temp"
-  echo "OK all"
-  echo on > §B/mode.txt
-}
-
-do_off() {
-  # 1) 解 bind
-  grep -s "xy_thermal_dummy" /proc/mounts | awk '{print §2}' | while read m; do umount "§m" 2>/dev/null; done
-  rm -f §DUMMY
-  # 2) 服务恢复
-  if [ -f §B/services.txt ]; then
-    while IFS='=' read -r s st; do
-      [ -n "§s" ] || continue
-      if [ "§st" = "running" ]; then start "§s" 2>/dev/null; setprop ctl.start "§s" 2>/dev/null; fi
-    done < §B/services.txt
-  fi
-  # 3) zone 恢复
-  if [ -f §B/zones.txt ]; then
-    while IFS='=' read -r z v; do
-      [ -n "§z" ] || continue
-      [ -f "§z" ] || continue
-      chmod 644 "§z" 2>/dev/null
-      [ -n "§v" ] && echo "§v" > "§z" 2>/dev/null
-    done < §B/zones.txt
-  fi
-  # 4) cooling 恢复
-  if [ -f §B/cooling.txt ]; then
-    while IFS='=' read -r c v; do
-      [ -n "§c" ] || continue
-      [ -f "§c" ] || continue
-      chmod 644 "§c" 2>/dev/null
-      [ -n "§v" ] && echo "§v" > "§c" 2>/dev/null
-    done < §B/cooling.txt
-  fi
-  # 5) emul_temp 恢复
-  if [ -f §B/emul.txt ]; then
-    while IFS='=' read -r e v; do
-      [ -n "§e" ] || continue
-      [ -f "§e" ] || continue
-      echo "§v" > "§e" 2>/dev/null
-    done < §B/emul.txt
-  fi
-  # 6) 小米配置恢复
-  if [ -d §B/mi_thermal ]; then cp -rf §B/mi_thermal/. /data/vendor/thermal/ 2>/dev/null; fi
-  resetprop -n sys.thermal.enable true 2>/dev/null
-  echo "OK restored"
-  rm -f §B/mode.txt §B/state.txt
-}
-
-case "§MODE" in
-  on) do_on ;;
-  off) do_off ;;
-esac
-echo done
-""".trimIndent().replace("§", "$")
 
 // 必要模块（fakedevice：机型 + 设备标识）是否已安装
 internal fun fakedeviceInstalled(): Boolean = runCatching {
@@ -13443,6 +13307,18 @@ var pendingUndo by androidx.compose.runtime.mutableStateOf<UndoOp?>(null)
 internal fun writeFpsLog(ctx: android.content.Context, msg: String) {
     try {
         val f = java.io.File(ctx.filesDir, "帧率日志.txt")
+        if (f.length() > 512 * 1024) f.writeText("")
+        f.appendText(
+            java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date()) + " " + msg + "\n"
+        )
+    } catch (t: Throwable) {}
+}
+
+// 性能模式单独一份日志，不和帧率/FPS+ 日志混在一起
+internal fun writePerfLog(ctx: android.content.Context, msg: String) {
+    try {
+        val f = java.io.File(ctx.filesDir, "性能模式日志.txt")
         if (f.length() > 512 * 1024) f.writeText("")
         f.appendText(
             java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
@@ -15126,6 +15002,349 @@ class FpsOverlayService : Service() {
         }
     }
 }
+
+class PerfModeService : Service() {
+    private var executor: ScheduledExecutorService? = null
+    private var activePkg: String = ""
+    private var lastPkgCheck = 0L
+    private var bindStarted = false
+    private var bindChannel = "无"
+    private var applied = false
+    private var lastApplyAt = 0L
+    private var lastLogAt = 0L
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun perfPref(): Boolean = try {
+        getSharedPreferences("settings", 0).getBoolean("perf_mode", false)
+    } catch (t: Throwable) { false }
+
+    private fun perfLog(msg: String) = writePerfLog(this, msg)
+
+    private fun flagDir(): String = if (xyFlagRoot.isNotBlank()) xyFlagRoot else cacheDir.absolutePath
+
+    // 只属于性能模式的独立服务：不碰显示帧率、FPS+、FpsOverlayService
+    private fun startForegroundCompat() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val ch = NotificationChannel("perf_mode", "性能模式", NotificationManager.IMPORTANCE_LOW)
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
+                val stopIntent = android.content.Intent(this, PerfModeService::class.java)
+                stopIntent.action = "com.tencent.THY.PERF_STOP"
+                val pi = android.app.PendingIntent.getService(
+                    this, 2, stopIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val n = Notification.Builder(this, "perf_mode")
+                    .setContentTitle("性能模式")
+                    .setContentText("固定85%频率 + 线程优化运行中")
+                    .setSmallIcon(android.R.drawable.ic_menu_manage)
+                    .addAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭性能模式", pi)
+                    .setOngoing(true)
+                    .build()
+                startForeground(9528, n)
+            }
+        } catch (t: Throwable) {}
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startForegroundCompat()
+        executor = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread({
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (t: Throwable) {}
+                r.run()
+            }, "perf-mode").apply { isDaemon = true }
+        }
+        executor?.schedule({ tick() }, 0L, TimeUnit.MILLISECONDS)
+        perfLog("性能模式服务已启动")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "com.tencent.THY.PERF_STOP") {
+            try { getSharedPreferences("settings", 0).edit().putBoolean("perf_mode", false).apply() } catch (t: Throwable) {}
+            cleanup()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    private fun tick() {
+        try {
+            if (!perfPref()) {
+                cleanup()
+                stopSelf()
+                return
+            }
+            applyFixed85()
+            val now = System.currentTimeMillis()
+            if (now - lastPkgCheck >= 2000L) {
+                lastPkgCheck = now
+                val np = currentForegroundPkg()
+                if (np.isNotEmpty() && np != activePkg) {
+                    if (bindStarted) stopThreadBind("切换应用", activePkg)
+                    activePkg = np
+                    bindStarted = true
+                    perfLog("性能模式：线程优化目标 -> " + np)
+                    startCpuBind()
+                }
+            }
+        } catch (t: Throwable) {
+            perfLog("性能模式 tick 异常: " + t)
+        }
+        try { executor?.schedule({ tick() }, 1000L, TimeUnit.MILLISECONDS) } catch (t: Throwable) {}
+    }
+
+    private fun applyFixed85() {
+        val dir = flagDir()
+        try { java.io.File(dir).mkdirs() } catch (t: Throwable) {}
+        if (!applied) {
+            sh("[ -f " + dir + "/perf_mode_orig ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_max_freq 2>/dev/null) \$(cat \$p/scaling_min_freq 2>/dev/null)\"; done > " + dir + "/perf_mode_orig 2>/dev/null", 2L)
+            applied = true
+            lastApplyAt = 0L
+            perfLog("性能模式：开始固定 CPU 85%")
+        }
+        val now = System.currentTimeMillis()
+        if (lastApplyAt != 0L && now - lastApplyAt < 2000L) return
+        lastApplyAt = now
+        val out = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( lo + (hw - lo) * 85 / 100 )); best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" " + dir + "/perf_mode_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"perf \$p -> \$best cur=\$cur\"; done", 4L)
+        if (now - lastLogAt > 10000L) {
+            lastLogAt = now
+            perfLog("性能模式：固定85%结果 " + out.trim().replace("\n", " | ").take(240))
+        }
+    }
+
+    private fun restoreFreq() {
+        if (!applied) return
+        val dir = flagDir()
+        sh("[ -f " + dir + "/perf_mode_orig ] && while read p mx mn; do echo \$mn > \$p/scaling_min_freq 2>/dev/null; echo \$mx > \$p/scaling_max_freq 2>/dev/null; done < " + dir + "/perf_mode_orig; rm -f " + dir + "/perf_mode_orig; true", 4L)
+        applied = false
+        perfLog("性能模式：恢复原始频率")
+    }
+
+    private fun stopThreadBind(reason: String, pkg: String = activePkg) {
+        if (!bindStarted && bindChannel == "无") return
+        bindStarted = false
+        bindChannel = "无"
+        sh("pkill -x h-top 2>/dev/null; pkill -x system_bg 2>/dev/null; pkill -x AppOpt 2>/dev/null; pkill -x fpsbind 2>/dev/null; " +
+           "[ -f /proc/sys/kernel/sched_boost ] && echo 0 > /proc/sys/kernel/sched_boost 2>/dev/null; " +
+           "P=\$(pidof " + pkg + " 2>/dev/null | tr ' ' '\\n' | head -1); " +
+           "[ -n \"\$P\" ] && for t in /proc/\$P/task/*; do chrt -o \${t##*/} 2>/dev/null; done; true", 3L)
+        perfLog("性能模式：停止线程优化（" + reason + "）")
+    }
+
+    private fun cleanup() {
+        try { restoreFreq() } catch (t: Throwable) {}
+        try { stopThreadBind("服务停止", activePkg) } catch (t: Throwable) {}
+        activePkg = ""
+    }
+
+    override fun onDestroy() {
+        try { executor?.shutdownNow() } catch (t: Throwable) {}
+        cleanup()
+        super.onDestroy()
+    }
+
+    private fun sh(cmd: String, timeoutSec: Long = 6L): String {
+        return try {
+            val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+            pb.redirectErrorStream(true)
+            val pr = pb.start()
+            val sb = StringBuilder()
+            val th = Thread {
+                try { sb.append(pr.inputStream.bufferedReader().readText()) } catch (e: Throwable) {}
+            }
+            th.isDaemon = true
+            th.start()
+            if (!pr.waitFor(timeoutSec, TimeUnit.SECONDS)) {
+                try { pr.destroyForcibly() } catch (e: Throwable) {}
+                th.join(200)
+                sb.toString()
+            } else {
+                th.join(500)
+                sb.toString()
+            }
+        } catch (e: Throwable) {
+            ""
+        }
+    }
+
+
+    private fun currentForegroundPkg(): String {
+        val wout = sh("dumpsys window displays 2>/dev/null | grep -m1 mCurrentFocus", 2L)
+        return Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.]+").find(wout)?.groupValues?.get(1) ?: ""
+    }
+
+    private fun startCpuBind() {
+        perfLog("startCpuBind 进入 pkg=" + activePkg)
+        // 自适应分核（通用）：优先用内核 cpu_capacity（真实算力），没有再用 cpufreq 频率
+        // 步骤：① 每核 capacity ② 相同 capacity/频率合并成一档 ③ 按算力升序分成 small/mid/big
+        // 注意：big 只取最高一档（避免把 X4m/A720 混进大核），small 取最低一档
+        val capsOut = sh("for c in /sys/devices/system/cpu/cpu[0-9]*/cpu_capacity; do [ -f \$c ] && echo \"\$(dirname \$c | sed 's#.*/cpu##') \$(cat \$c)\"; done 2>/dev/null", 2L)
+        var big = ""
+        var mid = ""
+        var small = ""
+        val capMap = LinkedHashMap<Int, Int>()   // cpu -> capacity
+        for (line in capsOut.lines()) {
+            val p = line.trim().split(" ")
+            if (p.size < 2) continue
+            val cpu = p[0].toIntOrNull() ?: continue
+            val cap = p[1].toIntOrNull() ?: continue
+            if (cap > 0) capMap[cpu] = cap
+        }
+        if (capMap.size >= 2) {
+            // 按 capacity 分档（相同 capacity 归为同一档）
+            val byCap = capMap.entries.groupBy({ it.value }, { it.key }).toSortedMap()
+            val tiers = byCap.values.map { it.sorted().joinToString(",") }.toMutableList()
+            small = tiers.first()
+            big = tiers.last()
+            mid = if (tiers.size >= 3) tiers.subList(1, tiers.size - 1).joinToString(",") else big
+            perfLog("绑核(capacity): 档位=" + byCap.keys.joinToString("/") + " small=" + small + " mid=" + mid + " big=" + big)
+        }
+        if (big.isEmpty() || small.isEmpty()) {
+            // 回退：按 cpufreq max_freq 分档（相同频率合并）
+            val policies = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do m=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); c=\$(cat \$p/affected_cpus 2>/dev/null); [ -n \"\$m\" ] && echo \"\$m|\$c\"; done", 2L)
+            val freqTiers = LinkedHashMap<Long, MutableList<String>>()
+            for (line in policies.lines()) {
+                val parts = line.trim().split("|", limit = 2)
+                if (parts.size < 2) continue
+                val m = parts[0].toLongOrNull() ?: continue
+                val cpus = parts[1].trim().split(" ").filter { it.isNotBlank() }
+                freqTiers.getOrPut(m) { ArrayList() }.addAll(cpus)
+            }
+            if (freqTiers.size >= 2) {
+                val sorted = freqTiers.entries.sortedBy { it.key }
+                fun merge(list: List<Map.Entry<Long, MutableList<String>>>): String =
+                    list.flatMap { it.value }.distinct().sorted().joinToString(",")
+                small = merge(listOf(sorted.first()))
+                big = merge(listOf(sorted.last()))
+                mid = if (sorted.size >= 3) merge(sorted.subList(1, sorted.size - 1)) else big
+                perfLog("绑核(freq): 档位=" + sorted.map { it.key }.joinToString("/") + " small=" + small + " mid=" + mid + " big=" + big)
+            }
+            if (big.isEmpty() || small.isEmpty()) {
+                perfLog("绑核：无法识别核心结构(读到 capacity=" + capMap.size + " freqTiers=" + freqTiers.size + ")")
+                return
+            }
+        }
+        // 双通道：eBPF 优先（AppOpt），不支持则走 netlink（fpsbind）
+        val hasEbpf = sh("ls /sys/fs/bpf >/dev/null 2>&1 && ls /sys/kernel/btf/vmlinux >/dev/null 2>&1 && echo yes", 6L).trim() == "yes"
+        perfLog("绑核：hasEbpf=" + hasEbpf)
+        if (!hasEbpf) {
+            // netlink 通道（fpsbind）
+            val fb = File(filesDir, "fpsbind")
+            if (!fb.exists()) {
+                try { assets.open("fpsbind").use { i -> fb.outputStream().use { i.copyTo(it) } } } catch (t: Throwable) {}
+            }
+            if (fb.exists() && fb.length() > 10000) {
+                fb.setExecutable(true)
+                sh("pkill -x fpsbind 2>/dev/null; chmod 755 " + fb.absolutePath + "; setsid " + fb.absolutePath + " " + big + " " + small + " " + mid + " " + activePkg + " >> " + filesDir.absolutePath + "/fpsbind.log 2>&1 &", 2L)
+                bindChannel = "netlink"; perfLog("绑核通道=netlink(fpsbind) big=" + big + " mid=" + mid + " small=" + small)
+            }
+            return
+        }
+        // 提取 AppOpt
+        val bin = File(filesDir, "system_bg")
+        val ebpf = File(filesDir, "AppOpt-ebpf")
+        try {
+            if (!bin.exists() || bin.length() < 100000) assets.open("system_bg").use { i -> bin.outputStream().use { i.copyTo(it) } }
+            if (!ebpf.exists() || ebpf.length() < 3000) assets.open("AppOpt-ebpf").use { i -> ebpf.outputStream().use { i.copyTo(it) } }
+        } catch (t: Throwable) { perfLog("AppOpt 提取失败: " + t); return }
+        bin.setExecutable(true); ebpf.setReadable(true)
+        // 生成自适应 applist.conf（精细绑核）：
+        //   AppOpt 的多条匹配规则会取【并集】，所以不能写 {*} 兜底，否则所有线程都会带上兜底核
+        //   base = mid（未匹配线程：GC/IO/网络杂项 → 中核）
+        //   主线程：comm 是包名截断，用包名尾段匹配 → 大核
+        //   渲染/音频按线程名区分
+        val pkgTail = activePkg.substringAfterLast(".").ifBlank { activePkg }
+        val conf = File(filesDir, "applist.conf")
+        conf.writeText("# 自适应分核: big=" + big + " mid=" + mid + " small=" + small + "\n" +
+            activePkg + "=" + mid + "\n" +   // 自适应：未匹配线程走中核
+            activePkg + "{*" + pkgTail + "*}" + "=" + big + "\n" +
+            activePkg + "{*Render*}" + "=" + big + "\n" +
+            activePkg + "{*render*}" + "=" + big + "\n" +
+            activePkg + "{*GL*}" + "=" + big + "\n" +
+            activePkg + "{*gfx*}" + "=" + big + "\n" +
+            activePkg + "{*Gfx*}" + "=" + big + "\n" +
+            activePkg + "{*Unity*}" + "=" + big + "\n" +
+            activePkg + "{*unity*}" + "=" + big + "\n" +
+            activePkg + "{*main*}" + "=" + big + "\n" +
+            activePkg + "{*Main*}" + "=" + big + "\n" +
+            activePkg + "{*Script*}" + "=" + mid + "\n" +
+            activePkg + "{*Audio*}" + "=" + small + "\n" +
+            activePkg + "{*audio*}" + "=" + small + "\n" +
+            activePkg + "{*Net*}" + "=" + small + "\n" +
+            activePkg + "{*net*}" + "=" + small + "\n" +
+            activePkg + "{*binder*}" + "=" + small + "\n" +
+            activePkg + "{*Binder*}" + "=" + small + "\n")
+        // 激进：开启内核 sched_boost（提升游戏线程调度优先级）
+        sh("[ -f /proc/sys/kernel/sched_boost ] && echo 1 > /proc/sys/kernel/sched_boost 2>/dev/null; " +
+           "[ -f /sys/kernel/debug/sched_features ] && echo NO_PLAN_IDLE > /sys/kernel/debug/sched_features 2>/dev/null; true", 1L)
+        perfLog("激进绑核：sched_boost=1")
+        // 调速器（骁龙/天玑自适应）：sugov_ext（MTK 平滑）/ schedutil（高通）
+        sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do av=\$(cat \$p/scaling_available_governors 2>/dev/null); " +
+           "case \"\$av\" in *sugov_ext*) echo sugov_ext > \$p/scaling_governor 2>/dev/null ;; " +
+           "*schedutil*) echo schedutil > \$p/scaling_governor 2>/dev/null ;; esac; done", 1L)
+        // 写 AppOpt.json（cpuset 名改系统风格，防检测）
+        try {
+            File(filesDir, "AppOpt.json").writeText(
+                "{\n  \"mode\": 0,\n  \"check_interval\": 5,\n  \"cpuset_name\": \"h-top\",\n  \"config_file\": \"" + conf.absolutePath + "\",\n  \"web_enable\": false\n}"
+            )
+        } catch (t: Throwable) {}
+        // 启动 AppOpt（eBPF 事件驱动，常驻）
+        sh("pkill -x system_bg 2>/dev/null; pkill -x AppOpt 2>/dev/null; chmod 755 " + bin.absolutePath + " " + ebpf.absolutePath + "; cd " + filesDir.absolutePath + "; setsid " + bin.absolutePath + " -c " + conf.absolutePath + " -s 5 </dev/null >> " + filesDir.absolutePath + "/system.log 2>&1 &", 3L)
+        bindChannel = "eBPF"; perfLog("绑核通道=eBPF big=" + big + " mid=" + mid + " small=" + small + " pkg=" + activePkg)
+        // RT 优先级（学 AsoulOpt）：只给渲染/主循环线程设 SCHED_FIFO 90，音频/网络/binder 一律不碰
+        Thread {
+            try {
+                Thread.sleep(1500)
+                val pid0 = sh("pidof " + activePkg + " 2>/dev/null | tr ' ' '\\n' | head -1", 6L).trim()
+                if (pid0.isEmpty()) return@Thread
+                sh("P=" + pid0 + "; for t in /proc/\$P/task/*; do " +
+                   "T=\${t##*/}; C=\$(cat \$t/comm 2>/dev/null); " +
+                   "case \"\$C\" in " +
+                   "*RenderThread*|*UnityMain*|*UnityGfx*|*SCERender*|*SHPD*|*Mainloop*|*DummyMain*|*Main*|*Rendering*) " +
+                   "chrt -f 90 \$T >/dev/null 2>&1 ;; " +
+                   "esac; done", 4L)
+                perfLog("RT 优先级已设置(SCHED_FIFO 90): 渲染/主循环线程")
+            } catch (t: Throwable) {}
+        }.start()
+        // 把绑核守护自己的输出（system.log）带进帧率日志，便于定位它为什么没绑
+        Thread {
+            try {
+                Thread.sleep(2500)
+                val f = java.io.File(filesDir, "system.log")
+                val alive = sh("pidof system_bg 2>/dev/null", 6L).trim().isNotEmpty()
+                if (f.exists()) {
+                    val tail = f.readLines().takeLast(6).joinToString(" | ")
+                    perfLog("system_bg 存活=" + alive + " 日志: " + if (tail.isBlank()) "(空)" else tail)
+                } else {
+                    perfLog("system_bg 存活=" + alive + " 无 system.log")
+                }
+            } catch (t: Throwable) {}
+        }.start()
+        // 绑核结果校验：把主线程和渲染类线程实际落在哪几颗核写进日志（3 秒后读，给守护进程时间生效）
+        Thread {
+            try {
+                Thread.sleep(3000)
+                val pid = sh("pidof " + activePkg + " 2>/dev/null | tr ' ' '\\n' | head -1", 1L).trim()
+                if (pid.isEmpty()) return@Thread
+                val r = sh("P=" + pid + "; " +
+                    "echo -n 'main:'; grep -m1 Cpus_allowed_list /proc/\$P/status 2>/dev/null | awk '{print \$2}'; " +
+                    "for t in /proc/\$P/task/*; do C=\$(cat \$t/comm 2>/dev/null); " +
+                    "case \"\$C\" in *Render*|*render*|*GL*|*Unity*|*main*|*SurfaceView*) " +
+                    "echo -n \"\$C:\"; grep -m1 Cpus_allowed_list \$t/status 2>/dev/null | awk '{print \$2}';; " +
+                    "esac; done | head -10", 3L)
+                val summary = r.lines().filter { it.contains(":") && it.contains("-") }
+                    .joinToString(" | ") { it.replace("Cpus_allowed_list:", "").trim() }
+                if (summary.isNotEmpty()) perfLog("绑核结果: " + summary)
+            } catch (t: Throwable) {}
+        }.start()
+    }
+
+    // "4-7" → "f0"
+}
+
 
 // SurfaceFlinger --latency 算出的扩展指标（对齐 Metric：延迟 / jank / 1% low）
 object SfStats {
