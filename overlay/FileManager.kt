@@ -5769,6 +5769,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         var findQ by remember { mutableStateOf("") }
         var findIdx by remember { mutableStateOf(0) }
         var editView by remember { mutableStateOf<android.widget.EditText?>(null) }
+        // 编辑界面进入/退出：从灵动岛中间缩放展开 + 淡入淡出
+        val editEnter = remember { androidx.compose.animation.core.Animatable(0f) }
+        val editScope = rememberCoroutineScope()
+        var editClosing by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            editEnter.animateTo(
+                1f,
+                animationSpec = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            )
+        }
+        val closeEdit: () -> Unit = {
+            if (!editClosing) {
+                editClosing = true
+                editScope.launch {
+                    editEnter.animateTo(
+                        0f,
+                        animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    )
+                    editPath = null
+                }
+            }
+        }
         // 查找：高亮 + 滚动定位（原生 EditText）
         val doFind: () -> Unit = {
             val et = editView
@@ -5801,6 +5823,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    val p = editEnter.value
+                    val sc = 0.25f + 0.75f * p
+                    scaleX = sc
+                    scaleY = sc
+                    alpha = p
+                    transformOrigin = TransformOrigin(0.5f, 0.075f)
+                }
                 .background(Color(0x33000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -5883,7 +5913,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         color = Color(0xFFAAAAAA),
                         fontSize = 13.sp,
                         modifier = Modifier
-                            .clickable { editPath = null }
+                            .clickable { closeEdit() }
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                     Text(
@@ -5910,8 +5940,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             } catch (t: Throwable) {
                                             }
                                         }
-                                        editPath = null
                                         refreshTick += 1
+                                        closeEdit()
                                     }
                                 }
                             }
@@ -9033,7 +9063,7 @@ private fun TerminalOverlay(
                     scaleX = s
                     scaleY = s
                     alpha = p
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.735f, 0.075f)
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.075f)
                 }
                 .padding(12.dp)
         ) {
