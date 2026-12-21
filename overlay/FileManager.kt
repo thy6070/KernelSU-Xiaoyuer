@@ -1424,8 +1424,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     } else null
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
-        // 全局粒子层（和页面同父，zIndex 才生效；之前在外面被盖住了）
-        DustLayer(rowXs, rowYs, rowHs)   // 全局粒子层：行消失后粒子继续飘、继续淡化（位置实时取）
         IosToastHost()                    // iOS 风格轻提示
 
         Box(
@@ -1436,6 +1434,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     if (panel || termFull || editPath != null || previewPath != null) 15.dp else 0.dp
                 )
         ) {
+    // 粒子和灵动岛放在同一个父布局里，否则 island 的 zIndex 管不到它
+    DustLayer(rowXs, rowYs, rowHs)   // 全局粒子层：行消失后粒子继续飘、继续淡化（位置实时取）
     Row(modifier = Modifier.fillMaxSize()) {
         // 不再 key(path) 包裹：那会强制重建面板，AnimatedContent 永远没有转场
         SlidingPane(current = leftPath, fromLeft = false, zoomFrom = zoomLeft, modifier = Modifier.weight(1f).fillMaxHeight()) { panePath ->
@@ -2229,11 +2229,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 pendingUndo = UndoOp("delete", paths.map {
                                     arg.trimEnd('/') + "/" + it.substringAfterLast('/').removeSuffix(".zip")
                                 })
-                                // 在对面目录里高亮第一个解出来的
-                                val firstOut = arg.trimEnd('/') + "/" + paths.first().substringAfterLast('/').removeSuffix(".zip")
-                                FileLocate.side = if (longPressFromRight) "L" else "R"
-                                FileLocate.path = firstOut
-                                FileLocate.tick += 1
                             }
                             else -> pendingUndo = null
                         }
@@ -2257,6 +2252,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 "unzip" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/').removeSuffix(".zip") }.toSet() else emptySet()
                 "copy" -> if (arg.isNotEmpty()) paths.map { arg.trimEnd('/') + "/" + it.substringAfterLast('/') }.toSet() else emptySet()
                 else -> emptySet()
+            }
+            // 移动/复制/解压完成后高亮目标并滚动到它
+            if ((op == "move" || op == "copy" || op == "unzip") && animDsts.isNotEmpty()) {
+                FileLocate.side = when {
+                    arg.trimEnd('/') == leftPath.trimEnd('/') -> "L"
+                    arg.trimEnd('/') == rightPath.trimEnd('/') -> "R"
+                    else -> if (longPressFromRight) "L" else "R"
+                }
+                FileLocate.path = animDsts.first()
+                FileLocate.tick += 1
             }
             var animCond: Set<String> = emptySet()
             if (animSrcs.isNotEmpty()) {
@@ -2557,11 +2562,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             } catch (t: Throwable) {
             }
             // 移动/复制完成后：只高亮目标文件，不选中（否则会展开灵动岛）
-            if (op == "move" || op == "copy") {
-                val dest = arg.trimEnd('/') + "/" + srcPath.substringAfterLast('/')
-                if (arg.trimEnd('/') == leftPath.trimEnd('/')) leftHighlight = dest
-                else if (arg.trimEnd('/') == rightPath.trimEnd('/')) rightHighlight = dest
-            }
             // 移动 / 复制 / 解压：源行已在操作开始消散 → 刷新 → 目标行凝聚；复制/解压的源自身也回到凝聚（重新出现）
             val animSrc: String? = if (op == "move" || op == "unzip" || op == "copy") srcPath else null
             val animDsts: Set<String> = when (op) {
@@ -2569,6 +2569,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 "unzip" -> unzipNewPaths.toSet()
                 "copy" -> if (arg.isNotBlank()) setOf(arg.trimEnd('/') + "/" + srcPath.substringAfterLast('/')) else emptySet()
                 else -> emptySet()
+            }
+            // 移动/复制/解压完成后，在目标栏高亮并自动滚动到第一个产物
+            if ((op == "move" || op == "copy" || op == "unzip") && animDsts.isNotEmpty()) {
+                FileLocate.side = when {
+                    arg.trimEnd('/') == leftPath.trimEnd('/') -> "L"
+                    arg.trimEnd('/') == rightPath.trimEnd('/') -> "R"
+                    else -> if (longPressFromRight) "L" else "R"
+                }
+                FileLocate.path = animDsts.first()
+                FileLocate.tick += 1
             }
             var animCond: Set<String> = emptySet()
             if (animSrc != null) {
@@ -4062,6 +4072,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 val cond = (if (success) dstTop else emptySet()) + srcDust
                                 DustState.condense = DustState.condense + cond
                                 DustState.paths = DustState.paths - srcDust
+                                if (success && dstTop.isNotEmpty()) {
+                                    // 解压出的文件/文件夹：在目标栏高亮并滚动到它
+                                    FileLocate.side = when {
+                                        dstDir.trimEnd('/') == leftPath.trimEnd('/') -> "L"
+                                        dstDir.trimEnd('/') == rightPath.trimEnd('/') -> "R"
+                                        else -> if (longPressFromRight) "L" else "R"
+                                    }
+                                    FileLocate.path = dstTop.first()
+                                    FileLocate.tick += 1
+                                }
                                 refreshTick += 1
                                 kotlinx.coroutines.delay(2600)
                                 DustState.condense = DustState.condense - cond
@@ -5802,7 +5822,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 ms.forEachIndexed { i, r ->
                     text.setSpan(
                         android.text.style.BackgroundColorSpan(
-                            if (i == findIdx.coerceIn(0, ms.size - 1)) 0xFFFFCC00.toInt() else 0x66FFCC00
+                            if (i == findIdx.coerceIn(0, ms.size - 1)) 0xFFAF52DE.toInt() else 0x66FFCC00
                         ),
                         r.first, r.second, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
@@ -7219,6 +7239,8 @@ updScope.launch {
     }
 
     fun closeIsland() {
+        // 收起时结束波浪；否则之后打开其他面板会又冒出执行中的波浪
+        showWave = false
         // 收起时清掉撤回记录，避免下次展开还显示"撤回上一个…"
         pendingUndo = null
         undoPanelOnly = false   // 清掉「只显示撤回面板」标记，否则下次删除会自己弹出来
@@ -7296,7 +7318,8 @@ updScope.launch {
 
     fun openNav(target: String?) {
         reopenScope.launch {
-            // 打开导航/步骤面板前先收起终端，避免重叠
+            // 打开导航/步骤面板前结束波浪并收起终端，避免波浪串到其他界面
+            showWave = false
             onTermClose()
             navClosing = true
             kotlinx.coroutines.delay(150)
@@ -7416,7 +7439,14 @@ updScope.launch {
                         openNav(null)
                     },
                     onClick = {
-                    if (pendingUndo != null) {
+                    if (wingIconExpanded) {
+                        // 显示的是全屏终端图标时优先执行全屏；否则有撤回记录时会误开撤回面板
+                        onTermClose()
+                        onClearLongPress()
+                        onClearSelection()
+                        closeIsland()
+                        onOpenTerminal()
+                    } else if (pendingUndo != null) {
                         // 有撤销事件：展开胶囊（只显示撤回）
                         undoPanelOnly = true
                         reopenScope.launch {
@@ -7425,13 +7455,6 @@ updScope.launch {
                             navClosing = false
                             expanded = true
                         }
-                    } else if (wingIconExpanded) {
-                        // 先关岛内终端 + 清长按/选中 + 收岛，再由全屏终端接管
-                        onTermClose()
-                        onClearLongPress()
-                        onClearSelection()
-                        closeIsland()
-                        onOpenTerminal()
                     } else {
                         undoPanelOnly = false
                         // 分岛点击：打开模式面板（FPS+/性能模式/执行此文件）
@@ -7483,6 +7506,8 @@ updScope.launch {
                 .combinedClickable(
                     onClick = {
                         if (terminalMode) onTermClose()
+                        // 收起灵动岛就结束波浪，不让执行中的动画串到其他界面
+                        showWave = false
                         // 收起时清空撤销事件
                         pendingUndo = null
                         // let the panels shrink before the pill settles, so closing keeps its animation
@@ -7563,7 +7588,7 @@ updScope.launch {
                             color = if (extractFailed) Color(0xFFFF3B30) else Color(0xFF0A84FF)
                         )
                     }
-                } else if (terminalMode || (running && expanded)) {
+                } else if (terminalMode || (showWave && expanded)) {
                     val tmAppear = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.90f) }
                     androidx.compose.runtime.LaunchedEffect(Unit) {
                         tmAppear.animateTo(1f, tween(380, easing = zyEase))
@@ -7669,10 +7694,22 @@ updScope.launch {
                                 }
                                 if (op != null) {
                                     navScope.launch {
-                                        // 先标记凝聚：否则恢复期间被中间刷新先整行显示出来，再突然消失才凝聚
+                                        // 撤回时：当前目标位置的文件先消散，恢复回原位置的文件再凝聚
+                                        val undoDust: Set<String> = when (op.kind) {
+                                            "move" -> op.src.mapIndexed { i, src ->
+                                                (op.dst.getOrElse(i) { op.dst.firstOrNull() ?: "" }).trimEnd('/') +
+                                                    "/" + src.substringAfterLast('/')
+                                            }.toSet()
+                                            "copy" -> op.src.map { src ->
+                                                (op.dst.firstOrNull() ?: "").trimEnd('/') +
+                                                    "/" + src.substringAfterLast('/')
+                                            }.toSet()
+                                            "rename" -> op.dst.toSet()
+                                            else -> emptySet()
+                                        }
                                         withContext(Dispatchers.Main) {
                                             // 清掉旧操作残留的消散态，避免 dissolving 优先把行一直按在透明
-                                            DustState.paths = DustState.paths - op.src.toSet()
+                                            DustState.paths = DustState.paths - op.src.toSet() + undoDust
                                             DustState.undoCondense = DustState.undoCondense + op.src.toSet()
                                         }
                                         withContext(Dispatchers.IO) {
@@ -7776,6 +7813,7 @@ updScope.launch {
                                         kotlinx.coroutines.delay(2600)
                                         withContext(Dispatchers.Main) {
                                             DustState.undoCondense = DustState.undoCondense - op.src.toSet()
+                                            DustState.paths = DustState.paths - undoDust
                                         }
                                     }
                                 }
@@ -8785,7 +8823,7 @@ updScope.launch {
                             modifier = Modifier
                                 .clickable { onTermRun() }
                                 .padding(start = 10.dp)
-                                .background(Color(0xFF0A84FF), RoundedCornerShape(percent = 50))
+                                .background(Color(0xFF0A84FF), SmoothCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             fontSize = 12.sp,
                             color = Color.White
@@ -9019,6 +9057,7 @@ private fun TerminalOverlay(
 ) {
     val scroll = rememberScrollState()
     var fontScale by remember { mutableStateOf(1f) }
+    var termFullInputFocused by remember { mutableStateOf(false) }
     // 进入动画和模式面板（FPS+/性能模式/执行此文件）一致：
     // 从岛上的放大按钮位置缩放展开 + 淡入
     val enter = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -9105,11 +9144,24 @@ private fun TerminalOverlay(
                         onValueChange = onInputChange,
                         modifier = Modifier
                             .weight(1f)
+                            .onFocusChanged { termFullInputFocused = it.isFocused }
+                            .shadow(
+                                elevation = if (termFullInputFocused) 8.dp else 3.dp,
+                                shape = SmoothCornerShape(6.dp),
+                                clip = false,
+                                ambientColor = Color(0x66000000),
+                                spotColor = Color(0x66000000)
+                            )
                             .background(Color(0xFF0E0E10), SmoothCornerShape(6.dp))
-                            .padding(6.dp),
+                            .border(
+                                width = 0.5.dp,
+                                color = Color(0x33FFFFFF),
+                                shape = SmoothCornerShape(6.dp)
+                            )
+                            .padding(4.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(
                             color = Color.White,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         ),
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -9130,8 +9182,8 @@ private fun TerminalOverlay(
                         "发送",
                         modifier = Modifier
                             .clickable { onRun() }
-                            .padding(start = 6.dp)
-                            .background(Color(0xFF0A84FF), RoundedCornerShape(percent = 50))
+                            .padding(start = 10.dp)
+                            .background(Color(0xFF0A84FF), SmoothCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         fontSize = 12.sp,
                         color = Color.White
@@ -10242,7 +10294,8 @@ private fun BrowserPane(
         } else -1
         val idx = if (byPath >= 0) byPath else byName
         if (idx >= 0) {
-            listState.animateScrollToItem(idx + 1)
+            // 列表就是 entries 本身，没有额外的 header item；之前 idx+1 会滚到下一行/越界
+            listState.animateScrollToItem(idx)
         }
     }
 
