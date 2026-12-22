@@ -753,8 +753,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 autoFpsCtx.startForegroundService(
                     android.content.Intent(autoFpsCtx, PerfModeService::class.java)
                 )
-            } else if (java.io.File(xyFlagRoot, "perf_mode_orig").exists() ||
-                java.io.File(xyFlagRoot, "perf_mode_gov").exists()
+            } else if (java.io.File(autoFpsCtx.cacheDir, "perf_mode_orig").exists() ||
+                java.io.File(autoFpsCtx.cacheDir, "perf_mode_gov").exists() ||
+                java.io.File(autoFpsCtx.cacheDir, "perf_mode_frozen").exists()
             ) {
                 // 服务曾被系统回收/强停：下次打开应用时按备份补做恢复
                 try {
@@ -15404,9 +15405,15 @@ class PerfBootReceiver : android.content.BroadcastReceiver() {
             action != android.content.Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
         val sp = runCatching { context.getSharedPreferences("settings", 0) }.getOrNull() ?: return
-        if (!sp.getBoolean("perf_mode", false)) return
+        val perfOn = sp.getBoolean("perf_mode", false)
+        val leftovers = java.io.File(context.cacheDir, "perf_mode_orig").exists() ||
+            java.io.File(context.cacheDir, "perf_mode_gov").exists() ||
+            java.io.File(context.cacheDir, "perf_mode_frozen").exists()
+        if (!perfOn && !leftovers) return
+        val intent2 = android.content.Intent(context, PerfModeService::class.java)
+        if (!perfOn) intent2.action = "com.tencent.THY.PERF_STOP"
         try {
-            context.startForegroundService(android.content.Intent(context, PerfModeService::class.java))
+            context.startForegroundService(intent2)
         } catch (t: Throwable) {
         }
     }
@@ -15419,6 +15426,7 @@ class PerfModeService : Service() {
     private var bindStarted = false
     private var bindChannel = "无"
     private var applied = false
+    private var frozen = false
     private var lastApplyAt = 0L
     private var lastLogAt = 0L
 
@@ -15430,7 +15438,8 @@ class PerfModeService : Service() {
 
     private fun perfLog(msg: String) = writePerfLog(this, msg)
 
-    private fun flagDir(): String = if (xyFlagRoot.isNotBlank()) xyFlagRoot else cacheDir.absolutePath
+    // 开机自启时 FileManagerScreen 还没组合，xyFlagRoot 仍是默认值；统一用应用 cacheDir 保证前后端一致
+    private fun flagDir(): String = cacheDir.absolutePath
 
     // 只属于性能模式的独立服务：不碰显示帧率、FPS+、FpsOverlayService
     private fun startForegroundCompat() {
@@ -15494,9 +15503,41 @@ class PerfModeService : Service() {
             pkg.startsWith("com.mojang.") || pkg.startsWith("com.epicgames.")
     }
 
+    private val freezePkgs = "com.oplus.games com.heytap.gamespace com.nearme.gamecenter com.xiaomi.joyose com.miui.securitycenter"
+
+    private fun freezeMarker(): java.io.File = java.io.File(flagDir(), "perf_mode_frozen")
+
+    private fun freezeGameAssistants() {
+        if (frozen || freezeMarker().exists()) {
+            frozen = true
+            return
+        }
+        val mq = shq(freezeMarker().absolutePath)
+        // 与 FPS+ 完全同款：pm hide/disable-user + 停进程 + kill -STOP，pid 写入标记文件
+        sh("PKGS=\"" + freezePkgs + "\"; : > " + mq + "; for pkg in \$PKGS; do " +
+            "pm hide --user 0 \$pkg >/dev/null 2>&1; pm disable-user --user 0 \$pkg >/dev/null 2>&1; " +
+            "am force-stop \$pkg >/dev/null 2>&1; cmd activity stop-app \$pkg >/dev/null 2>&1; " +
+            "for pid in \$(pidof \$pkg 2>/dev/null) \$(ps -A -o PID,ARGS 2>/dev/null | grep \"[c]\${pkg}\" | awk '{print \$1}'); do " +
+            "kill -STOP \$pid 2>/dev/null; echo \$pid >> " + mq + "; done; done", 20L)
+        frozen = true
+        perfLog("性能模式：已深度冻结系统游戏助手/云控")
+    }
+
+    private fun unfreezeGameAssistants() {
+        if (!frozen && !freezeMarker().exists()) return
+        val mq = shq(freezeMarker().absolutePath)
+        sh("PKGS=\"" + freezePkgs + "\"; for pkg in \$PKGS; do " +
+            "pm enable --user 0 \$pkg >/dev/null 2>&1; pm unhide --user 0 \$pkg >/dev/null 2>&1; " +
+            "am force-stop \$pkg >/dev/null 2>&1; done; " +
+            "[ -f " + mq + " ] && while read pid; do kill -CONT \$pid 2>/dev/null; done < " + mq + "; rm -f " + mq, 20L)
+        frozen = false
+        perfLog("性能模式：已解冻系统游戏助手/云控")
+    }
+
     private fun hasPerfBackup(): Boolean =
         java.io.File(flagDir(), "perf_mode_orig").exists() ||
-            java.io.File(flagDir(), "perf_mode_gov").exists()
+            java.io.File(flagDir(), "perf_mode_gov").exists() ||
+            freezeMarker().exists()
 
     private fun tick() {
         try {
@@ -15505,6 +15546,8 @@ class PerfModeService : Service() {
                 stopSelf()
                 return
             }
+            // 与 FPS+ 一样：只要性能模式开着就冻结；关闭模式才解冻
+            freezeGameAssistants()
             val now = System.currentTimeMillis()
             if (now - lastPkgCheck >= 2000L) {
                 lastPkgCheck = now
@@ -15589,6 +15632,7 @@ class PerfModeService : Service() {
     private fun cleanup() {
         try { restoreFreq() } catch (t: Throwable) {}
         try { stopThreadBind("服务停止", activePkg) } catch (t: Throwable) {}
+        try { unfreezeGameAssistants() } catch (t: Throwable) {}
         activePkg = ""
     }
 
