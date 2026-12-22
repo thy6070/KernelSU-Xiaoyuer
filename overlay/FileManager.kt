@@ -258,6 +258,8 @@ private const val FILE_ICON = 0xFF9A9A9A.toInt()
 // /data/local/tmp 只用于「必须可执行」的文件（exec 受 W^X 限制，只有这里能跑）；
 // 回收站/解压/临时 HOME 这些数据文件放到 App 私有目录，避免积少成多。
 var xyFlagRoot: String = "/data/local/tmp"
+// 性能模式固定 CPU 最高频的百分比
+const val PERF_MODE_PERCENT = 90
 var xyWorkRoot: String = "/data/local/tmp"
 // 回收站统一放 App 私有目录（/data/user/0/<包名>/files/回收站）
 var xyTrashRoot: String = "/data/local/tmp/xy_trash"
@@ -751,6 +753,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 autoFpsCtx.startForegroundService(
                     android.content.Intent(autoFpsCtx, PerfModeService::class.java)
                 )
+            } else if (java.io.File(xyFlagRoot, "perf_mode_orig").exists() ||
+                java.io.File(xyFlagRoot, "perf_mode_gov").exists()
+            ) {
+                // 服务曾被系统回收/强停：下次打开应用时按备份补做恢复
+                try {
+                    autoFpsCtx.startService(
+                        android.content.Intent(autoFpsCtx, PerfModeService::class.java)
+                            .setAction("com.tencent.THY.PERF_STOP")
+                    )
+                } catch (t: Throwable) {}
             }
         } catch (t: Throwable) {}
     }
@@ -3807,10 +3819,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             android.provider.Settings.Secure.ANDROID_ID
                         )
                     }.getOrNull().orEmpty()
-                    val ad = runCatching {
+                    var ad = runCatching {
                         android.provider.Settings.Secure.getString(appCtx.contentResolver, "advertising_id")
                     }.getOrNull().orEmpty()
-                    val ssaid = runCatching { readSsaidForPackage(morePkg) }.getOrNull().orEmpty()
+                    if (ad.isBlank()) {
+                        // 有的系统普通应用读不到 advertising_id，用 root 再兜底一次
+                        val rootAd = runCatching {
+                            suNow("settings get secure advertising_id 2>/dev/null", 3000L).trim()
+                        }.getOrNull().orEmpty()
+                        if (rootAd.isNotBlank() && rootAd != "null") ad = rootAd
+                    }
+                    val ssaid = runCatching { readSsaidForPackage(appCtx, morePkg) }.getOrNull().orEmpty()
                     Triple(ssaid, own, ad)
                 }
                 idMoreAppSsaid = appSsaid.ifBlank { "未找到" }
@@ -5928,6 +5947,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
                     )
                     editPath = null
+                    // 释放大文件内容引用，否则关闭后 EditText / 初始文本还会占着内存
+                    editView = null
+                    editText = ""
                     // 下次从其他入口打开编辑时回到默认位置，避免沿用上一次按钮坐标
                     EditAnimOrigin.xPx = -1f
                     EditAnimOrigin.yPx = -1f
@@ -6067,25 +6089,32 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier
                             .clickable {
                                 val target = editPath
-                                editText = editView?.text?.toString() ?: editText
+                                val saveText = editView?.text?.toString() ?: editText
                                 if (target != null) {
                                     uiScope.launch {
+                                        var saved = false
                                         withContext(Dispatchers.IO) {
+                                            val tmp = java.io.File(
+                                                appCtx.cacheDir,
+                                                "edit_save_" + System.nanoTime() + ".tmp"
+                                            )
                                             try {
-                                                val b64 = android.util.Base64.encodeToString(
-                                                    editText.toByteArray(),
-                                                    android.util.Base64.NO_WRAP
+                                                // 不再把整个大文件 base64 塞进命令行参数；先写临时文件再 root 覆盖
+                                                java.io.FileOutputStream(tmp).use { it.write(saveText.toByteArray()) }
+                                                val r = suNow(
+                                                    "cat " + shq(tmp.absolutePath) + " > " + shq(target) +
+                                                        " && echo __XY_SAVED__",
+                                                    60000L
                                                 )
-                                                Shell.cmd(
-                                                    "echo '" + b64 + "' | base64 -d > '" +
-                                                        target.replace("'", "'\\''") + "'"
-                                                ).exec()
+                                                saved = r.contains("__XY_SAVED__")
                                             } catch (t: Throwable) {
+                                            } finally {
+                                                runCatching { tmp.delete() }
                                             }
                                         }
                                         refreshTick += 1
                                         // 保存后留在编辑界面，用界面轻提示反馈
-                                        showIosToast("已保存")
+                                        showIosToast(if (saved) "已保存" else "保存失败")
                                     }
                                 }
                             }
@@ -6159,7 +6188,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         et.apply {
                             editView = this
-                            setText(editText)
+                            var seedOom = false
+                            try {
+                                setText(editText)
+                            } catch (e: OutOfMemoryError) {
+                                seedOom = true
+                            }
+                            if (seedOom) {
+                                post {
+                                    if (editView === this) {
+                                        editView = null
+                                        editPath = null
+                                        editText = ""
+                                        showIosToast("文件过大，无法编辑")
+                                    }
+                                }
+                            } else {
+                                // 大文件已经进入 EditText 的内部 Editable，释放 Compose 里那份 String
+                                post { editText = "" }
+                            }
                             // 允许长按选择/复制/粘贴
                             isLongClickable = true
                             setTextIsSelectable(true)
@@ -9497,7 +9544,7 @@ private fun ModePanel(onDismiss: () -> Unit, onRunExec: (String) -> Unit = {}) {
                 }
             }
             ModeButton(Icons.Rounded.DarkMode, "FPS+", subtitle = "根据帧率调节频率")
-            ModeButton(Icons.Rounded.AcUnit, "性能模式", subtitle = "固定85%频率 + 线程优化")
+            ModeButton(Icons.Rounded.AcUnit, "性能模式", subtitle = "游戏运行时固定${PERF_MODE_PERCENT}%频率 + 线程优化")
             ModeButton(Icons.Rounded.Folder, "执行此文件", onRun = {
                 onDismiss()
                 onRunExec(it)
@@ -9626,7 +9673,7 @@ private fun ModeButton(
                     ctx3.stopService(android.content.Intent(ctx3, PerfModeService::class.java))
                 }
             } catch (t: Throwable) {}
-            latencyMsg = if (enabling) "已开启（固定85%频率 + 线程优化）" else "已关闭"
+            latencyMsg = if (enabling) "已开启（游戏运行时固定${PERF_MODE_PERCENT}%频率 + 线程优化）" else "已关闭"
             return@LaunchedEffect
         }
         if (title == "执行此文件") {
@@ -13403,7 +13450,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
 }
 
 /** 读取指定包在 user 0 的 SSAID；Android 8+ 保存在 settings_ssaid.xml。 */
-internal fun readSsaidForPackage(pkg: String): String {
+internal fun readSsaidForPackage(ctx: android.content.Context, pkg: String): String {
     if (pkg.isBlank()) return ""
     val out = suNow(
         "for f in /data/system/users/0/settings_ssaid.xml /data/system/users/0/ssaid.xml /data/system/ssaid.xml; " +
@@ -13411,15 +13458,60 @@ internal fun readSsaidForPackage(pkg: String): String {
         8000L
     )
     if (out.isBlank()) return ""
-    val tagRe = Regex("<setting\\b[^>]*>", RegexOption.DOT_MATCHES_ALL)
-    for (m in tagRe.findAll(out)) {
-        val tag = m.value
-        val p = Regex("\\bpackage=\"([^\"]*)\"").find(tag)?.groupValues?.getOrNull(1)
-        if (p == pkg) {
-            return Regex("\\bvalue=\"([^\"]*)\"").find(tag)?.groupValues?.getOrNull(1).orEmpty()
+    val tags = Regex("<setting\\b[^>]*>", RegexOption.DOT_MATCHES_ALL).findAll(out).map { it.value }.toList()
+    fun attr(tag: String, name: String): String? =
+        Regex("\\b" + name + "=\"([^\"]*)\"").find(tag)?.groupValues?.getOrNull(1)
+
+    // 已生成过的 SSAID：先按包名，再按 UID（共享 UID 的包可能挂在别的包名下）
+    tags.firstOrNull { attr(it, "package") == pkg }?.let {
+        val v = attr(it, "value").orEmpty()
+        if (v.isNotEmpty()) return v
+    }
+    val uid = runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).uid.toString() }.getOrNull()
+    if (uid != null) {
+        tags.firstOrNull { attr(it, "name") == uid }?.let {
+            val v = attr(it, "value").orEmpty()
+            if (v.isNotEmpty()) return v
         }
     }
-    return ""
+
+    // 该应用还没读取过 Android ID，系统尚未生成 SSAID。
+    // 按 AOSP SettingsProvider 的算法算出来；不写系统文件，首次读取时系统会得到同一值。
+    val userKey = tags.firstOrNull { attr(it, "name") == "userkey" }?.let { attr(it, "value") } ?: return ""
+    val keyBytes = hexToBytesOrNull(userKey) ?: return ""
+    if (keyBytes.size != 16 && keyBytes.size != 32) return ""
+    val sigs: List<ByteArray> = runCatching {
+        val pm = ctx.packageManager
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val si = info.signingInfo
+            (si?.apkContentsSigners ?: si?.signingCertificateHistory)
+                ?.map { it.toByteArray() } ?: emptyList()
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES)
+                .signatures?.map { it.toByteArray() } ?: emptyList()
+        }
+    }.getOrDefault(emptyList())
+    if (sigs.isEmpty()) return ""
+    return runCatching {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))
+        for (sig in sigs) {
+            mac.update(java.nio.ByteBuffer.allocate(4).putInt(sig.size).array())
+            mac.update(sig)
+        }
+        mac.doFinal().joinToString("") { "%02x".format(it.toInt() and 0xff) }.take(16)
+    }.getOrDefault("")
+}
+
+private fun hexToBytesOrNull(hex: String): ByteArray? {
+    if (hex.isEmpty() || hex.length % 2 != 0) return null
+    return try {
+        ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    } catch (t: Throwable) {
+        null
+    }
 }
 
 internal fun queryRealPath(ctx: android.content.Context, uri: android.net.Uri): String? {
@@ -15344,7 +15436,7 @@ class PerfModeService : Service() {
                 )
                 val n = Notification.Builder(this, "perf_mode")
                     .setContentTitle("性能模式")
-                    .setContentText("固定85%频率 + 线程优化运行中")
+                    .setContentText("游戏运行时固定${PERF_MODE_PERCENT}%频率 + 线程优化")
                     .setSmallIcon(android.R.drawable.ic_menu_manage)
                     .addAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭性能模式", pi)
                     .setOngoing(true)
@@ -15377,6 +15469,25 @@ class PerfModeService : Service() {
         return START_STICKY
     }
 
+    private fun isGamePkg(pkg: String): Boolean {
+        if (pkg.isEmpty()) return false
+        return pkg.startsWith("com.tencent.tmgp.") || pkg.startsWith("com.tencent.ig") ||
+            pkg.startsWith("com.tencent.rmcn") ||
+            pkg.startsWith("com.pubg.") || pkg.startsWith("com.miHoYo.") ||
+            pkg.startsWith("com.mihoyo.") || pkg.startsWith("com.netease.") ||
+            pkg.startsWith("com.kurogame.") || pkg.startsWith("com.papegames.") ||
+            pkg.startsWith("com.garena.") || pkg.startsWith("com.supercell.") ||
+            pkg.startsWith("com.riotgames.") || pkg.startsWith("com.activision.") ||
+            pkg.startsWith("com.ea.") || pkg.startsWith("com.gameloft.") ||
+            pkg.startsWith("com.pwrd.") || pkg.startsWith("com.rekoo.") ||
+            pkg.startsWith("com.vng.") || pkg.startsWith("com.levelinfinite.") ||
+            pkg.startsWith("com.mojang.") || pkg.startsWith("com.epicgames.")
+    }
+
+    private fun hasPerfBackup(): Boolean =
+        java.io.File(flagDir(), "perf_mode_orig").exists() ||
+            java.io.File(flagDir(), "perf_mode_gov").exists()
+
     private fun tick() {
         try {
             if (!perfPref()) {
@@ -15384,7 +15495,6 @@ class PerfModeService : Service() {
                 stopSelf()
                 return
             }
-            applyFixed85()
             val now = System.currentTimeMillis()
             if (now - lastPkgCheck >= 2000L) {
                 lastPkgCheck = now
@@ -15392,9 +15502,27 @@ class PerfModeService : Service() {
                 if (np.isNotEmpty() && np != activePkg) {
                     if (bindStarted) stopThreadBind("切换应用", activePkg)
                     activePkg = np
-                    bindStarted = true
-                    perfLog("性能模式：线程优化目标 -> " + np)
-                    startCpuBind()
+                    if (isGamePkg(np)) {
+                        bindStarted = true
+                        perfLog("性能模式：线程优化目标 -> " + np)
+                        startCpuBind()
+                        applyFixedPercent()
+                    } else {
+                        bindStarted = false
+                        if (applied || hasPerfBackup()) {
+                            restoreFreq()
+                            perfLog("性能模式：离开游戏，恢复原始频率")
+                        }
+                        perfLog("性能模式：前台非游戏，暂停 -> " + np)
+                    }
+                } else if (np.isNotEmpty()) {
+                    if (isGamePkg(np)) {
+                        applyFixedPercent()
+                    } else if (applied || hasPerfBackup()) {
+                        // 游戏退出后切回桌面/其他应用：恢复并清掉备份
+                        restoreFreq()
+                        perfLog("性能模式：离开游戏，恢复原始频率")
+                    }
                 }
             }
         } catch (t: Throwable) {
@@ -15403,31 +15531,38 @@ class PerfModeService : Service() {
         try { executor?.schedule({ tick() }, 1000L, TimeUnit.MILLISECONDS) } catch (t: Throwable) {}
     }
 
-    private fun applyFixed85() {
+    private fun applyFixedPercent() {
         val dir = flagDir()
         try { java.io.File(dir).mkdirs() } catch (t: Throwable) {}
         if (!applied) {
-            sh("[ -f " + dir + "/perf_mode_orig ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_max_freq 2>/dev/null) \$(cat \$p/scaling_min_freq 2>/dev/null)\"; done > " + dir + "/perf_mode_orig 2>/dev/null", 2L)
+            sh("[ -f " + dir + "/perf_mode_orig ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_max_freq 2>/dev/null) \$(cat \$p/scaling_min_freq 2>/dev/null)\"; done > " + dir + "/perf_mode_orig 2>/dev/null; " +
+                "[ -f " + dir + "/perf_mode_gov ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_governor 2>/dev/null)\"; done > " + dir + "/perf_mode_gov 2>/dev/null", 3L)
             applied = true
             lastApplyAt = 0L
-            perfLog("性能模式：开始固定 CPU 85%")
+            perfLog("性能模式：开始固定 CPU " + PERF_MODE_PERCENT + "%")
         }
         val now = System.currentTimeMillis()
         if (lastApplyAt != 0L && now - lastApplyAt < 2000L) return
         lastApplyAt = now
-        val out = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( hw * 85 / 100 )); [ \"\$tgt\" -lt \"\$lo\" ] && tgt=\$lo; best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" " + dir + "/perf_mode_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"perf \$p hw=\$hw -> \$best cur=\$cur\"; done", 4L)
+        val out = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( hw * " + PERF_MODE_PERCENT + " / 100 )); [ \"\$tgt\" -lt \"\$lo\" ] && tgt=\$lo; best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" " + dir + "/perf_mode_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"perf \$p hw=\$hw -> \$best cur=\$cur\"; done", 4L)
         if (now - lastLogAt > 10000L) {
             lastLogAt = now
-            perfLog("性能模式：固定85%结果 " + out.trim().replace("\n", " | ").take(240))
+            perfLog("性能模式：固定" + PERF_MODE_PERCENT + "%结果 " + out.trim().replace("\n", " | ").take(240))
         }
     }
 
     private fun restoreFreq() {
-        if (!applied) return
         val dir = flagDir()
-        sh("[ -f " + dir + "/perf_mode_orig ] && while read p mx mn; do echo \$mn > \$p/scaling_min_freq 2>/dev/null; echo \$mx > \$p/scaling_max_freq 2>/dev/null; done < " + dir + "/perf_mode_orig; rm -f " + dir + "/perf_mode_orig; true", 4L)
+        // applied 只是本进程的内存标记；服务被系统重启后也要按备份恢复
+        if (!applied &&
+            !java.io.File(dir, "perf_mode_orig").exists() &&
+            !java.io.File(dir, "perf_mode_gov").exists()
+        ) return
+        sh("[ -f " + dir + "/perf_mode_orig ] && while read p mx mn; do echo \$mn > \$p/scaling_min_freq 2>/dev/null; echo \$mx > \$p/scaling_max_freq 2>/dev/null; done < " + dir + "/perf_mode_orig; " +
+            "[ -f " + dir + "/perf_mode_gov ] && while read p gv; do [ -n \"\$gv\" ] && echo \"\$gv\" > \$p/scaling_governor 2>/dev/null; done < " + dir + "/perf_mode_gov; " +
+            "rm -f " + dir + "/perf_mode_orig " + dir + "/perf_mode_gov; true", 6L)
         applied = false
-        perfLog("性能模式：恢复原始频率")
+        perfLog("性能模式：恢复原始频率和调速器")
     }
 
     private fun stopThreadBind(reason: String, pkg: String = activePkg) {
