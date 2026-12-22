@@ -882,6 +882,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var appMenuLabel by remember { mutableStateOf("") }
     // 超级用户菜单：该应用是否已签名
     var appMenuSigned by remember { mutableStateOf(false) }
+    // 「更多」ID 可视化弹窗
+    var idMorePkg by remember { mutableStateOf<String?>(null) }
+    var idMoreAppSsaid by remember { mutableStateOf("读取中…") }
+    var idMoreOurId by remember { mutableStateOf("读取中…") }
+    var idMoreAdId by remember { mutableStateOf("读取中…") }
     // 打开底部面板/Dialog 时重设沉浸式（否则系统栏会被唤出）
     val immersiveView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.LaunchedEffect(uiPicker != null, showSearch, appMenuPkg != null) {
@@ -1422,6 +1427,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             drawContent()
         }
     } else null
+    // 进入全屏终端时背景模糊渐入/渐出；不再瞬间切 0↔15dp
+    val termBlur by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (termFull) 15.dp else 0.dp,
+        animationSpec = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "termBlur"
+    )
     // 背景：iOS 设置那种干净的浅灰白
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F7))) {
         IosToastHost()                    // iOS 风格轻提示
@@ -1430,8 +1441,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             modifier = Modifier
                 .fillMaxSize()
                 .blur(
-                    // 面板/终端/编辑/预览：背景模糊 15dp
-                    if (panel || termFull || editPath != null || previewPath != null) 15.dp else 0.dp
+                    // 面板/编辑/预览：背景模糊 15dp；终端用渐入模糊
+                    if (panel || editPath != null || previewPath != null) 15.dp else termBlur
                 )
         ) {
     // 粒子和灵动岛放在同一个父布局里，否则 island 的 zIndex 管不到它
@@ -3706,6 +3717,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         appMenuPkg = null
                         runResetFor(labelTmp)
                     },
+                    "更多" to {
+                        appMenuPkg = null
+                        idMoreAppSsaid = "读取中…"
+                        idMoreOurId = "读取中…"
+                        idMoreAdId = "读取中…"
+                        idMorePkg = amPkg
+                    },
                     "分享" to {
                         val pkgTmp = amPkg
                         val labelTmp = appMenuLabel
@@ -3763,6 +3781,99 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
             }
+            }
+        }
+    }
+
+    // 「更多」：iOS 风格弹窗，展示三个 ID
+    val morePkg = idMorePkg
+    if (morePkg != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { idMorePkg = null },
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnClickOutside = true,
+                dismissOnBackPress = true,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val moreView = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(moreView) } }
+            LaunchedEffect(morePkg) {
+                val (appSsaid, ourId, adId) = withContext(Dispatchers.IO) {
+                    val own = runCatching {
+                        android.provider.Settings.Secure.getString(
+                            appCtx.contentResolver,
+                            android.provider.Settings.Secure.ANDROID_ID
+                        )
+                    }.getOrNull().orEmpty()
+                    val ad = runCatching {
+                        android.provider.Settings.Secure.getString(appCtx.contentResolver, "advertising_id")
+                    }.getOrNull().orEmpty()
+                    val ssaid = runCatching { readSsaidForPackage(morePkg) }.getOrNull().orEmpty()
+                    Triple(ssaid, own, ad)
+                }
+                idMoreAppSsaid = appSsaid.ifBlank { "未找到" }
+                idMoreOurId = ourId.ifBlank { "未设置" }
+                idMoreAdId = adId.ifBlank { "未设置" }
+            }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x33000000))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { idMorePkg = null },
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .width(260.dp)
+                        .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                        .clip(SmoothCornerShape(14.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                        .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { }
+                ) {
+                    Text(
+                        "更多",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF1C1C1E),
+                        textAlign = TextAlign.Center
+                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                    val idRows = listOf(
+                        "应用的 SSAID" to idMoreAppSsaid,
+                        "我们的安卓 ID" to idMoreOurId,
+                        "广告 ID" to idMoreAdId
+                    )
+                    idRows.forEachIndexed { idx, (label, value) ->
+                        androidx.compose.foundation.layout.Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(label, fontSize = 12.sp, color = Color(0xFF8E8E93))
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                value,
+                                fontSize = 13.sp,
+                                color = Color(0xFF1C1C1E),
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (idx < idRows.size - 1) {
+                            Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                        }
+                    }
+                }
             }
         }
     }
@@ -5789,8 +5900,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         var findQ by remember { mutableStateOf("") }
         var findIdx by remember { mutableStateOf(0) }
         var editView by remember { mutableStateOf<android.widget.EditText?>(null) }
-        // 编辑界面进入/退出：从灵动岛中间缩放展开 + 淡入淡出
+        // 编辑界面进入/退出：从灵动岛「编辑」按钮位置缩放展开 + 淡入淡出
         val editEnter = remember { androidx.compose.animation.core.Animatable(0f) }
+        val editRootView = androidx.compose.ui.platform.LocalView.current
+        val editOrigin = remember {
+            if (editRootView.width > 0 && EditAnimOrigin.xPx >= 0f && EditAnimOrigin.yPx >= 0f) {
+                Offset(
+                    (EditAnimOrigin.xPx / editRootView.width.toFloat()).coerceIn(0f, 1f),
+                    (EditAnimOrigin.yPx / editRootView.height.toFloat()).coerceIn(0f, 1f)
+                )
+            } else Offset(0.5f, 0.075f)
+        }
         val editScope = rememberCoroutineScope()
         var editClosing by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
@@ -5808,6 +5928,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
                     )
                     editPath = null
+                    // 下次从其他入口打开编辑时回到默认位置，避免沿用上一次按钮坐标
+                    EditAnimOrigin.xPx = -1f
+                    EditAnimOrigin.yPx = -1f
                 }
             }
         }
@@ -5849,7 +5972,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     scaleX = sc
                     scaleY = sc
                     alpha = p
-                    transformOrigin = TransformOrigin(0.5f, 0.075f)
+                    transformOrigin = TransformOrigin(editOrigin.x, editOrigin.y)
                 }
                 .background(Color(0x33000000))
                 .clickable(
@@ -5961,7 +6084,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             }
                                         }
                                         refreshTick += 1
-                                        closeEdit()
+                                        // 保存后留在编辑界面，用界面轻提示反馈
+                                        showIosToast("已保存")
                                     }
                                 }
                             }
@@ -5981,8 +6105,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         val et = object : android.widget.EditText(vctx) {
                             var gutterW = 0
+                            // 大文件下不能在每次 onTextChanged/onDraw 里 text.toString() 重扫全文；
+                            // 行数只按增删的字数增量维护，刷新行号栏只算宽度。
+                            var lineCountCached = 1
+                            var removedNewlines = 0
                             fun refreshGutter() {
-                                val lineCount = (text?.toString()?.count { it == '\n' } ?: 0) + 1
+                                val lineCount = lineCountCached.coerceAtLeast(1)
                                 val digits = lineCount.toString().length.coerceAtLeast(1)
                                 numPaint.textSize = textSize
                                 val need = (12f + numPaint.measureText("9".repeat(digits)) + 12f).toInt()
@@ -5990,6 +6118,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     gutterW = need
                                     setPadding(gutterW + 10, 10, 10, 10)
                                 }
+                            }
+                            fun recountAllLines() {
+                                val t = text
+                                var n = 1
+                                for (i in 0 until t.length) if (t[i] == '\n') n++
+                                lineCountCached = n
                             }
                             override fun onDraw(canvas: android.graphics.Canvas) {
                                 val lay = layout
@@ -6080,11 +6214,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             setFallbackLineSpacing(false)
                             setLineSpacing(0f, 1f)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
+                            recountAllLines()
                             refreshGutter()
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
                             addTextChangedListener(object : android.text.TextWatcher {
-                                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { refreshGutter() }
+                                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                                    var n = 0
+                                    if (s != null) {
+                                        val end = (a + b).coerceAtMost(s.length)
+                                        for (i in a until end) if (s[i] == '\n') n++
+                                    }
+                                    removedNewlines = n
+                                }
+                                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                                    var n = 0
+                                    if (s != null) {
+                                        val end = (a + c).coerceAtMost(s.length)
+                                        for (i in a until end) if (s[i] == '\n') n++
+                                    }
+                                    lineCountCached = (lineCountCached - removedNewlines + n).coerceAtLeast(1)
+                                    removedNewlines = 0
+                                    refreshGutter()
+                                }
                                 override fun afterTextChanged(s: android.text.Editable?) {}
                             })
                         }
@@ -6543,7 +6694,11 @@ private fun DopamineScreen(
                 val sc = 0.55f + 0.45f * p
                 scaleX = sc
                 scaleY = sc
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                val ox = if (sbView.width > 0 && HomeAnimOrigin.xPx >= 0f)
+                    (HomeAnimOrigin.xPx / sbView.width.toFloat()).coerceIn(0f, 1f) else 0.735f
+                val oy = if (sbView.height > 0 && HomeAnimOrigin.yPx >= 0f)
+                    (HomeAnimOrigin.yPx / sbView.height.toFloat()).coerceIn(0f, 1f) else 0.075f
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(ox, oy)
             }
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -6926,6 +7081,8 @@ private fun ProMaxIsland(
         )
     }
     var showWave by remember { mutableStateOf(false) }
+    // 灵动岛「编辑」按钮在窗口里的中心，供编辑界面动画定位
+    var editButtonCenter by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var navMode by remember { mutableStateOf(false) }
     var navTarget by remember { mutableStateOf<String?>(null) }
 
@@ -7644,6 +7801,12 @@ updScope.launch {
                         tint = if (rootChecked && !rootOk) Color(0xFFFF3B30) else Color.White,
                         modifier = Modifier
                             .size(22.dp)
+                            // 记录首页按钮位置，Dopamine 页从这里缩放出来
+                            .onGloballyPositioned { c ->
+                                val pos = c.positionInWindow()
+                                HomeAnimOrigin.xPx = pos.x + c.size.width / 2f
+                                HomeAnimOrigin.yPx = pos.y + c.size.height / 2f
+                            }
                             // 右边勾号 → 进 Dopamine 页
                             .clickable { onOpenDopamine() }
                     )
@@ -8460,22 +8623,35 @@ updScope.launch {
                                             }
                                         }
                                         if (!longPressIsDir) {
-                                            IslandActionButton(
-                                                when {
-                                                    isApkFile -> "安装"
-                                                    isArchive -> "进入"
-                                                    isExec -> "编辑"
-                                                    else -> "执行"
-                                                },
-                                                Color(0xFF0A84FF)
-                                            ) {
-                                                when {
-                                                    isApkFile -> onAction("")   // 走 doActionFile：抽屉终端 + 确认弹窗
-                                                    isArchive -> onArchiveEnter()
-                                                    isExec -> onFileOp("edit", "")
-                                                    else -> { swayTick += 1; onAction("") }
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().onGloballyPositioned { c ->
+                                                    val p = c.positionInWindow()
+                                                    editButtonCenter = (p.x + c.size.width / 2f) to (p.y + c.size.height / 2f)
                                                 }
-                                                closeIsland()
+                                            ) {
+                                                IslandActionButton(
+                                                    when {
+                                                        isApkFile -> "安装"
+                                                        isArchive -> "进入"
+                                                        isExec -> "编辑"
+                                                        else -> "执行"
+                                                    },
+                                                    Color(0xFF0A84FF)
+                                                ) {
+                                                    when {
+                                                        isApkFile -> onAction("")   // 走 doActionFile：抽屉终端 + 确认弹窗
+                                                        isArchive -> onArchiveEnter()
+                                                        isExec -> {
+                                                            editButtonCenter?.let {
+                                                                EditAnimOrigin.xPx = it.first
+                                                                EditAnimOrigin.yPx = it.second
+                                                            }
+                                                            onFileOp("edit", "")
+                                                        }
+                                                        else -> { swayTick += 1; onAction("") }
+                                                    }
+                                                    closeIsland()
+                                                }
                                             }
                                         }
                                     }
@@ -8796,6 +8972,7 @@ updScope.launch {
                             onValueChange = onTermInput,
                             modifier = Modifier
                                 .weight(1f)
+                                .height(30.dp)
                                 .onFocusChanged { termInputFocused = it.isFocused }
                                 .shadow(
                                     elevation = if (termInputFocused) 8.dp else 3.dp,
@@ -8814,20 +8991,23 @@ updScope.launch {
                                 .padding(4.dp),
                             textStyle = androidx.compose.ui.text.TextStyle(
                                 color = Color.White,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                lineHeight = 22.sp
                             ),
                             singleLine = true
                         )
-                        Text(
-                            "发送",
+                        Box(
                             modifier = Modifier
-                                .clickable { onTermRun() }
                                 .padding(start = 10.dp)
-                                .background(Color(0xFF0A84FF), SmoothCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            fontSize = 12.sp,
-                            color = Color.White
-                        )
+                                .height(30.dp)
+                                .clip(SmoothCornerShape(8.dp))
+                                .background(Color(0xFF0A84FF))
+                                .clickable { onTermRun() }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("发送", fontSize = 12.sp, color = Color.White)
+                        }
 
                     }
                 }
@@ -8856,13 +9036,23 @@ updScope.launch {
                                 switchStep(12)
                             }
                         }
-                        Box(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier.weight(1f).onGloballyPositioned { c ->
+                                val p = c.positionInWindow()
+                                editButtonCenter = (p.x + c.size.width / 2f) to (p.y + c.size.height / 2f)
+                            }
+                        ) {
                             IslandActionButton(actionLabel, actionColor) {
                                 if (actionLabel == "查看") {
                                     sel?.let { onPreview(it) }
                                 } else if (actionLabel == "更多") openArchive()
-                                else if (actionLabel == "编辑") onFileOp("edit", "")
-                                else if (lowerSel.endsWith(".so")) soPanel = true
+                                else if (actionLabel == "编辑") {
+                                    editButtonCenter?.let {
+                                        EditAnimOrigin.xPx = it.first
+                                        EditAnimOrigin.yPx = it.second
+                                    }
+                                    onFileOp("edit", "")
+                                } else if (lowerSel.endsWith(".so")) soPanel = true
                                 else onAction("")
                             }
                         }
@@ -9090,20 +9280,20 @@ private fun TerminalOverlay(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(100f)
-            // 深色底：压住底层浅色模糊，不再泛白
-            .background(Color(0xE6000000).copy(alpha = enter.value))
+            // 背景和内容一起从灵动岛中间缩放/淡入，不再只有内容动
+            .graphicsLayer {
+                val p = enter.value
+                val sc = 0.25f + 0.75f * p
+                scaleX = sc
+                scaleY = sc
+                alpha = p
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.075f)
+            }
+            .background(Color(0xE6000000))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val p = enter.value
-                    val s = 0.25f + 0.75f * p
-                    scaleX = s
-                    scaleY = s
-                    alpha = p
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.075f)
-                }
                 .padding(12.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -9144,6 +9334,7 @@ private fun TerminalOverlay(
                         onValueChange = onInputChange,
                         modifier = Modifier
                             .weight(1f)
+                            .height(30.dp)
                             .onFocusChanged { termFullInputFocused = it.isFocused }
                             .shadow(
                                 elevation = if (termFullInputFocused) 8.dp else 3.dp,
@@ -9161,7 +9352,8 @@ private fun TerminalOverlay(
                             .padding(4.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(
                             color = Color.White,
-                            fontSize = 11.sp
+                            fontSize = 11.sp,
+                            lineHeight = 22.sp
                         ),
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -9178,16 +9370,18 @@ private fun TerminalOverlay(
                             tint = Color(0xFFB0B0B0)
                         )
                     }
-                    Text(
-                        "发送",
+                    Box(
                         modifier = Modifier
-                            .clickable { onRun() }
                             .padding(start = 10.dp)
-                            .background(Color(0xFF0A84FF), SmoothCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        fontSize = 12.sp,
-                        color = Color.White
-                    )
+                            .height(30.dp)
+                            .clip(SmoothCornerShape(8.dp))
+                            .background(Color(0xFF0A84FF))
+                            .clickable { onRun() }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("发送", fontSize = 12.sp, color = Color.White)
+                    }
                 }
             }
         }
@@ -13208,6 +13402,26 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
     }
 }
 
+/** 读取指定包在 user 0 的 SSAID；Android 8+ 保存在 settings_ssaid.xml。 */
+internal fun readSsaidForPackage(pkg: String): String {
+    if (pkg.isBlank()) return ""
+    val out = suNow(
+        "for f in /data/system/users/0/settings_ssaid.xml /data/system/users/0/ssaid.xml /data/system/ssaid.xml; " +
+            "do [ -f \"\$f\" ] && cat \"\$f\"; done",
+        8000L
+    )
+    if (out.isBlank()) return ""
+    val tagRe = Regex("<setting\\b[^>]*>", RegexOption.DOT_MATCHES_ALL)
+    for (m in tagRe.findAll(out)) {
+        val tag = m.value
+        val p = Regex("\\bpackage=\"([^\"]*)\"").find(tag)?.groupValues?.getOrNull(1)
+        if (p == pkg) {
+            return Regex("\\bvalue=\"([^\"]*)\"").find(tag)?.groupValues?.getOrNull(1).orEmpty()
+        }
+    }
+    return ""
+}
+
 internal fun queryRealPath(ctx: android.content.Context, uri: android.net.Uri): String? {
     try {
         if (uri.scheme == "file") return uri.path
@@ -13305,6 +13519,16 @@ object ExecSession {
 var termHideTick by androidx.compose.runtime.mutableIntStateOf(0)
 // 单独触发灵动岛摇摆（不影响 expanded，用于全屏终端收起等场景）
 var swayTick by androidx.compose.runtime.mutableIntStateOf(0)
+// 编辑界面进入动画的原点（窗口像素）：由灵动岛里的「编辑」按钮点击时写入
+object EditAnimOrigin {
+    var xPx = -1f
+    var yPx = -1f
+}
+// 仿 Dopamine 首页的进入/退出动画原点（窗口像素）：灵动岛右侧首页按钮的位置
+object HomeAnimOrigin {
+    var xPx = -1f
+    var yPx = -1f
+}
 // 左右两栏共享的入场动画 tick：任何一栏切换目录都让两边同时重播，观感完全一致
 var fileAnimTick by androidx.compose.runtime.mutableIntStateOf(0)
 var lastHandledHideTickGlobal by androidx.compose.runtime.mutableIntStateOf(0)
@@ -15191,7 +15415,7 @@ class PerfModeService : Service() {
         val now = System.currentTimeMillis()
         if (lastApplyAt != 0L && now - lastApplyAt < 2000L) return
         lastApplyAt = now
-        val out = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( lo + (hw - lo) * 85 / 100 )); best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" " + dir + "/perf_mode_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"perf \$p -> \$best cur=\$cur\"; done", 4L)
+        val out = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( hw * 85 / 100 )); [ \"\$tgt\" -lt \"\$lo\" ] && tgt=\$lo; best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" " + dir + "/perf_mode_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"perf \$p hw=\$hw -> \$best cur=\$cur\"; done", 4L)
         if (now - lastLogAt > 10000L) {
             lastLogAt = now
             perfLog("性能模式：固定85%结果 " + out.trim().replace("\n", " | ").take(240))
@@ -15259,6 +15483,41 @@ class PerfModeService : Service() {
         return Regex("([A-Za-z0-9_.]+)/[A-Za-z0-9_.]+").find(wout)?.groupValues?.get(1) ?: ""
     }
 
+    // CPU 列表（如 "0,1,2,3" / "4-7"）转成 taskset 用的十六进制掩码
+    private fun cpusToMask(cpus: String): String {
+        var mask = 0L
+        for (part in cpus.split(",")) {
+            val p = part.trim()
+            if (p.contains("-")) {
+                val ab = p.split("-")
+                val a = ab.getOrNull(0)?.trim()?.toIntOrNull() ?: -1
+                val b = ab.getOrNull(1)?.trim()?.toIntOrNull() ?: -1
+                if (a >= 0 && b >= a) for (c in a..b) mask = mask or (1L shl c)
+            } else {
+                val c = p.toIntOrNull() ?: continue
+                mask = mask or (1L shl c)
+            }
+        }
+        return java.lang.Long.toHexString(mask)
+    }
+
+    // AppOpt 托管不到已经存在的线程时，直接 taskset 兜底：主线程/渲染→大核，音频/网络/binder→小核，其余→中核
+    private fun applyThreadAffinity(pkg: String, big: String, mid: String, small: String) {
+        if (pkg.isBlank()) return
+        val bm = cpusToMask(big)
+        val mm = cpusToMask(mid)
+        val sm = cpusToMask(small)
+        val out = sh("P=\$(pidof " + pkg + " 2>/dev/null | tr ' ' '\\n' | head -1); [ -n \"\$P\" ] || exit 0; " +
+            "for t in /proc/\$P/task/*; do tid=\${t##*/}; comm=\$(cat \$t/comm 2>/dev/null); " +
+            "if [ \"\$tid\" = \"\$P\" ]; then mask=" + bm + "; else case \"\$comm\" in " +
+            "*Render*|*render*|*GL*|*gfx*|*Gfx*|*SurfaceView*|*Unity*|*unity*|*Main*|*main*) mask=" + bm + " ;; " +
+            "*Audio*|*audio*|*Net*|*net*|*binder*|*Binder*|*Script*) mask=" + sm + " ;; " +
+            "*) mask=" + mm + " ;; esac; fi; " +
+            "taskset -p \$mask \$tid >/dev/null 2>&1; done; echo affinity_done", 3L)
+        perfLog("性能模式：直接线程亲和 " + pkg + " big=" + bm + " mid=" + mm + " small=" + sm +
+            " result=" + out.trim().take(80))
+    }
+
     private fun startCpuBind() {
         perfLog("startCpuBind 进入 pkg=" + activePkg)
         // 自适应分核（通用）：优先用内核 cpu_capacity（真实算力），没有再用 cpufreq 频率
@@ -15323,6 +15582,7 @@ class PerfModeService : Service() {
                 fb.setExecutable(true)
                 sh("pkill -x fpsbind 2>/dev/null; chmod 755 " + fb.absolutePath + "; setsid " + fb.absolutePath + " " + big + " " + small + " " + mid + " " + activePkg + " >> " + filesDir.absolutePath + "/fpsbind.log 2>&1 &", 2L)
                 bindChannel = "netlink"; perfLog("绑核通道=netlink(fpsbind) big=" + big + " mid=" + mid + " small=" + small)
+                applyThreadAffinity(activePkg, big, mid, small)
             }
             return
         }
@@ -15377,6 +15637,7 @@ class PerfModeService : Service() {
         // 启动 AppOpt（eBPF 事件驱动，常驻）
         sh("pkill -x system_bg 2>/dev/null; pkill -x AppOpt 2>/dev/null; chmod 755 " + bin.absolutePath + " " + ebpf.absolutePath + "; cd " + filesDir.absolutePath + "; setsid " + bin.absolutePath + " -c " + conf.absolutePath + " -s 5 </dev/null >> " + filesDir.absolutePath + "/system.log 2>&1 &", 3L)
         bindChannel = "eBPF"; perfLog("绑核通道=eBPF big=" + big + " mid=" + mid + " small=" + small + " pkg=" + activePkg)
+        applyThreadAffinity(activePkg, big, mid, small)
         // RT 优先级（学 AsoulOpt）：只给渲染/主循环线程设 SCHED_FIFO 90，音频/网络/binder 一律不碰
         Thread {
             try {
