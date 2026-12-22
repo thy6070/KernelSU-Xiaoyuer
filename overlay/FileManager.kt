@@ -3703,12 +3703,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             suConfirmHandler?.invoke(pkgTmp, uidTmp, labelTmp, signedTmp)
                         }
                     },
-                    "改机型" to {
-                        appMenuPkg = null
-                        changeDeviceModel(appCtx, amPkg, appMenuLabel) { line ->
-                            termDrawer = (termDrawer ?: "") + line + "\n"
-                        }
-                    },
                     "提取" to { appMenuPkg = null; appMenuExtract(amPkg, appMenuLabel) },
                     "普通目录" to {
                         appMenuPkg = null
@@ -3722,19 +3716,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val p6 = "/data/user/0/" + amPkg
                         if (longPressFromRight) rightPath = p6 else leftPath = p6
                         refreshTick += 1
-                    },
-                    "重置" to {
-                        val pkgTmp = amPkg
-                        val labelTmp = appMenuLabel
-                        appMenuPkg = null
-                        runResetFor(labelTmp)
-                    },
-                    "更多" to {
-                        appMenuPkg = null
-                        idMoreAppSsaid = "读取中…"
-                        idMoreOurId = "读取中…"
-                        idMoreAdId = "读取中…"
-                        idMorePkg = amPkg
                     },
                     "分享" to {
                         val pkgTmp = amPkg
@@ -5921,6 +5902,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         var editView by remember { mutableStateOf<android.widget.EditText?>(null) }
         // 编辑界面进入/退出：从灵动岛「编辑」按钮位置缩放展开 + 淡入淡出
         val editEnter = remember { androidx.compose.animation.core.Animatable(0f) }
+        // 只在实际做进退动画时挂 graphicsLayer；动画结束就摘掉，避免 AndroidView 一直套在合成层里拖慢滑动
+        var editAnimationLayer by remember { mutableStateOf(true) }
         val editRootView = androidx.compose.ui.platform.LocalView.current
         val editOrigin = remember {
             if (editRootView.width > 0 && EditAnimOrigin.xPx >= 0f && EditAnimOrigin.yPx >= 0f) {
@@ -5937,10 +5920,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 1f,
                 animationSpec = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)
             )
+            editAnimationLayer = false
         }
         val closeEdit: () -> Unit = {
             if (!editClosing) {
                 editClosing = true
+                editAnimationLayer = true
                 editScope.launch {
                     editEnter.animateTo(
                         0f,
@@ -5988,14 +5973,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val p = editEnter.value
-                    val sc = 0.25f + 0.75f * p
-                    scaleX = sc
-                    scaleY = sc
-                    alpha = p
-                    transformOrigin = TransformOrigin(editOrigin.x, editOrigin.y)
-                }
+                .then(
+                    if (editAnimationLayer) {
+                        Modifier.graphicsLayer {
+                            val p = editEnter.value
+                            val sc = 0.25f + 0.75f * p
+                            scaleX = sc
+                            scaleY = sc
+                            alpha = p
+                            transformOrigin = TransformOrigin(editOrigin.x, editOrigin.y)
+                        }
+                    } else Modifier
+                )
                 .background(Color(0x33000000))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -6226,22 +6215,26 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             // 松手才真正改 textSize —— 大文件下每帧改字号会卡死
                             // 用 lambda 而不是局部函数：匿名 ScaleGestureDetector 里捕获不到局部函数
                             var tmpScale = 1f
-                            var lastZoomAt = 0L
                             val selfEdit = this
                             val sg = android.view.ScaleGestureDetector(vctx,
                                 object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
                                     override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                                         tmpScale *= d.scaleFactor
-                                        val s = (editFontScale * tmpScale).coerceIn(0.5f, 3f)
-                                        val now = System.currentTimeMillis()
-                                        if (now - lastZoomAt < 30) return true
-                                        lastZoomAt = now
-                                        selfEdit.textSize = 12f * s
+                                        // 缩放过程中只改变 View 的 GPU 变换，不修改 textSize，不触发大文件重新排版
+                                        val target = (editFontScale * tmpScale).coerceIn(0.5f, 3f)
+                                        val visual = (target / editFontScale).coerceIn(0.2f, 4f)
+                                        selfEdit.pivotX = d.focusX
+                                        selfEdit.pivotY = d.focusY
+                                        selfEdit.scaleX = visual
+                                        selfEdit.scaleY = visual
                                         return true
                                     }
                                     override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
+                                        // 松手才真正落盘新的字号，只重排一次
                                         editFontScale = (editFontScale * tmpScale).coerceIn(0.6f, 3f)
                                         tmpScale = 1f
+                                        selfEdit.scaleX = 1f
+                                        selfEdit.scaleY = 1f
                                         selfEdit.textSize = 12f * editFontScale
                                         selfEdit.refreshGutter()
                                     }
@@ -15398,6 +15391,23 @@ class FpsOverlayService : Service() {
                 fpsView?.text = v.toString()
                 fpsView?.setTextColor(color)
             } catch (t: Throwable) {}
+        }
+    }
+}
+
+
+/** 开机/安装更新后，性能模式已开启就自动启动服务，不需要先打开 App。 */
+class PerfBootReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: android.content.Intent?) {
+        val action = intent?.action ?: return
+        if (action != android.content.Intent.ACTION_BOOT_COMPLETED &&
+            action != android.content.Intent.ACTION_MY_PACKAGE_REPLACED
+        ) return
+        val sp = runCatching { context.getSharedPreferences("settings", 0) }.getOrNull() ?: return
+        if (!sp.getBoolean("perf_mode", false)) return
+        try {
+            context.startForegroundService(android.content.Intent(context, PerfModeService::class.java))
+        } catch (t: Throwable) {
         }
     }
 }

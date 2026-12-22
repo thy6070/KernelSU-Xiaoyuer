@@ -93,6 +93,17 @@
             android:exported="false"
             android:foregroundServiceType="specialUse" />
 
+        <!-- 开机/更新后按已开启的性能模式自动启动，不需要先打开 App -->
+        <receiver
+            android:name=".ui.screen.PerfBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".ui.webui.WebUIActivity"
             android:autoRemoveFromRecents="true"
