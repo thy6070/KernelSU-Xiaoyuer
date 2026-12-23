@@ -625,7 +625,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier
-                        .width(260.dp)
+                        .width(270.dp)
                         .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                         .clip(SmoothCornerShape(14.dp))
                         .background(Color.White)
@@ -639,8 +639,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     Text(
                         "关于",
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
                         color = Color(0xFF1C1C1E),
                         textAlign = TextAlign.Center
                     )
@@ -649,7 +649,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("隐藏 SELinux 修改", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        Text("隐藏 SELinux 修改", modifier = Modifier.weight(1f), fontSize = 17.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = selinuxHideOn, onCheckedChange = { v ->
                             scope.launch {
                                 // 和上个月老版本一致：/data/adb/ksud + su --mount-master + feature set/save
@@ -669,7 +669,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("卸载模块（内核级）", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        Text("卸载模块（内核级）", modifier = Modifier.weight(1f), fontSize = 17.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = kernelUmountOn, onCheckedChange = { v ->
                             scope.launch {
                                 // 老版本同款：/data/adb/ksud + su --mount-master + feature set/save
@@ -689,7 +689,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("使用软重启代替重启", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        Text("使用软重启代替重启", modifier = Modifier.weight(1f), fontSize = 17.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = softRebootOn, onCheckedChange = { v ->
                             softRebootOn = v
                             runCatching { appCtx.getSharedPreferences("settings", 0).edit().putBoolean("soft_reboot", v).apply() }
@@ -700,7 +700,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("防止设备标记", modifier = Modifier.weight(1f), fontSize = 16.sp, color = Color(0xFF1C1C1E))
+                        Text("防止设备标记", modifier = Modifier.weight(1f), fontSize = 17.sp, color = Color(0xFF1C1C1E))
                         IosSwitch(checked = drmHideOn, onCheckedChange = { v ->
                             drmHideOn = v
                             runCatching { appCtx.getSharedPreferences("settings", 0).edit().putBoolean("drm_hide", v).apply() }
@@ -755,6 +755,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 )
             } else if (java.io.File(autoFpsCtx.cacheDir, "perf_mode_orig").exists() ||
                 java.io.File(autoFpsCtx.cacheDir, "perf_mode_gov").exists() ||
+                java.io.File(autoFpsCtx.cacheDir, "perf_mode_ppm_max").exists() ||
+                java.io.File(autoFpsCtx.cacheDir, "perf_mode_ppm_min").exists() ||
                 java.io.File(autoFpsCtx.cacheDir, "perf_mode_frozen").exists()
             ) {
                 // 服务曾被系统回收/强停：下次打开应用时按备份补做恢复
@@ -851,6 +853,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var searchResults by remember { mutableStateOf<List<String>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searchDone by remember { mutableStateOf(false) }
+    var searchDeep by remember { mutableStateOf(false) }
+    var searchCount by remember { mutableStateOf(0) }
     var leftMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var rightMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var longPressPath by remember { mutableStateOf<String?>(null) }
@@ -1381,6 +1385,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         AppConfirmDialog(
             title = "安装完成，重启生效？",
             okText = "重启",
+            body = KERNEL_RISK_WARNING,
             onCancel = { pendingKernelRestart = false },
             onOk = {
                 pendingKernelRestart = false
@@ -1404,6 +1409,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         AppConfirmDialog(
             title = "确定加载内核？",
             okText = "确定",
+            body = KERNEL_RISK_WARNING,
             onCancel = { kernelConfirm = false },
             onOk = { kernelConfirm = false; doInstallKernel() }
         )
@@ -2086,9 +2092,48 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
         }
     // 文件操作（原面板逻辑，菜单与面板共用）
-    val fileOp: (String, String) -> Unit = { op, arg ->
+    val fileOp: (String, String) -> Unit = fileOp@{ op, arg ->
     // 多选批量：delete/copy/move 对选中列表一起执行
     val multi = leftMultiSel + rightMultiSel
+    // 往虚拟压缩包复制/移动：直接写进 zip，而不是当成一个普通目录
+    if ((op == "copy" || op == "move") && ZipView.isZipPath(arg)) {
+        val srcs = if (multi.isNotEmpty()) multi.toList() else listOfNotNull(longPressPath ?: selectedFile)
+        if (srcs.isEmpty()) return@fileOp
+        val (zipP, innerP) = ZipView.parse(arg)
+        uiScope.launch {
+            termDrawerTitle = "添加到压缩包"
+            termDrawer = "添加到压缩包：" + zipP + "\n"
+            val result = withContext(Dispatchers.IO) { addSourcesToZip(zipP, innerP, srcs) }
+            termDrawer = (termDrawer ?: "") + result + "\n"
+            if (result.startsWith("已添加")) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val list = ArrayList<String>()
+                        java.util.zip.ZipFile(zipP).use { zf ->
+                            val en = zf.entries()
+                            while (en.hasMoreElements()) list.add(en.nextElement().name)
+                        }
+                        ZipView.entries = list
+                    }
+                }
+                ZipView.tick += 1
+                if (op == "move") {
+                    withContext(Dispatchers.IO) {
+                        runCatching { suNow("rm -rf " + srcs.joinToString(" ") { shq(it) }, 20000L) }
+                    }
+                }
+                showIosToast("已添加到压缩包")
+            } else {
+                showIosToast("添加失败")
+            }
+            leftMultiSel = emptySet()
+            rightMultiSel = emptySet()
+            selectedFile = null
+            longPressPath = null
+            refreshTick += 1
+        }
+        return@fileOp
+    }
     // >= 1 都走批量（多选模式只选 1 个时，selectedFile 是 null，走 else 分支会什么都不做）
     if (multi.isNotEmpty()) {
         val paths = multi.toList()
@@ -2105,10 +2150,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         "unzip" -> if (arg.isNotEmpty()) {
                             val base = arg.trimEnd('/')
                             "for f in " + list + "; do " +
-                                "n=\$(basename \"\$f\"); n=\${n%.zip}; " +
+                                "n=\$(basename \"\$f\"); n=\${n%.tar.gz}; n=\${n%.tgz}; n=\${n%.tar.xz}; n=\${n%.txz}; n=\${n%.tar.bz2}; n=\${n%.zip}; " +
+                                "fl=\$(printf '%s' \"\$f\" | tr 'A-Z' 'a-z'); " +
+                                "dst=" + q(base) + "/\"\$n\"; " +
                                 "echo \"-- 解压 \$n --\"; " +
-                                "mkdir -p " + q(base) + "/\"\$n\" 2>/dev/null; " +
-                                "out=\$(unzip -o \"\$f\" -d " + q(base) + "/\"\$n\" 2>&1); rc=\$?; " +
+                                "mkdir -p \"\$dst\" 2>/dev/null; " +
+                                "case \"\$fl\" in " +
+                                "*.tar.gz|*.tgz) out=\$(tar -xzf \"\$f\" -C \"\$dst\" 2>&1); rc=\$?;; " +
+                                "*.tar.xz|*.txz) out=\$(tar -xJf \"\$f\" -C \"\$dst\" 2>&1); rc=\$?;; " +
+                                "*.tar.bz2) out=\$(tar -xjf \"\$f\" -C \"\$dst\" 2>&1); rc=\$?;; " +
+                                "*.tar) out=\$(tar -xf \"\$f\" -C \"\$dst\" 2>&1); rc=\$?;; " +
+                                "*.7z) out=\$(7z x -y -o\"\$dst\" \"\$f\" 2>&1); rc=\$?;; " +
+                                "*.rar) out=\$(unrar x -o+ \"\$f\" \"\$dst/\" 2>&1); rc=\$?;; " +
+                                "*) out=\$(unzip -o \"\$f\" -d \"\$dst\" 2>&1); rc=\$?;; esac; " +
                                 "printf '%s\\n' \"\$out\" | sed 's/^/  /'; " +
                                 "if [ \$rc -eq 0 ]; then echo \"解压 \$n .OK\"; else echo \"解压 \$n .NO\"; fi; done"
                         } else ""
@@ -2168,18 +2222,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val opName = when (op) {
                             "delete" -> "删除"; "move" -> "移动"; "copy" -> "复制"; "unzip" -> "解压"; else -> op
                         }
-                        // 移动/复制：选中的全是文件（没文件夹）就不弹抽屉
-                        val multiShowDrawer = if (op == "move" || op == "copy") {
-                            withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val r = ProcessBuilder(suBin(), "-c",
-                                        "for f in " + list + "; do [ -d \"\$f\" ] && echo D && break; done")
-                                        .redirectErrorStream(true).start()
-                                    val o = r.inputStream.bufferedReader().readText(); r.waitFor()
-                                    o.contains("D")
-                                }.getOrDefault(false)
-                            }
-                        } else true
+                        // 多选移动/复制也统一弹抽屉显示进度
+                        val multiShowDrawer = true
                         if (op != "delete" && multiShowDrawer) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 termDrawerTitle = opName + " " + paths.size + " 项"
@@ -3244,7 +3288,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .then(
                         if (zipPop.value < 0.995f) Modifier.blur(((1f - zipPop.value) * 30f).coerceIn(0f, 4f).dp)
                         else Modifier
@@ -3254,17 +3298,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleY = zipPop.value
                         alpha = ((zipPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "压缩包密码",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -3293,20 +3337,20 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         onValueChange = { zipPwdText = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight()
                             .clickable { zipPwdVisible = false; zipPwdOnOk = null },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                        Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
@@ -3319,7 +3363,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("解压", fontSize = 15.sp, color = Color(0xFF007AFF))
+                        Text("解压", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                 }
             }
@@ -3353,7 +3397,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .then(
                         if (rnPop.value < 0.995f) Modifier.blur(((1f - rnPop.value) * 30f).coerceIn(0f, 4f).dp)
                         else Modifier
@@ -3363,17 +3407,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleY = rnPop.value
                         alpha = ((rnPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     text = "重命名",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -3392,14 +3436,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         onValueChange = { cmRenameText = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -3407,7 +3451,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             .clickable { cmRenamePath = null },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                        Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
@@ -3441,7 +3485,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("确定", fontSize = 15.sp, color = Color(0xFF007AFF))
+                        Text("确定", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                 }
             }
@@ -3522,18 +3566,18 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
 
             Column(
                 modifier = Modifier
-                    .width(240.dp)
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .width(270.dp)
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     text = "隐藏目录",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -3552,19 +3596,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         onValueChange = { susfsAddText = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { susfsAddOpen = false },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                        Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
@@ -3605,7 +3649,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("确定", fontSize = 15.sp, color = Color(0xFF007AFF))
+                        Text("确定", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                 }
             }
@@ -3671,7 +3715,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) { }
-                    .width(260.dp)
+                    .width(270.dp)
                     .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
@@ -3682,8 +3726,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 Text(
                     text = appMenuLabel,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center,
                     maxLines = 2,
@@ -3763,12 +3807,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(44.dp)
                             .clickable { act() },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                        Text(label, fontSize = 17.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                     }
                     if (i < amItems.size - 1) {
                         Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
@@ -3830,7 +3874,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier
-                        .width(260.dp)
+                        .width(270.dp)
                         .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                         .clip(SmoothCornerShape(14.dp))
                         .background(Color.White)
@@ -3844,8 +3888,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     Text(
                         "更多",
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
                         color = Color(0xFF1C1C1E),
                         textAlign = TextAlign.Center
                     )
@@ -4009,7 +4053,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             val rowH = rowHs[cmPath] ?: 0f
             val inLeftPane = !longPressFromRight
             val rowX = rowXs[cmPath] ?: 0f
-            val menuWpx = 260f * dens.density
+            val menuWpx = 270f * dens.density
             var cmMenuH by remember { mutableStateOf(0) }
             val mh = if (cmMenuH > 0) cmMenuH.toFloat() else 300f * dens.density
             // 弹窗左边沿对齐「长按行的图标」x（行左边缘 + 图标前 16dp 内边距）
@@ -4029,7 +4073,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     .offset { androidx.compose.ui.unit.IntOffset(menuX, menuY) }
                     .onGloballyPositioned { cmMenuH = it.size.height }
                     .padding(horizontal = 16.dp)
-                    .width(260.dp)
+                    .width(270.dp)
                     .graphicsLayer {
                         scaleX = cmScale.value
                         scaleY = cmScale.value
@@ -4324,7 +4368,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         Text(
                             it.label,
                             modifier = Modifier.weight(1f),
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             color = if (it.red) Color(0xFFFF3B30) else Color(0xFF1C1C1E),
                             textAlign = TextAlign.Start
                         )
@@ -4349,29 +4393,103 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
 
     // ===== 搜索文件 =====
+    val startSearch: (Boolean) -> Unit = { deep ->
+        if (searchQ.isNotBlank() && !searching) {
+            searching = true
+            searchDone = false
+            searchDeep = deep
+            searchResults = emptyList()
+            searchCount = 0
+            uiScope.launch {
+                val q = searchQ.replace("'", "'\''")
+                withContext(Dispatchers.IO) {
+                    try {
+                        suspend fun scan(cmd: String) {
+                            val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
+                            pb.redirectErrorStream(true)
+                            val pr = pb.start()
+                            pr.inputStream.bufferedReader().useLines { lines ->
+                                lines.forEach { line ->
+                                    if (line.isNotBlank()) {
+                                        withContext(Dispatchers.Main) {
+                                            searchCount += 1
+                                            if (searchResults.size < 300) {
+                                                searchResults = searchResults + line
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            pr.waitFor()
+                        }
+                        if (deep) {
+                            // 继续：扫全部真实文件系统，包括 system/vendor/product 等安卓系统目录
+                            scan("find / -iname '*" + q + "*' -type f 2>/dev/null")
+                        } else {
+                            scan("find /storage/emulated/0 -maxdepth 8 -iname '*" + q + "*' -type f 2>/dev/null; " +
+                                "find /data -maxdepth 6 -iname '*" + q + "*' -type f 2>/dev/null")
+                        }
+                    } catch (t: Throwable) {}
+                }
+                searching = false
+                searchDone = true
+            }
+        }
+    }
     if (showSearch) {
-        // 搜索：底部半屏面板（与卡密登录同风格：白色、直角）
-        val searchSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = true
-        )
-        androidx.compose.material3.ModalBottomSheet(
+        // 搜索：与确认弹窗统一的 iOS 白色卡片
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showSearch = false },
-            sheetState = searchSheetState,
-            scrimColor = Color(0x33000000),
-            containerColor = Color.White,
-            // 与卡密登录同款：小连续曲率、全宽
-            shape = SmoothCornerShape(12.dp),
-            sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
-            dragHandle = null
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnClickOutside = true,
+                dismissOnBackPress = true,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
-            // 抽屉也要隐藏系统栏：否则系统栏忽隐忽现会让下面的页面上下动
             val sheetView = androidx.compose.ui.platform.LocalView.current
             androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { applyImmersiveToDialog(sheetView) } }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x33000000)).imePadding(),
+                contentAlignment = Alignment.Center
             ) {
+                Column(
+                    modifier = Modifier
+                        .width(270.dp)
+                        .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                        .clip(SmoothCornerShape(14.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                        .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
+                ) {
+                    Text(
+                        text = "搜索",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1C1C1E),
+                        textAlign = TextAlign.Center
+                    )
+                    val searchStatus = when {
+                        searching -> if (searchDeep) "正在深度搜索…" else "正在搜索…"
+                        !searchDone -> "输入关键词搜索手机中的文件"
+                        searchCount > 0 -> "找到 " + searchCount + " 个文件"
+                        searchDeep -> "没有找到文件"
+                        else -> "没有找到文件，是否深度寻找？"
+                    }
+                    Text(
+                        text = searchStatus,
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        fontSize = 14.sp,
+                        color = Color(0xFF3C3C43),
+                        textAlign = TextAlign.Center
+                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
                 Spacer(Modifier.height(10.dp))
                 var searchFocused by remember { mutableStateOf(false) }
                 Row(
@@ -4380,7 +4498,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 ) {
                 androidx.compose.foundation.text.BasicTextField(
                     value = searchQ,
-                    onValueChange = { searchQ = it },
+                    onValueChange = {
+                        searchQ = it
+                        if (!searching) {
+                            searchDone = false
+                            searchDeep = false
+                            searchResults = emptyList()
+                            searchCount = 0
+                        }
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .onFocusChanged { searchFocused = it.isFocused }
@@ -4399,61 +4525,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             shape = SmoothCornerShape(12.dp)
                         )
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = Color.Black)
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Color.Black)
                 )
                 Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(44.dp)
                         .clip(SmoothCornerShape(10.dp))
-                        .background(Color(0xFF007AFF))
-                        .clickable {
-                        if (searchQ.isBlank() || searching) return@clickable
-                        searching = true
-                        searchDone = false
-                        searchResults = emptyList()
-                        var found = 0
-                        uiScope.launch {
-                            val q = searchQ.replace("'", "'\''")
-                            withContext(Dispatchers.IO) {
-                                try {
-                                    var got = 0
-                                    suspend fun scan(cmd: String) {
-                                        val pb = ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
-                                        pb.redirectErrorStream(true)
-                                        val pr = pb.start()
-                                        pr.inputStream.bufferedReader().useLines { lines ->
-                                            lines.forEach { line ->
-                                                if (line.isNotBlank() && searchResults.size < 300) {
-                                                    got++
-                                                    withContext(Dispatchers.Main) {
-                                                        searchResults = searchResults + line
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        pr.waitFor()
-                                    }
-                                    scan("find /storage/emulated/0 -maxdepth 8 -iname '*" + q + "*' -type f 2>/dev/null; " +
-                                        "find /data -maxdepth 6 -iname '*" + q + "*' -type f 2>/dev/null")
-                                    if (got == 0) {
-                                        // 保底：全盘（包括系统分区）搜，跳过 proc/sys/dev
-                                        scan("find / -maxdepth 10 -iname '*" + q + "*' -type f " +
-                                            "-not -path '/proc/*' -not -path '/sys/*' -not -path '/dev/*' 2>/dev/null")
-                                    }
-                                    found = got
-                                } catch (t: Throwable) {}
-                            }
-                            searching = false
-                            searchDone = true
-                            pickConfirmOk = "好"
-                            pickConfirmAccentWord = null
-                            pickConfirmSingle = true
-                            pickConfirm = (if (found > 0) "搜索完成" else "没有找到内容") to {
-                                pickConfirmSingle = false
-                            }
-                        }
-                    },
+                        .background(Color(0xFF0A84FF))
+                        .clickable { startSearch(false) },
                     contentAlignment = Alignment.Center
                 ) {
                     androidx.compose.animation.AnimatedContent(
@@ -4529,14 +4609,14 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         r.substringAfterLast('/'),
-                                        fontSize = 13.sp,
+                                        fontSize = 16.sp,
                                         color = Color.Black,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         r.substringBeforeLast('/', ""),
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         color = Color(0x88000000),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -4546,6 +4626,37 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             if (i < searchResults.size - 1) {
                                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(0.33.dp).background(Color(0x22000000)))
                             }
+                        }
+                    }
+                }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                    if (searchDone && searchResults.isEmpty() && !searchDeep) {
+                        Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxHeight().clickable { showSearch = false },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                            }
+                            Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxHeight().clickable { startSearch(true) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("继续", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clickable { showSearch = false },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text("关闭", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                         }
                     }
                 }
@@ -4626,7 +4737,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
             Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .then(
                         if (upPop.value < 0.995f) Modifier.blur(((1f - upPop.value) * 30f).coerceIn(0f, 4f).dp)
                         else Modifier
@@ -4636,20 +4747,27 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         scaleY = upPop.value
                         alpha = ((upPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
                     // 描边与长按弹窗同款：1dp 深/浅双描边
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 // 内容：只保留「发现新版本」（删掉「提示」标题和版本号小字）
                 Text(
                     text = "发现新版本",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "新版本 " + (updateVer ?: ""),
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    fontSize = 14.sp,
+                    color = Color(0xFF3C3C43),
                     textAlign = TextAlign.Center
                 )
                 if (updateProgress >= 0) {
@@ -4686,7 +4804,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 )
                 // 左红取消 / 右蓝更新（进度中隐藏整行）
                 if (updateProgress < 0) {
-                    Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -4694,7 +4812,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 .clickable { updateVer = null },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                            Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                         }
                         Box(
                             modifier = Modifier
@@ -4763,7 +4881,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("更新", fontSize = 15.sp, color = Color(0xFF007AFF))
+                            Text("更新", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                         }
                     }
                 }
@@ -4796,7 +4914,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             sheetState = pickSheetState,
             scrimColor = Color(0x33000000),
             containerColor = Color.White,
-            shape = SmoothCornerShape(12.dp),
+            shape = SmoothCornerShape(14.dp),
             sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
             sheetGesturesEnabled = true,
             contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
@@ -4881,14 +4999,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     closePick()
                                 }
                             },
-                            fontSize = 15.sp,
-                            color = Color(0xFFFF3B30)
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (pickTitle == "选择机型" || pickTitle == "SUSFS") Color(0xFFFF3B30) else Color(0xFF0A84FF)
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = pickTitle ?: "选择",
-                            fontSize = 15.sp,
-                            color = Color(0xFF8E8E93),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1C1C1E),
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.weight(1f))
@@ -5203,8 +5323,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 }
                                 }
                             },
-                            fontSize = 15.sp,
-                            color = Color(0xFF007AFF)
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0A84FF)
                         )
                     }
                     val listAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -5290,7 +5411,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                             // 机型列表：去掉【品牌】前缀
                                             text = if (pickTitle == "选择机型") item.substringAfter("】", item).trim() else item,
                                             modifier = Modifier.weight(1f),
-                                            fontSize = 15.sp,
+                                            fontSize = 17.sp,
                                             fontFamily = AppFontFamily,
                                             color = Color.Black,
                                             maxLines = 1,
@@ -5653,7 +5774,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
                 Column(
                     modifier = Modifier
-                        .width(240.dp)
+                        .width(270.dp)
                         .then(
                             // 刚弹出时模糊，随缩放一起变清晰（和列表入场一致）
                             if (pop.value < 0.995f) {
@@ -5665,43 +5786,82 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             scaleY = pop.value
                             alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                         }
-                        .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                        .clip(SmoothCornerShape(20.dp))
+                        .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                        .clip(SmoothCornerShape(14.dp))
                         .background(Color.White)
-                        .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                        .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                        .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                        .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
                 ) {
+                val confirmRaw = pc.first
+                val commaAt = confirmRaw.indexOf('，')
+                val splitTitleBody = commaAt in 1..12 && commaAt < confirmRaw.length - 1
+                // 单句也拆成两行：标题取动作前缀，正文保留完整提示
+                val spaceAt = confirmRaw.indexOf(' ')
+                val titlePrefixes = listOf(
+                    "确认删除", "安装", "重置", "签名", "卸载", "重启", "下载", "搜索",
+                    "恢复默认", "恢复", "设置", "设为", "删除", "执行", "移动", "复制",
+                    "解压", "压缩", "保存", "分享"
+                )
+                val prefixTitle = titlePrefixes.firstOrNull { confirmRaw.startsWith(it) }
+                    ?: if (spaceAt in 1..8) confirmRaw.substring(0, spaceAt) else null
+                val confirmTitle = if (splitTitleBody) confirmRaw.substring(0, commaAt) else (prefixTitle ?: "提示")
+                val confirmBody = if (splitTitleBody) confirmRaw.substring(commaAt + 1) else confirmRaw
                 Text(
                     text = run {
                         val w = pickConfirmAccentWord
                         androidx.compose.ui.text.buildAnnotatedString {
-                            if (w != null && pc.first.contains(w)) {
-                                val i = pc.first.indexOf(w)
-                                append(pc.first.substring(0, i))
+                            if (w != null && confirmTitle.contains(w)) {
+                                val i = confirmTitle.indexOf(w)
+                                append(confirmTitle.substring(0, i))
                                 pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(pickConfirmAccentColor)))
                                 append(w)
                                 pop()
-                                append(pc.first.substring(i + w.length))
+                                append(confirmTitle.substring(i + w.length))
                             } else {
-                                append(pc.first)
+                                append(confirmTitle)
                             }
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
+                if (confirmBody != null) {
+                    Text(
+                        text = run {
+                            val w = pickConfirmAccentWord
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                if (w != null && confirmBody.contains(w)) {
+                                    val i = confirmBody.indexOf(w)
+                                    append(confirmBody.substring(0, i))
+                                    pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(pickConfirmAccentColor)))
+                                    append(w)
+                                    pop()
+                                    append(confirmBody.substring(i + w.length))
+                                } else {
+                                    append(confirmBody)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        fontSize = 14.sp,
+                        color = Color(0xFF3C3C43),
+                        textAlign = TextAlign.Center
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(0.33.dp)
                         .background(Color(0x33000000))
                 )
-                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     // 单按钮只对「失败没有安装必要模块」「已完成」这类弹窗生效；
                     // pickConfirmSingle 是全局状态，弹窗被其他路径关掉时会残留，不能直接信它
                     val singleNow = run {
@@ -5726,7 +5886,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                        Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                     Box(
                         modifier = Modifier
@@ -5747,7 +5907,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(pickConfirmOk, fontSize = 15.sp, color = Color(0xFF007AFF))
+                        Text(pickConfirmOk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                 }
                 }
@@ -5901,9 +6061,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         var findQ by remember { mutableStateOf("") }
         var findIdx by remember { mutableStateOf(0) }
         var editView by remember { mutableStateOf<android.widget.EditText?>(null) }
+        var soraEditor by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
         // 编辑界面进入/退出：从灵动岛「编辑」按钮位置缩放展开 + 淡入淡出
         val editEnter = remember { androidx.compose.animation.core.Animatable(0f) }
-        // 只在实际做进退动画时挂 graphicsLayer；动画结束就摘掉，避免 AndroidView 一直套在合成层里拖慢滑动
+        // 所有文件统一走 Sora Editor 的按行虚拟化渲染（MT 式编辑页）
+        val useVirtualEditor = true
+        // 保留原来的进入/退出动画；只在动画期间挂 graphicsLayer
         var editAnimationLayer by remember { mutableStateOf(true) }
         val editRootView = androidx.compose.ui.platform.LocalView.current
         val editOrigin = remember {
@@ -5933,7 +6096,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
                     )
                     editPath = null
-                    // 释放大文件内容引用，否则关闭后 EditText / 初始文本还会占着内存
+                    // 释放大文件内容引用
+                    try { soraEditor?.release() } catch (t: Throwable) {}
+                    soraEditor = null
                     editView = null
                     editText = ""
                     // 下次从其他入口打开编辑时回到默认位置，避免沿用上一次按钮坐标
@@ -5942,8 +6107,16 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
             }
         }
-        // 查找：高亮 + 滚动定位（原生 EditText）
+        // 查找：高亮 + 滚动定位（小文件用 EditText，大文件用 Sora 内置搜索）
         val doFind: () -> Unit = {
+            val se = soraEditor
+            if (se != null) {
+                if (findQ.isNotEmpty()) {
+                    try {
+                        se.searcher.search(findQ, io.github.rosemoe.sora.widget.EditorSearcher.SearchOptions(false, false))
+                    } catch (t: Throwable) {}
+                }
+            } else {
             val et = editView
             if (et != null && findQ.isNotEmpty()) {
                 val text = et.text
@@ -5969,6 +6142,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                     }
                 }
+            }
             }
         }
         Box(
@@ -6024,12 +6198,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         fontSize = 11.sp,
                         modifier = Modifier
                             .clickable {
-                                val et = editView
-                                if (et != null) {
-                                    val ms = findAllMatches(et.text.toString(), findQ)
-                                    if (ms.isNotEmpty()) findIdx = (findIdx + 1).coerceAtMost(ms.size - 1)
+                                val se = soraEditor
+                                if (se != null) {
+                                    if (findQ.isNotEmpty()) {
+                                        try {
+                                            se.searcher.search(findQ, io.github.rosemoe.sora.widget.EditorSearcher.SearchOptions(false, false))
+                                            uiScope.launch {
+                                                kotlinx.coroutines.delay(180)
+                                                runCatching { se.searcher.gotoNext() }
+                                            }
+                                        } catch (t: Throwable) {}
+                                    }
+                                } else {
+                                    val et = editView
+                                    if (et != null) {
+                                        val ms = findAllMatches(et.text.toString(), findQ)
+                                        if (ms.isNotEmpty()) findIdx = (findIdx + 1).coerceAtMost(ms.size - 1)
+                                    }
+                                    doFind()
                                 }
-                                doFind()
                             }
                             .padding(horizontal = 4.dp, vertical = 3.dp)
                     )
@@ -6039,12 +6226,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         fontSize = 11.sp,
                         modifier = Modifier
                             .clickable {
-                                val et = editView
-                                if (et != null) {
-                                    val ms = findAllMatches(et.text.toString(), findQ)
-                                    if (ms.isNotEmpty()) findIdx = (findIdx - 1 + ms.size) % ms.size
+                                val se = soraEditor
+                                if (se != null) {
+                                    if (findQ.isNotEmpty()) {
+                                        try {
+                                            se.searcher.search(findQ, io.github.rosemoe.sora.widget.EditorSearcher.SearchOptions(false, false))
+                                            uiScope.launch {
+                                                kotlinx.coroutines.delay(180)
+                                                runCatching { se.searcher.gotoPrevious() }
+                                            }
+                                        } catch (t: Throwable) {}
+                                    }
+                                } else {
+                                    val et = editView
+                                    if (et != null) {
+                                        val ms = findAllMatches(et.text.toString(), findQ)
+                                        if (ms.isNotEmpty()) findIdx = (findIdx - 1 + ms.size) % ms.size
+                                    }
+                                    doFind()
                                 }
-                                doFind()
                             }
                             .padding(horizontal = 3.dp, vertical = 3.dp)
                     )
@@ -6054,12 +6254,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         fontSize = 11.sp,
                         modifier = Modifier
                             .clickable {
-                                val et = editView
-                                if (et != null) {
-                                    val ms = findAllMatches(et.text.toString(), findQ)
-                                    if (ms.isNotEmpty()) findIdx = (findIdx + 1) % ms.size
+                                val se = soraEditor
+                                if (se != null) {
+                                    if (findQ.isNotEmpty()) {
+                                        try {
+                                            se.searcher.search(findQ, io.github.rosemoe.sora.widget.EditorSearcher.SearchOptions(false, false))
+                                            uiScope.launch {
+                                                kotlinx.coroutines.delay(180)
+                                                runCatching { se.searcher.gotoNext() }
+                                            }
+                                        } catch (t: Throwable) {}
+                                    }
+                                } else {
+                                    val et = editView
+                                    if (et != null) {
+                                        val ms = findAllMatches(et.text.toString(), findQ)
+                                        if (ms.isNotEmpty()) findIdx = (findIdx + 1) % ms.size
+                                    }
+                                    doFind()
                                 }
-                                doFind()
                             }
                             .padding(horizontal = 3.dp, vertical = 3.dp)
                     )
@@ -6079,7 +6292,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         modifier = Modifier
                             .clickable {
                                 val target = editPath
-                                val saveText = editView?.text?.toString() ?: editText
+                                val saveText = soraEditor?.text?.toString() ?: editView?.text?.toString() ?: editText
                                 if (target != null) {
                                     uiScope.launch {
                                         var saved = false
@@ -6111,7 +6324,65 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
-                // 原生 EditText：大文件也能编辑（BasicTextField 会卡死）
+                // 大文件：Sora Editor 按行虚拟化渲染，只排版可见区域；小文件保留原 EditText
+                if (useVirtualEditor) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { vctx ->
+                            val ed = io.github.rosemoe.sora.widget.CodeEditor(vctx)
+                            ed.setTypefaceText(android.graphics.Typeface.MONOSPACE)
+                            ed.setTextSize(12f * editFontScale)
+                            ed.setLineNumberEnabled(true)
+                            ed.setPinLineNumber(true)
+                            ed.setHighlightCurrentLine(false)
+                            val scheme = io.github.rosemoe.sora.widget.schemes.EditorColorScheme()
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.WHOLE_BACKGROUND,
+                                android.graphics.Color.TRANSPARENT
+                            )
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.LINE_NUMBER_BACKGROUND,
+                                android.graphics.Color.TRANSPARENT
+                            )
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.TEXT_NORMAL,
+                                android.graphics.Color.parseColor("#1C1C1E")
+                            )
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.LINE_NUMBER,
+                                android.graphics.Color.parseColor("#991C1C1E")
+                            )
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.LINE_NUMBER_CURRENT,
+                                android.graphics.Color.parseColor("#991C1C1E")
+                            )
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.SELECTED_TEXT_BACKGROUND,
+                                0xFFAF52DE.toInt()
+                            )
+                            scheme.setColor(
+                                io.github.rosemoe.sora.widget.schemes.EditorColorScheme.MATCHED_TEXT_BACKGROUND,
+                                0x66FFCC00
+                            )
+                            ed.setColorScheme(scheme)
+                            try {
+                                ed.setText(editText)
+                            } catch (e: OutOfMemoryError) {
+                                runCatching { ed.release() }
+                            }
+                            soraEditor = ed
+                            ed.post { editText = "" }
+                            ed
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        onRelease = { v ->
+                            if (soraEditor === v) {
+                                soraEditor = null
+                                runCatching { v.release() }
+                            }
+                        }
+                    )
+                } else {
+                // 原生 EditText：小文件保留原编辑能力
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { vctx ->
                         // 行号直接画在 EditText 自己的 onDraw 里，用同一个 Layout 的
@@ -6138,8 +6409,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     setPadding(gutterW + 10, 10, 10, 10)
                                 }
                             }
-                            fun recountAllLines() {
-                                val t = text
+                            fun recountAllLines(src: CharSequence? = null) {
+                                val t = src ?: text
                                 var n = 1
                                 for (i in 0 until t.length) if (t[i] == '\n') n++
                                 lineCountCached = n
@@ -6178,25 +6449,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         et.apply {
                             editView = this
-                            var seedOom = false
-                            try {
-                                setText(editText)
-                            } catch (e: OutOfMemoryError) {
-                                seedOom = true
-                            }
-                            if (seedOom) {
-                                post {
-                                    if (editView === this) {
-                                        editView = null
-                                        editPath = null
-                                        editText = ""
-                                        showIosToast("文件过大，无法编辑")
-                                    }
-                                }
-                            } else {
-                                // 大文件已经进入 EditText 的内部 Editable，释放 Compose 里那份 String
-                                post { editText = "" }
-                            }
                             // 允许长按选择/复制/粘贴
                             isLongClickable = true
                             setTextIsSelectable(true)
@@ -6255,8 +6507,30 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             setFallbackLineSpacing(false)
                             setLineSpacing(0f, 1f)
                             gravity = android.view.Gravity.TOP or android.view.Gravity.START
-                            recountAllLines()
+                            // 先把字号、等宽字体、不折行等全部配置好再 setText：
+                            // 否则每改一个属性都会让 3MB 文本重新测一遍，点编辑直接卡死。
+                            val seed = editText
+                            recountAllLines(seed)
                             refreshGutter()
+                            var seedOom = false
+                            try {
+                                setText(seed)
+                            } catch (e: OutOfMemoryError) {
+                                seedOom = true
+                            }
+                            if (seedOom) {
+                                post {
+                                    if (editView === this) {
+                                        editView = null
+                                        editPath = null
+                                        editText = ""
+                                        showIosToast("文件过大，无法编辑")
+                                    }
+                                }
+                            } else {
+                                // 大文件已经进入 EditText 的内部 Editable，释放 Compose 里那份 String
+                                post { editText = "" }
+                            }
                             // 编辑中不同步状态（会触发重组跳顶），保存时再取
                             addTextChangedListener(object : android.text.TextWatcher {
                                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
@@ -6284,6 +6558,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
+                }
             }
         }
     }
@@ -6371,21 +6646,21 @@ private fun RebootMenuDialog(
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .graphicsLayer {
                         scaleX = pop.value; scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "重启至？",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -6393,10 +6668,10 @@ private fun RebootMenuDialog(
                 entries.forEach { entry ->
                     val label = entry.first
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(42.dp).clickable { onPick(entry) },
+                        modifier = Modifier.fillMaxWidth().height(44.dp).clickable { onPick(entry) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, fontSize = 15.sp, color = Color(0xFF1C1C1E))
+                        Text(label, fontSize = 17.sp, color = Color(0xFF1C1C1E))
                     }
                     Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 }
@@ -6404,12 +6679,12 @@ private fun RebootMenuDialog(
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable { onDismiss() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text("取消", fontSize = 15.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                    Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF), textAlign = TextAlign.Center)
                 }
             }
         }
@@ -7606,6 +7881,8 @@ updScope.launch {
     val actionColor = Color(0xFF0A84FF)
 
     val zyEase = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+    // 只有展开态用连续曲率；收起态保持原来的 RoundedCornerShape
+    val pillShape = if (expanded) SmoothCornerShape(34.dp) else RoundedCornerShape(34.dp)
 
 
     Box(
@@ -7698,9 +7975,9 @@ updScope.launch {
                     translationX = with(density) { sway.dp.toPx() }
                     translationY = with(density) { lift.dp.toPx() }
                 }
-                .clip(RoundedCornerShape(34.dp))
+                .clip(pillShape)
                 .background(Color.Black)
-                .border(0.5.dp, Color(0x47FFFFFF), RoundedCornerShape(34.dp))
+                .border(0.5.dp, Color(0x47FFFFFF), pillShape)
                 .combinedClickable(
                     onClick = {
                         if (terminalMode) onTermClose()
@@ -9983,23 +10260,23 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             }
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .graphicsLayer {
                         scaleX = urlPop.value
                         scaleY = urlPop.value
                         alpha = ((urlPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "驱动 zip 直链",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -10018,18 +10295,18 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         onValueChange = { urlInput = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 14.sp, lineHeight = 18.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { showUrlDialog = false },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", fontSize = 16.sp, color = Color(0xFF8E8E93)) }
+                    ) { Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF)) }
                     Box(modifier = Modifier.width(0.33.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable {
@@ -10070,7 +10347,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                             }
                         },
                         contentAlignment = Alignment.Center
-                    ) { Text("下载", fontSize = 16.sp, color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold) }
+                    ) { Text("下载", fontSize = 17.sp, color = Color(0xFF0A84FF), fontWeight = FontWeight.SemiBold) }
                 }
             }
         
@@ -10101,7 +10378,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             }
             Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .then(
                         if (pathPop.value < 0.995f) Modifier.blur(((1f - pathPop.value) * 30f).coerceIn(0f, 4f).dp)
                         else Modifier
@@ -10111,17 +10388,17 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         scaleY = pathPop.value
                         alpha = ((pathPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "执行文件路径",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -10140,7 +10417,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         onValueChange = { pathInput = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 16.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -10148,22 +10425,24 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         "取消",
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { showPathDialog = false }.padding(vertical = 8.dp),
-                        fontSize = 15.sp,
-                        color = Color(0xFFFF3B30),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0A84FF),
                         textAlign = TextAlign.Center
                     )
                     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
                     Text(
                         "确定",
-                        fontSize = 15.sp,
-                        color = Color(0xFF007AFF),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0A84FF),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable {
                             run {
@@ -10221,23 +10500,23 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             }
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .graphicsLayer {
                         scaleX = keyPop.value
                         scaleY = keyPop.value
                         alpha = ((keyPop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(24.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "so 密钥",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -10256,18 +10535,18 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                         onValueChange = { keyInput = it },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 14.sp, lineHeight = 18.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { showKeyDialog = false },
                         contentAlignment = Alignment.Center
-                    ) { Text("取消", fontSize = 16.sp, color = Color(0xFF8E8E93)) }
+                    ) { Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF)) }
                     Box(modifier = Modifier.width(0.33.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable {
@@ -10295,7 +10574,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                             }
                         },
                         contentAlignment = Alignment.Center
-                    ) { Text("执行", fontSize = 16.sp, color = Color(0xFF007AFF), fontWeight = FontWeight.SemiBold) }
+                    ) { Text("执行", fontSize = 17.sp, color = Color(0xFF0A84FF), fontWeight = FontWeight.SemiBold) }
                 }
             }
         
@@ -11097,26 +11376,26 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
     }
     Column(
         modifier = Modifier
-            .width(240.dp)
+            .width(270.dp)
             .graphicsLayer {
                 scaleX = pop.value
                 scaleY = pop.value
                 alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
             }
-            .shadow(24.dp, SmoothCornerShape(20.dp), clip = false,
+            .shadow(20.dp, SmoothCornerShape(14.dp), clip = false,
                 ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-            .clip(SmoothCornerShape(20.dp))
+            .clip(SmoothCornerShape(14.dp))
             .background(Color.White)
-            .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-            .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+            .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+            .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
     ) {
-        // 标题：平时是「卡密验证」，一旦有提示（错误/成功/验证中）直接换成提示文字
+        // 沿用旧行为：标题直接显示状态提示，不额外增加正文
         Text(
             text = if (msg.isNotEmpty()) msg else "卡密验证",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-            fontSize = if (msg.isNotEmpty()) 14.sp else 16.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            fontSize = if (msg.isNotEmpty()) 15.sp else 17.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
             color = when {
                 msg.isEmpty() -> Color(0xFF1C1C1E)
                 msg.contains("成功") -> Color(0xFF34C759)
@@ -11137,12 +11416,12 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .height(44.dp)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (qq.isEmpty()) {
-                    Text("QQ号", fontSize = 15.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
+                    Text("QQ号", fontSize = 17.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = qq,
@@ -11156,7 +11435,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color(0xFF1C1C1E), fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                        color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -11171,12 +11450,12 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .height(44.dp)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (key.isEmpty()) {
-                    Text("卡密", fontSize = 15.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
+                    Text("卡密", fontSize = 17.sp, color = Color(0xFFC7C7CC), fontFamily = AppFontFamily)
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = key,
@@ -11190,7 +11469,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color(0xFF1C1C1E), fontSize = 15.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                        color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -11198,7 +11477,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
         }
         Spacer(modifier = Modifier.height(12.dp))
         Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-        Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -11209,7 +11488,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("购买", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                Text("购买", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
             }
             Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
             Box(
@@ -11219,7 +11498,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
                     .clickable(enabled = !busy) { doVerify() },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (busy) "验证中" else "验证", fontSize = 15.sp, color = Color(0xFF007AFF))
+                Text(if (busy) "验证中" else "验证", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
             }
         }
     }
@@ -13626,6 +13905,69 @@ var zipPwdName by androidx.compose.runtime.mutableStateOf("")
 var zipPwdOnOk by androidx.compose.runtime.mutableStateOf<(() -> Unit)?>(null)
 
 // 虚拟压缩包浏览（MT 式）：只登记条目，点文件才解压该文件
+
+/** 向已有 ZIP 内添加文件/文件夹；返回结果文本。仅处理 App 可直接读写的真实路径。 */
+internal fun addSourcesToZip(zipPath: String, innerDir: String, sources: List<String>): String {
+    val target = java.io.File(zipPath)
+    if (!target.isFile) return "添加失败：压缩包不存在"
+    if (!target.canRead() || target.parentFile?.canWrite() != true) {
+        return "添加失败：当前路径没有读写权限（仅支持 App 可访问的压缩包）"
+    }
+    val cleanInner = innerDir.trim('/').let { if (it.isEmpty()) "" else "$it/" }
+    val newEntries = LinkedHashMap<String, java.io.File>()
+    for (src in sources) {
+        if (src.startsWith(ZipView.SCHEME)) return "添加失败：压缩包内的文件请先解压再添加"
+        val f = java.io.File(src)
+        if (!f.exists()) return "添加失败：找不到 $src"
+        if (f.isDirectory) {
+            f.walkTopDown().forEach { file ->
+                if (file == f) return@forEach
+                val rel = file.relativeTo(f).path.replace('\\', '/')
+                if (rel.isNotBlank()) newEntries[cleanInner + rel] = file
+            }
+        } else {
+            newEntries[cleanInner + f.name] = f
+        }
+    }
+    if (newEntries.isEmpty()) return "添加失败：没有可添加的文件"
+    val tmp = java.io.File(target.parentFile, "." + target.name + ".tmp")
+    try {
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(tmp)).use { out ->
+            java.util.zip.ZipFile(target).use { zf ->
+                val en = zf.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    if (newEntries.containsKey(e.name)) continue
+                    val ne = java.util.zip.ZipEntry(e.name)
+                    ne.time = e.time
+                    out.putNextEntry(ne)
+                    if (!e.isDirectory) zf.getInputStream(e).use { input ->
+                        input.copyTo(out, 64 * 1024)
+                    }
+                    out.closeEntry()
+                }
+            }
+            for ((name, file) in newEntries) {
+                val e = java.util.zip.ZipEntry(if (file.isDirectory) "$name/" else name)
+                e.time = file.lastModified()
+                out.putNextEntry(e)
+                if (!file.isDirectory) file.inputStream().use { input ->
+                    input.copyTo(out, 64 * 1024)
+                }
+                out.closeEntry()
+            }
+        }
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+        return "已添加 " + newEntries.size + " 个文件"
+    } catch (t: Throwable) {
+        runCatching { tmp.delete() }
+        return "添加失败：" + (t.message ?: t.javaClass.simpleName)
+    }
+}
+
 object ZipView {
     const val SCHEME = "zipview://"
     var zipPath: String = ""                 // 真实 zip 路径
@@ -15408,6 +15750,8 @@ class PerfBootReceiver : android.content.BroadcastReceiver() {
         val perfOn = sp.getBoolean("perf_mode", false)
         val leftovers = java.io.File(context.cacheDir, "perf_mode_orig").exists() ||
             java.io.File(context.cacheDir, "perf_mode_gov").exists() ||
+            java.io.File(context.cacheDir, "perf_mode_ppm_max").exists() ||
+            java.io.File(context.cacheDir, "perf_mode_ppm_min").exists() ||
             java.io.File(context.cacheDir, "perf_mode_frozen").exists()
         if (!perfOn && !leftovers) return
         val intent2 = android.content.Intent(context, PerfModeService::class.java)
@@ -15537,6 +15881,8 @@ class PerfModeService : Service() {
     private fun hasPerfBackup(): Boolean =
         java.io.File(flagDir(), "perf_mode_orig").exists() ||
             java.io.File(flagDir(), "perf_mode_gov").exists() ||
+            java.io.File(flagDir(), "perf_mode_ppm_max").exists() ||
+            java.io.File(flagDir(), "perf_mode_ppm_min").exists() ||
             freezeMarker().exists()
 
     private fun tick() {
@@ -15589,7 +15935,9 @@ class PerfModeService : Service() {
         try { java.io.File(dir).mkdirs() } catch (t: Throwable) {}
         if (!applied) {
             sh("[ -f " + dir + "/perf_mode_orig ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_max_freq 2>/dev/null) \$(cat \$p/scaling_min_freq 2>/dev/null)\"; done > " + dir + "/perf_mode_orig 2>/dev/null; " +
-                "[ -f " + dir + "/perf_mode_gov ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_governor 2>/dev/null)\"; done > " + dir + "/perf_mode_gov 2>/dev/null", 3L)
+                "[ -f " + dir + "/perf_mode_gov ] || for p in /sys/devices/system/cpu/cpufreq/policy*/; do echo \"\$p \$(cat \$p/scaling_governor 2>/dev/null)\"; done > " + dir + "/perf_mode_gov 2>/dev/null; " +
+                "[ -f /proc/ppm/policy/hard_userlimit_max_cpu_freq ] && { [ -f " + dir + "/perf_mode_ppm_max ] || cat /proc/ppm/policy/hard_userlimit_max_cpu_freq > " + dir + "/perf_mode_ppm_max; }; " +
+                "[ -f /proc/ppm/policy/hard_userlimit_min_cpu_freq ] && { [ -f " + dir + "/perf_mode_ppm_min ] || cat /proc/ppm/policy/hard_userlimit_min_cpu_freq > " + dir + "/perf_mode_ppm_min; }", 4L)
             applied = true
             lastApplyAt = 0L
             perfLog("性能模式：开始固定 CPU " + PERF_MODE_PERCENT + "%")
@@ -15597,7 +15945,9 @@ class PerfModeService : Service() {
         val now = System.currentTimeMillis()
         if (lastApplyAt != 0L && now - lastApplyAt < 2000L) return
         lastApplyAt = now
-        val out = sh("for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || continue; tgt=\$(( hw * " + PERF_MODE_PERCENT + " / 100 )); [ \"\$tgt\" -lt \"\$lo\" ] && tgt=\$lo; best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then om=\$(grep -F \"\$p \" " + dir + "/perf_mode_orig 2>/dev/null | head -1 | awk '{print \$2}'); [ -n \"\$om\" ] && echo \$om > \$p/scaling_max_freq 2>/dev/null; fi; echo \"perf \$p hw=\$hw -> \$best cur=\$cur\"; done", 4L)
+        val out = sh("i=0; for p in /sys/devices/system/cpu/cpufreq/policy*/; do hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null); lo=\$(cat \$p/cpuinfo_min_freq 2>/dev/null); [ -n \"\$hw\" ] && [ -n \"\$lo\" ] || { i=\$((i+1)); continue; }; tgt=\$(( hw * " + PERF_MODE_PERCENT + " / 100 )); [ \"\$tgt\" -lt \"\$lo\" ] && tgt=\$lo; best=0; for f in \$(cat \$p/scaling_available_frequencies 2>/dev/null); do if [ \"\$f\" -le \"\$tgt\" ] && [ \"\$f\" -gt \"\$best\" ]; then best=\$f; fi; done; [ \"\$best\" -eq 0 ] && best=\$tgt; " +
+            "if [ -f /proc/ppm/policy/hard_userlimit_max_cpu_freq ]; then echo \"\$i \$best\" > /proc/ppm/policy/hard_userlimit_max_cpu_freq 2>/dev/null; echo \"\$i \$best\" > /proc/ppm/policy/hard_userlimit_min_cpu_freq 2>/dev/null; fi; " +
+            "echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; cur=\$(cat \$p/scaling_max_freq 2>/dev/null); if [ \"\$cur\" != \"\$best\" ]; then echo \$best > \$p/scaling_max_freq 2>/dev/null; echo \$best > \$p/scaling_min_freq 2>/dev/null; fi; echo \"perf \$p hw=\$hw -> \$best cur=\$cur\"; i=\$((i+1)); done", 4L)
         if (now - lastLogAt > 10000L) {
             lastLogAt = now
             perfLog("性能模式：固定" + PERF_MODE_PERCENT + "%结果 " + out.trim().replace("\n", " | ").take(240))
@@ -15609,11 +15959,15 @@ class PerfModeService : Service() {
         // applied 只是本进程的内存标记；服务被系统重启后也要按备份恢复
         if (!applied &&
             !java.io.File(dir, "perf_mode_orig").exists() &&
-            !java.io.File(dir, "perf_mode_gov").exists()
+            !java.io.File(dir, "perf_mode_gov").exists() &&
+            !java.io.File(dir, "perf_mode_ppm_max").exists() &&
+            !java.io.File(dir, "perf_mode_ppm_min").exists()
         ) return
-        sh("[ -f " + dir + "/perf_mode_orig ] && while read p mx mn; do echo \$mn > \$p/scaling_min_freq 2>/dev/null; echo \$mx > \$p/scaling_max_freq 2>/dev/null; done < " + dir + "/perf_mode_orig; " +
+        sh("[ -f " + dir + "/perf_mode_ppm_max ] && cat " + dir + "/perf_mode_ppm_max > /proc/ppm/policy/hard_userlimit_max_cpu_freq 2>/dev/null; " +
+            "[ -f " + dir + "/perf_mode_ppm_min ] && cat " + dir + "/perf_mode_ppm_min > /proc/ppm/policy/hard_userlimit_min_cpu_freq 2>/dev/null; " +
+            "[ -f " + dir + "/perf_mode_orig ] && while read p mx mn; do echo \$mn > \$p/scaling_min_freq 2>/dev/null; echo \$mx > \$p/scaling_max_freq 2>/dev/null; done < " + dir + "/perf_mode_orig; " +
             "[ -f " + dir + "/perf_mode_gov ] && while read p gv; do [ -n \"\$gv\" ] && echo \"\$gv\" > \$p/scaling_governor 2>/dev/null; done < " + dir + "/perf_mode_gov; " +
-            "rm -f " + dir + "/perf_mode_orig " + dir + "/perf_mode_gov; true", 6L)
+            "rm -f " + dir + "/perf_mode_orig " + dir + "/perf_mode_gov " + dir + "/perf_mode_ppm_max " + dir + "/perf_mode_ppm_min; true", 6L)
         applied = false
         perfLog("性能模式：恢复原始频率和调速器")
     }
@@ -16095,6 +16449,9 @@ object PtyExec {
 
 
 // 安装内核：两个按钮（直接安装 / 选择修补）——样式同应用操作菜单
+private const val KERNEL_RISK_WARNING =
+    "内核操作风险较高，可能导致无法开机、数据丢失或设备损坏。请确认已备份，出现问题不负责。"
+
 @androidx.compose.runtime.Composable
 private fun KernelChoiceDialog(
     onDismiss: () -> Unit,
@@ -16140,7 +16497,7 @@ private fun KernelChoiceDialog(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) { }
-                    .width(260.dp)
+                    .width(270.dp)
                     .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
@@ -16150,8 +16507,8 @@ private fun KernelChoiceDialog(
                 Text(
                     "安装内核",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -16159,34 +16516,34 @@ private fun KernelChoiceDialog(
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable { onDirect() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text("直接安装", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                    Text("直接安装", fontSize = 17.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable { onPatch() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text("选择修补", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                    Text("选择修补", fontSize = 17.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable { onDismiss() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text("取消", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                    Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF), textAlign = TextAlign.Center)
                 }
             }
         }
@@ -16239,7 +16596,7 @@ private fun KernelKoDialog(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) { }
-                    .width(260.dp)
+                    .width(270.dp)
                     .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
                     .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
@@ -16249,8 +16606,8 @@ private fun KernelKoDialog(
                 Text(
                     "选择内核",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
@@ -16261,12 +16618,12 @@ private fun KernelKoDialog(
                         androidx.compose.foundation.layout.Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .height(44.dp)
                                 .clickable { onPick(n) },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                            Text(label, fontSize = 17.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                     }
@@ -16275,12 +16632,12 @@ private fun KernelKoDialog(
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable { onDismiss() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text("取消", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                    Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF), textAlign = TextAlign.Center)
                 }
             }
         }
@@ -16316,23 +16673,30 @@ private fun KernelPathDialog(
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .graphicsLayer {
                         scaleX = pop.value; scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
                 Text(
                     "文件路径",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = KERNEL_RISK_WARNING,
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                    fontSize = 14.sp,
+                    color = Color(0xFF3C3C43),
                     textAlign = TextAlign.Center
                 )
                 Box(
@@ -16350,26 +16714,26 @@ private fun KernelPathDialog(
                         onValueChange = onPathChange,
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color(0xFF1C1C1E), fontSize = 14.sp, lineHeight = 20.sp, fontFamily = AppFontFamily
+                            color = Color(0xFF1C1C1E), fontSize = 17.sp, lineHeight = 22.sp, fontFamily = AppFontFamily
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { onDismiss() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                        Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { onOk() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("确定", fontSize = 15.sp, color = Color(0xFF007AFF))
+                        Text("确定", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                 }
             }
@@ -16385,7 +16749,8 @@ fun AppConfirmDialog(
     accentColor: Long = 0xFF007AFF,
     okText: String = "确定",
     onCancel: () -> Unit,
-    onOk: () -> Unit
+    onOk: () -> Unit,
+    body: String? = null
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     androidx.compose.ui.window.Dialog(
@@ -16418,7 +16783,7 @@ fun AppConfirmDialog(
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(270.dp)
                     .then(
                         if (pop.value < 0.995f) {
                             Modifier.blur(((1f - pop.value) * 30f).coerceIn(0f, 4f).dp)
@@ -16429,47 +16794,82 @@ fun AppConfirmDialog(
                         scaleY = pop.value
                         alpha = ((pop.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
                     }
-                    .shadow(28.dp, SmoothCornerShape(20.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
-                    .clip(SmoothCornerShape(20.dp))
+                    .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
+                    .clip(SmoothCornerShape(14.dp))
                     // 纯白不透明（不做玻璃）
                     .background(Color.White)
-                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(20.dp))
-                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(20.dp))
+                    .border(1.dp, Color(0x1F000000), SmoothCornerShape(14.dp))
+                    .border(1.dp, Color(0x24FFFFFF), SmoothCornerShape(14.dp))
             ) {
+                val commaAt = title.indexOf('，')
+                val splitTitleBody = commaAt in 1..12 && commaAt < title.length - 1
+                val spaceAt = title.indexOf(' ')
+                val titlePrefixes = listOf(
+                    "确认删除", "安装", "重置", "签名", "卸载", "重启", "下载", "搜索",
+                    "恢复默认", "恢复", "设置", "设为", "删除", "执行", "移动", "复制",
+                    "解压", "压缩", "保存", "分享"
+                )
+                val prefixTitle = titlePrefixes.firstOrNull { title.startsWith(it) }
+                    ?: if (spaceAt in 1..8) title.substring(0, spaceAt) else null
+                val confirmTitle = when {
+                    body != null && !splitTitleBody -> title
+                    splitTitleBody -> title.substring(0, commaAt)
+                    else -> prefixTitle ?: "提示"
+                }
+                val confirmBody = body ?: if (splitTitleBody) title.substring(commaAt + 1) else title
                 Text(
                     text = androidx.compose.ui.text.buildAnnotatedString {
                         val w = accentWord
-                        if (w != null && title.contains(w)) {
-                            val idx = title.indexOf(w)
-                            append(title.substring(0, idx))
+                        if (w != null && confirmTitle.contains(w)) {
+                            val idx = confirmTitle.indexOf(w)
+                            append(confirmTitle.substring(0, idx))
                             pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(accentColor)))
                             append(w)
                             pop()
-                            append(title.substring(idx + w.length))
+                            append(confirmTitle.substring(idx + w.length))
                         } else {
-                            append(title)
+                            append(confirmTitle)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF1C1C1E),
                     textAlign = TextAlign.Center
                 )
+                Text(
+                    text = androidx.compose.ui.text.buildAnnotatedString {
+                        val w = accentWord
+                        if (w != null && confirmBody.contains(w)) {
+                            val idx = confirmBody.indexOf(w)
+                            append(confirmBody.substring(0, idx))
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(accentColor)))
+                            append(w)
+                            pop()
+                            append(confirmBody.substring(idx + w.length))
+                        } else {
+                            append(confirmBody)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    fontSize = 14.sp,
+                    color = Color(0xFF3C3C43),
+                    textAlign = TextAlign.Center
+                )
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { onCancel() },
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
-                        Text("取消", fontSize = 15.sp, color = Color(0xFFFF3B30))
+                        Text("取消", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                     Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
                     Box(
                         modifier = Modifier.weight(1f).fillMaxHeight().clickable { onOk() },
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
-                        Text(okText, fontSize = 15.sp, color = Color(0xFF007AFF))
+                        Text(okText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
                     }
                 }
             }

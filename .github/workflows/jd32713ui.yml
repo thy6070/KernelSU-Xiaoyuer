@@ -201,6 +201,15 @@ jobs:
       - name: Overlay our config
         run: |
           cp manager/app/build.gradle.kts src/manager/app/build.gradle.kts
+          # Sora Editor：按行虚拟化的大文件编辑控件
+          python3 - <<'PYEOF'
+          p='src/manager/app/build.gradle.kts'
+          s=open(p).read()
+          if 'io.github.rosemoe:editor' not in s:
+              s=s.replace('dependencies {', 'dependencies {\n    implementation("io.github.rosemoe:editor:0.24.4")', 1)
+          open(p,'w').write(s)
+          PYEOF
+          grep -q 'io.github.rosemoe.sora' src/manager/app/proguard-rules.pro 2>/dev/null || echo '-keep class io.github.rosemoe.sora.** { *; }' >> src/manager/app/proguard-rules.pro
           # 依赖版本表（androidx.webkit 降级用）：之前没复制，改了也不生效
           cp manager/gradle/libs.versions.toml src/manager/gradle/libs.versions.toml
           cp manager/app/src/main/AndroidManifest.xml src/manager/app/src/main/AndroidManifest.xml
