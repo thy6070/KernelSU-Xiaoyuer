@@ -14135,7 +14135,8 @@ internal fun readArchiveListing(path: String): ArchiveListing {
                 val self = archiveNormEntry(path)
                 if (e.isNotEmpty() && e != self) {
                     rawEntries.add(e)
-                    if (sz != null) rawSizes[e] = sz
+                    val sizeNow = sz
+                    if (sizeNow != null) rawSizes[e] = sizeNow
                 }
                 p = null
                 sz = null
