@@ -10,6 +10,8 @@ import com.topjohnwu.superuser.Shell
 /** Path requested by another app (view/send), consumed by the file manager. */
 object FileLocate {
     var path by mutableStateOf<String?>(null)
+    // 多产物定位：解压/多选操作后一起高亮
+    var paths by mutableStateOf<List<String>>(emptyList())
     var tick by mutableStateOf(0)
     /** "L" 左区域 / "R" 右区域（定位到哪个 pane） */
     var side by mutableStateOf("L")
