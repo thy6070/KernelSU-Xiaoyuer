@@ -628,7 +628,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         .width(240.dp)
                         .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                         .clip(SmoothCornerShape(14.dp))
-                        .background(Color.White)
+                        .background(Color(0xFFF2F2F7))
                                 .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null
@@ -941,7 +941,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var editText by remember { mutableStateOf("") }
     LaunchedEffect(FileLocate.tick) {
         val target = FileLocate.path ?: return@LaunchedEffect
-        val dir = target.substringBeforeLast('/', "/")
+        val dir = parentOf(target)
         val multi = if (target in FileLocate.paths) FileLocate.paths.toSet() else emptySet()
         FileLocate.paths = emptyList()
         if (FileLocate.side == "R") {
@@ -966,6 +966,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val uiScope = rememberCoroutineScope()
     // SUSFS 隐藏目录列表：SukiSU 的方法 —— 读 susfs config 的 sus_paths（; 分隔）
     fun openSusfsPicker() {
+        val pickSession = ++uiPickerSession
         uiPickerTitle = "SUSFS"
         uiPickerIcons = null
         uiPickerSelected = null
@@ -980,7 +981,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     o.trim()
                 }.getOrDefault("")
             }
-            if (uiPickerTitle != "SUSFS") return@launch
+            if (uiPickerSession != pickSession || uiPicker == null || uiPickerTitle != "SUSFS") return@launch
             val paths = out.split(";").map { it.trim() }.filter { it.isNotEmpty() }
             // 没有隐藏目录时就是空列表（不再显示占位那一栏）
             uiPicker = paths
@@ -2100,16 +2101,233 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val fileOp: (String, String) -> Unit = fileOp@{ op, arg ->
     // 多选批量：delete/copy/move 对选中列表一起执行
     val multi = leftMultiSel + rightMultiSel
+    // 压缩包内条目：支持删除、移动到同包/异包/真实目录（MT 式）
+    val arcSrcs = if (multi.isNotEmpty()) multi.toList() else listOfNotNull(longPressPath ?: selectedFile)
+    if (arcSrcs.isNotEmpty() && arcSrcs.all { ZipView.isZipPath(it) } &&
+        (op == "delete" || op == "move" || op == "rename")) {
+        val moveDestVirtual = op == "move" && ZipView.isZipPath(arg)
+        val (destZip, destDirInner) = if (moveDestVirtual) ZipView.parse(arg) else ("" to "")
+        val targetVps = ArrayList<String>()
+        if (op == "move") {
+            for (srcVp in arcSrcs) {
+                val (_, srcInnerRaw) = ZipView.parse(srcVp)
+                val nm = srcInnerRaw.trim('/').substringAfterLast('/')
+                if (moveDestVirtual) {
+                    val ti = if (destDirInner.trim('/').isEmpty()) nm else destDirInner.trim('/') + "/" + nm
+                    targetVps.add(ZipView.makePath(destZip, ti))
+                } else {
+                    targetVps.add(arg.trimEnd('/') + "/" + nm)
+                }
+            }
+        } else if (op == "rename") {
+            for (srcVp in arcSrcs) {
+                val (srcZip, srcInnerRaw) = ZipView.parse(srcVp)
+                val srcInner = srcInnerRaw.trim('/')
+                val parent = srcInner.substringBeforeLast('/', "")
+                val ti = if (parent.isEmpty()) arg.trim('/') else parent + "/" + arg.trim('/')
+                targetVps.add(ZipView.makePath(srcZip, ti))
+            }
+        }
+        val showDrawer = arcSrcs.size > 1
+        uiScope.launch {
+            if (showDrawer) {
+                termDrawerTitle = if (op == "delete") "删除压缩包条目" else "移动压缩包条目"
+                termDrawer = (if (op == "delete") "删除：" else "移动：") + arcSrcs.size + " 项\n"
+            }
+            withContext(Dispatchers.Main) { DustState.paths = DustState.paths + arcSrcs.toSet() }
+            var ok = true
+            var msg = ""
+            var currentZip = ZipView.zipPath
+            withContext(Dispatchers.IO) {
+                try {
+                    fun editableArchive(p: String): Boolean {
+                        val l = p.lowercase()
+                        return l.endsWith(".zip") || l.endsWith(".jar") || l.endsWith(".apks") ||
+                            archiveTarWriteFlags(l) != null
+                    }
+                    fun targetIsInsideSource(srcInner: String, targetInner: String): Boolean {
+                        val s = srcInner.trim('/')
+                        val t = targetInner.trim('/')
+                        return s.isNotEmpty() && t.startsWith(s + "/")
+                    }
+                    if (op == "delete") {
+                        for ((zip, list) in arcSrcs.groupBy { ZipView.parse(it).first }) {
+                            if (!editableArchive(zip)) {
+                                ok = false; msg = "操作失败：当前压缩格式暂不支持删除"; break
+                            }
+                            val inners = list.map { ZipView.parse(it).second.trim('/') }.filter { it.isNotEmpty() }
+                            val r = deleteArchiveEntries(zip, inners, appCtx.cacheDir)
+                            if (!r.startsWith("OK")) { ok = false; msg = r; break }
+                        }
+                    } else if (op == "rename") {
+                        for ((zip, list) in arcSrcs.groupBy { ZipView.parse(it).first }) {
+                            if (!editableArchive(zip)) {
+                                ok = false; msg = "操作失败：当前压缩格式暂不支持重命名"; break
+                            }
+                            val existing = readArchiveListing(zip).entries
+                            val moves = list.map { vp ->
+                                val (_, raw) = ZipView.parse(vp)
+                                val inner = raw.trim('/')
+                                val parent = inner.substringBeforeLast('/', "")
+                                val dst = if (parent.isEmpty()) arg.trim('/') else parent + "/" + arg.trim('/')
+                                inner to dst
+                            }
+                            if (moves.any { (src, dst) ->
+                                    src != dst && existing.any { it == dst || it.startsWith(dst + "/") }
+                                }) {
+                                ok = false; msg = "操作失败：目标已存在"; break
+                            }
+                            val r = moveArchiveEntriesInPlace(zip, moves, appCtx.cacheDir)
+                            if (!r.startsWith("OK")) { ok = false; msg = r; break }
+                        }
+                    } else if (moveDestVirtual) {
+                        // 同包：直接重写条目；异包：先取出，再写入目标包，最后删源
+                        val sameZip = arcSrcs.filter { ZipView.parse(it).first == destZip }
+                        if (sameZip.isNotEmpty()) {
+                            if (!editableArchive(destZip)) { ok = false; msg = "操作失败：目标压缩格式暂不支持写入" }
+                            else {
+                                val moves = ArrayList<Pair<String, String>>()
+                                for (vp in sameZip) {
+                                    val (_, raw) = ZipView.parse(vp)
+                                    val src = raw.trim('/')
+                                    val nm = src.substringAfterLast('/')
+                                    val dst = if (destDirInner.trim('/').isEmpty()) nm else destDirInner.trim('/') + "/" + nm
+                                    if (targetIsInsideSource(src, dst) || src == dst) continue
+                                    val existing = readArchiveListing(destZip).entries
+                                    if (existing.any { it == dst || it.startsWith(dst + "/") }) {
+                                        ok = false; msg = "操作失败：目标已存在 $nm"; break
+                                    }
+                                    moves.add(src to dst)
+                                }
+                                if (ok && moves.isNotEmpty()) {
+                                    val r = moveArchiveEntriesInPlace(destZip, moves, appCtx.cacheDir)
+                                    if (!r.startsWith("OK")) { ok = false; msg = r }
+                                }
+                            }
+                        }
+                        val other = arcSrcs.filter { ZipView.parse(it).first != destZip }
+                        for (vp in other) {
+                            if (!ok) break
+                            val (srcZip, srcRaw) = ZipView.parse(vp)
+                            if (!editableArchive(srcZip)) { ok = false; msg = "操作失败：源压缩格式暂不支持移动"; break }
+                            val srcInner = srcRaw.trim('/')
+                            val nm = srcInner.substringAfterLast('/')
+                            val ti = if (destDirInner.trim('/').isEmpty()) nm else destDirInner.trim('/') + "/" + nm
+                            val tempRoot = java.io.File(appCtx.cacheDir, ".xy_armove_" + System.nanoTime())
+                            runCatching { tempRoot.mkdirs() }
+                            val ex = extractArchiveEntries(srcZip, listOf(srcInner), tempRoot.absolutePath)
+                            val extracted = java.io.File(tempRoot, nm)
+                            if (!extracted.exists()) {
+                                ok = false; msg = "操作失败：提取源条目失败"; runCatching { tempRoot.deleteRecursively() }; break
+                            }
+                            runCatching { suNow("chmod -R 777 " + shq(tempRoot.absolutePath), 10000L) }
+                            val add = addSourcesToArchive(destZip, destDirInner, listOf(extracted.absolutePath), appCtx.cacheDir)
+                            if (!add.startsWith("已添加")) {
+                                ok = false; msg = add; runCatching { tempRoot.deleteRecursively() }; break
+                            }
+                            val del = deleteArchiveEntries(srcZip, listOf(srcInner), appCtx.cacheDir)
+                            if (!del.startsWith("OK")) {
+                                ok = false; msg = del; runCatching { tempRoot.deleteRecursively() }; break
+                            }
+                            runCatching { tempRoot.deleteRecursively() }
+                        }
+                        if (ok) currentZip = destZip
+                    } else {
+                        // 移动到真实目录
+                        for (vp in arcSrcs) {
+                            if (!ok) break
+                            val (srcZip, srcRaw) = ZipView.parse(vp)
+                            if (!editableArchive(srcZip)) { ok = false; msg = "操作失败：源压缩格式暂不支持移动"; break }
+                            val srcInner = srcRaw.trim('/')
+                            val nm = srcInner.substringAfterLast('/')
+                            val target = arg.trimEnd('/') + "/" + nm
+                            val ex = extractArchiveEntries(srcZip, listOf(srcInner), arg)
+                            val exists = suNow("test -e " + shq(target) + " && echo __XY_EX_OK__", 10000L).contains("__XY_EX_OK__")
+                            if (!exists) { ok = false; msg = "操作失败：提取失败"; break }
+                            val del = deleteArchiveEntries(srcZip, listOf(srcInner), appCtx.cacheDir)
+                            if (!del.startsWith("OK")) { ok = false; msg = del; break }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    ok = false; msg = "操作失败：" + (t.message ?: t.javaClass.simpleName)
+                }
+            }
+            if (ok) {
+                val listingZip = when {
+                    op == "delete" -> ZipView.zipPath
+                    moveDestVirtual -> destZip
+                    else -> ZipView.zipPath
+                }
+                if (listingZip.isNotEmpty()) {
+                    val after = withContext(Dispatchers.IO) { runCatching { readArchiveListing(listingZip) }.getOrNull() }
+                    if (after != null) {
+                        ZipView.entries = after.entries
+                        ZipView.sizes = after.sizes
+                        ZipView.tick += 1
+                    }
+                }
+                if (targetVps.isNotEmpty()) {
+                    withContext(Dispatchers.Main) { DustState.condense = DustState.condense + targetVps.toSet() }
+                    FileLocate.side = when {
+                        op == "rename" -> if (longPressFromRight) "R" else "L"
+                        arg.trimEnd('/') == leftPath.trimEnd('/') -> "L"
+                        arg.trimEnd('/') == rightPath.trimEnd('/') -> "R"
+                        else -> if (longPressFromRight) "L" else "R"
+                    }
+                    FileLocate.path = targetVps.first()
+                    FileLocate.paths = targetVps
+                    FileLocate.tick += 1
+                }
+                val doneLabel = when (op) { "delete" -> "已删除"; "rename" -> "已重命名"; else -> "已移动" }
+                if (showDrawer) {
+                    termDrawer = (termDrawer ?: "") + doneLabel + " " + arcSrcs.size + " 项 .OK\n"
+                    termDrawerConfirm = { termDrawerConfirm = null }
+                }
+                showIosToast(doneLabel)
+                refreshTick += 1
+                pendingUndo = null
+                kotlinx.coroutines.delay(2600)
+                withContext(Dispatchers.Main) {
+                    DustState.condense = DustState.condense - targetVps.toSet()
+                    DustState.paths = DustState.paths - arcSrcs.toSet()
+                    refreshTick += 1
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    DustState.paths = DustState.paths - arcSrcs.toSet()
+                }
+                if (showDrawer) {
+                    termDrawer = (termDrawer ?: "") + (msg.ifBlank { "操作失败" }) + "\n"
+                    termDrawerConfirm = { termDrawerConfirm = null }
+                }
+                showIosToast(msg.ifBlank { "操作失败" })
+                refreshTick += 1
+            }
+            leftMultiSel = emptySet()
+            rightMultiSel = emptySet()
+            selectedFile = null
+            longPressPath = null
+        }
+        return@fileOp
+    }
     // 往虚拟压缩包复制/移动：直接写进 zip，而不是当成一个普通目录
     if ((op == "copy" || op == "move") && ZipView.isZipPath(arg)) {
         val srcs = if (multi.isNotEmpty()) multi.toList() else listOfNotNull(longPressPath ?: selectedFile)
         if (srcs.isEmpty()) return@fileOp
         val (zipP, innerP) = ZipView.parse(arg)
+        val cleanInner = innerP.trim('/')
+        val targetVps = srcs.map { s ->
+            val n = s.substringAfterLast('/').trimEnd('/')
+            ZipView.makePath(zipP, if (cleanInner.isEmpty()) n else "$cleanInner/$n")
+        }
         val showDrawer = srcs.size > 1
         uiScope.launch {
             if (showDrawer) {
                 termDrawerTitle = "添加到压缩包"
                 termDrawer = "添加到压缩包：" + zipP + "\n"
+            }
+            if (op == "move" || op == "copy") {
+                withContext(Dispatchers.Main) { DustState.paths = DustState.paths + srcs.toSet() }
             }
             val result = withContext(Dispatchers.IO) { addSourcesToArchive(zipP, innerP, srcs, appCtx.cacheDir) }
             if (showDrawer) termDrawer = (termDrawer ?: "") + result + "\n"
@@ -2118,13 +2336,54 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 ZipView.entries = listingAfter.entries
                 ZipView.sizes = listingAfter.sizes
                 ZipView.tick += 1
+                var archiveBackups: List<String> = emptyList()
                 if (op == "move") {
                     withContext(Dispatchers.IO) {
-                        runCatching { suNow("rm -rf " + srcs.joinToString(" ") { shq(it) }, 20000L) }
+                        val backupRoot = java.io.File(xyTrashRoot, "archmove_" + System.nanoTime())
+                        runCatching { backupRoot.mkdirs() }
+                        val bps = ArrayList<String>()
+                        for ((idx, src) in srcs.withIndex()) {
+                            val nm = src.substringAfterLast('/').trimEnd('/')
+                            val bp = java.io.File(backupRoot, idx.toString() + "_" + nm)
+                            val out = runCatching {
+                                suNow("mkdir -p " + shq(backupRoot.absolutePath) +
+                                    " && if [ -e " + shq(src) + " ]; then rm -rf " + shq(bp.absolutePath) +
+                                    " ; mv -f " + shq(src) + " " + shq(bp.absolutePath) +
+                                    " 2>/dev/null || { cp -a " + shq(src) + " " + shq(bp.absolutePath) +
+                                    " && rm -rf " + shq(src) + " ; }; fi; test -e " + shq(bp.absolutePath) +
+                                    " && echo __XY_BACKUP_OK__", 120000L)
+                            }.getOrDefault("")
+                            if (out.contains("__XY_BACKUP_OK__")) bps.add(bp.absolutePath)
+                        }
+                        archiveBackups = bps
                     }
                 }
+                if (op == "move" && archiveBackups.size == srcs.size) {
+                    pendingUndo = UndoOp("archiveMove", srcs, targetVps, archiveBackups)
+                }
+                val condenseSet = targetVps.toSet() + (if (op == "copy") srcs.toSet() else emptySet())
+                withContext(Dispatchers.Main) {
+                    DustState.condense = DustState.condense + condenseSet
+                }
+                if (targetVps.isNotEmpty()) {
+                    FileLocate.side = when {
+                        arg.trimEnd('/') == leftPath.trimEnd('/') -> "L"
+                        arg.trimEnd('/') == rightPath.trimEnd('/') -> "R"
+                        else -> if (longPressFromRight) "L" else "R"
+                    }
+                    FileLocate.path = targetVps.first()
+                    FileLocate.paths = targetVps
+                    FileLocate.tick += 1
+                }
+                refreshTick += 1
                 showIosToast(if (showDrawer) "已添加到压缩包" else result)
+                kotlinx.coroutines.delay(2600)
+                withContext(Dispatchers.Main) {
+                    DustState.condense = DustState.condense - condenseSet
+                    DustState.paths = DustState.paths - srcs.toSet()
+                }
             } else {
+                withContext(Dispatchers.Main) { DustState.paths = DustState.paths - srcs.toSet() }
                 showIosToast(if (showDrawer) "添加失败" else result)
             }
             leftMultiSel = emptySet()
@@ -3012,6 +3271,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     suNow("test -f '" + p0.replace("'", "'\\''") + "' && echo ok 2>/dev/null").contains("ok")
                 }.getOrDefault(false)) p0 else null
             if (p != null) {
+                // 进入压缩包后清掉选中，避免收起岛后选择条又弹一次
+                selectedFile = null
+                longPressPath = null
                 // 各种压缩包：MT 式虚拟浏览（只列条目，点文件才解压那一个）
                 val lpArc = p.lowercase()
                 val isTarLike = lpArc.endsWith(".tar") || lpArc.endsWith(".tar.gz") || lpArc.endsWith(".tgz") ||
@@ -3097,6 +3359,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             pickCancelClosesDrawer = false
             val p = selectedFile
             if (p != null) {
+                // 挂载后清掉选中，避免岛收起后选择条又弹一次
+                selectedFile = null
+                longPressPath = null
+                // 模块真实名称优先读 module.prop，读不到再用文件名
+                val moduleName = runCatching {
+                    repoReadModuleProp(java.io.File(p))?.first
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: p.substringAfterLast('/')
                 // 先展示模块信息，点抽屉右上「确定」再安装
                 termDrawerTitle = p.substringAfterLast('/')
                 termDrawerIcon = null
@@ -3112,7 +3381,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         bmp0.asImageBitmap()
                     } else null
                 }.getOrNull()
-                termDrawer = p.substringAfterLast('/') + "\n准备安装此模块\n"
+                termDrawer = p.substringAfterLast('/') + "\n准备挂载此模块\n"
                 val doMountModule: () -> Unit = {
                     termDrawerConfirm = null
                 uiScope.launch {
@@ -3166,9 +3435,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 val askRebootMod: () -> Unit = {
                                     runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
                                     pickConfirmOk = "重启"
-                                    pickConfirmAccentWord = "重启"
-                                    pickConfirmAccentColor = 0xFF007AFF
-                                    pickConfirm = "重启完全生效" to {
+                                    pickConfirmAccentWord = null
+                                    pickConfirmSingle = false
+                                    pickConfirm = ("完成\u0001" + moduleName + " 已挂载完成，重启后生效") to {
                                         uiScope.launch {
                                             withContext(Dispatchers.IO) {
                                                 rebootMaybeSoft(appCtx)
@@ -3197,11 +3466,12 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                 }
             }
-                // 模块安装：进入等待界面后自动弹「安装此模块 ？」
+                // 模块安装：进入等待界面后自动弹确认
                 val askMountModule: () -> Unit = {
                     pickConfirmOk = "安装"
                     pickConfirmAccentWord = null
-                    pickConfirm = "安装此模块 ？" to { doMountModule() }
+                    pickConfirmSingle = false
+                    pickConfirm = ("模块\u0001挂载 " + moduleName + "，此模块可对系统进行修改") to { doMountModule() }
                 }
                 termDrawerConfirm = {
                     termDrawerConfirm = null
@@ -3252,11 +3522,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "压缩包密码",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -3359,11 +3629,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     text = "重命名",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -3413,6 +3683,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     val dir = old.substringBeforeLast('/', "/")
                                     val target = dir + "/" + np
                                     cmRenamePath = null
+                                    if (ZipView.isZipPath(old)) {
+                                        longPressPath = old
+                                        longPressIsDir = ZipView.entries.any {
+                                            val inner = ZipView.parse(old).second.trim('/')
+                                            it == inner || it.startsWith(inner + "/")
+                                        } && ZipView.entries.none { it == ZipView.parse(old).second.trim('/') }
+                                        fileOp("rename", np)
+                                        return@clickable
+                                    }
                                     uiScope.launch {
                                         val okRename = withContext(Dispatchers.IO) {
                                             runCatching {
@@ -3517,11 +3796,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     .width(240.dp)
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     text = "隐藏目录",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -3664,7 +3943,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     .width(240.dp)
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 // 标题：应用名（居中，与长按菜单同字号）
                 Text(
@@ -3821,7 +4100,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         .width(240.dp)
                         .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                         .clip(SmoothCornerShape(14.dp))
-                        .background(Color.White)
+                        .background(Color(0xFFF2F2F7))
                                 .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null
@@ -4032,8 +4311,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000)
                     )
                     .clip(SmoothCornerShape(14.dp))
-                    // 纯白不透明（不做玻璃）
-                    .background(Color.White)
+                    // 不透明的 iOS 浅灰（不做玻璃）
+                    .background(Color(0xFFF2F2F7))
             ) {
                 // 操作行（不显示文件名标题）
                 data class CmItem(val label: String, val red: Boolean = false, val act: () -> Unit)
@@ -4127,7 +4406,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 不能用路径前缀：左栏是右栏的父目录时，会把右栏文件误判成左栏，移动又移回右栏
                 val otherDir = if (longPressFromRight) leftPath else rightPath
                 // 移动/复制（直接移到/复制到另一侧目录）
-                // 压缩包内：文件不在磁盘上 → 「移动」改为「解压到对面」
+                // 压缩包内：既支持解压，也支持像 MT 一样移动到另一侧（同包/跨包）
                 if (ZipView.isZipPath(cmPath)) {
                     items.add(CmItem("解压") cmZip@{
                         // 压缩包内多选解压：当前长按菜单之前只处理 cmPath，导致一次只出来一个
@@ -4347,6 +4626,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 } else {
                     items.add(CmItem("移动") { cmFile("move", otherDir) })
                 }
+                if (ZipView.isZipPath(cmPath)) {
+                    items.add(CmItem("移动") { cmFile("move", otherDir) })
+                }
                 items.add(CmItem("重命名") {
                     cmRenameText = cmPath.substringAfterLast('/')
                     cmRenamePath = cmPath
@@ -4384,7 +4666,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     ctxMenuClosing = true
                 })
                 // 删除 / 分享
-                if (isDirCm) {
+                if (isDirCm || ZipView.isZipPath(cmPath)) {
                     items.add(CmItem("删除", red = true) {
                         val p = cmPath
                         val nm = cmPath.substringAfterLast('/')
@@ -4396,7 +4678,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         pickCancelClosesDrawer = false
                         pickConfirm = "确认删除 $nm" to {
                             longPressPath = p
-                            longPressIsDir = true
+                            longPressIsDir = isDirCm
                             fileOp("delete", "")
                         }
                     })
@@ -4743,13 +5025,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
                     // 描边与长按弹窗同款：1dp 深/浅双描边
             ) {
                 // 内容：只保留「发现新版本」（删掉「提示」标题和版本号小字）
                 Text(
                     text = "发现新版本",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -4891,6 +5173,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         )
         val pickScope = androidx.compose.runtime.rememberCoroutineScope()
         val closePick: () -> Unit = {
+            // 先作废异步加载，再播放收起动画；否则加载完成会把抽屉重新撑开
+            uiPickerSession += 1
             // 播放下滑收起动画（和点空白一致）
             pickScope.launch {
                 try { pickSheetState.hide() } catch (t: Throwable) {}
@@ -4951,6 +5235,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 if (pickTitle == "选择机型") {
                                     pickConfirm = "恢复默认机型" to {
                                         uiPickerAction?.invoke("恢复原样")
+                                        uiPickerSession += 1
                                         uiPicker = null
                                         uiPickerIcons = null
                                         termDrawer = null
@@ -5780,7 +6065,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                         .clip(SmoothCornerShape(14.dp))
-                        .background(Color.White)
+                        .background(Color(0xFFF2F2F7))
                         ) {
                 val confirmRaw = pc.first
                 val explicitSep = confirmRaw.indexOf('\u0001')
@@ -5820,7 +6105,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -6650,11 +6935,11 @@ private fun RebootMenuDialog(
                     }
                     .shadow(20.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "重启至？",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -7652,6 +7937,7 @@ updScope.launch {
     LaunchedEffect(selectedFile) {
         if (selectedFile != null) {
             // 选中新文件时，先收起确认删除等步骤面板，避免两层重叠
+            undoPanelOnly = false
             navMode = false
             navTarget = null
             navClosing = false
@@ -7729,6 +8015,7 @@ updScope.launch {
 
     fun switchStep(target: Int) {
         reopenScope.launch {
+            undoPanelOnly = false
             navClosing = true
             kotlinx.coroutines.delay(110)
             jumpStep = target
@@ -7750,6 +8037,7 @@ updScope.launch {
     }
     LaunchedEffect(shareFailTick) {
         if (shareFailTick > 0) {
+            undoPanelOnly = false
             expanded = true
         }
     }
@@ -7760,6 +8048,7 @@ updScope.launch {
         if (longPressTick <= 0) return@LaunchedEffect
         val lp = longPressPath ?: return@LaunchedEffect
         if (lp.isNotEmpty()) {
+            undoPanelOnly = false
             navClosing = true
             expanded = false
             jumpStep = 0
@@ -7775,6 +8064,7 @@ updScope.launch {
 
     fun openArchive() {
         reopenScope.launch {
+            undoPanelOnly = false
             navClosing = true
             kotlinx.coroutines.delay(110)
             navMode = true
@@ -7788,6 +8078,7 @@ updScope.launch {
     fun openNav(target: String?) {
         reopenScope.launch {
             // 打开导航/步骤面板前结束波浪并收起终端，避免波浪串到其他界面
+            undoPanelOnly = false
             showWave = false
             onTermClose()
             navClosing = true
@@ -8182,6 +8473,7 @@ updScope.launch {
                                             }.toSet()
                                             "rename" -> op.dst.toSet()
                                             "unzip" -> op.src.toSet()
+                                            "archiveMove" -> op.dst.toSet()
                                             else -> emptySet()
                                         }
                                         withContext(Dispatchers.Main) {
@@ -8190,7 +8482,7 @@ updScope.launch {
                                             // 只有恢复被移动/删除/重命名的文件才凝聚；
                                             // 撤回解压/复制是删除产物，只消散，不能再凝聚
                                             val condenseBack = when (op.kind) {
-                                                "delete", "move", "rename" -> op.src.toSet()
+                                                "delete", "move", "rename", "archiveMove" -> op.src.toSet()
                                                 else -> emptySet()
                                             }
                                             DustState.undoCondense = DustState.undoCondense + condenseBack
@@ -8297,6 +8589,49 @@ updScope.launch {
                                                                 " 撤回解压(" + op.src.size + "项)\n")
                                                         }
                                                     }
+                                                    "archiveMove" -> {
+                                                        // 删掉刚移动到压缩包内的目标，再把备份移回原位置
+                                                        var targetZip = ""
+                                                        val groups = op.dst.groupBy { ZipView.parse(it).first }
+                                                        for ((zip, list) in groups) {
+                                                            val inners = list.map { ZipView.parse(it).second.trim('/') }.filter { it.isNotEmpty() }
+                                                            val r = deleteArchiveEntries(zip, inners, appCtx.cacheDir)
+                                                            if (r.startsWith("OK")) targetZip = zip
+                                                        }
+                                                        for (i in op.src.indices) {
+                                                            val src = op.src[i]
+                                                            val bp = op.extra.getOrNull(i) ?: continue
+                                                            if (bp.isEmpty()) continue
+                                                            val parent = src.substringBeforeLast('/', "/")
+                                                            runCatching {
+                                                                suNow("mkdir -p " + q(parent) + " ; rm -rf " + q(src) +
+                                                                    " ; mv -f " + q(bp) + " " + q(src) +
+                                                                    " 2>/dev/null; test -e " + q(src) +
+                                                                    " && echo __XY_UNDO_OK__", 120000L)
+                                                            }
+                                                        }
+                                                        // 清掉已空的备份目录
+                                                        op.extra.mapNotNull { bp ->
+                                                            if (bp.isNotEmpty()) java.io.File(bp).parentFile else null
+                                                        }.distinct().forEach { d ->
+                                                            runCatching { suNow("rmdir " + q(d.absolutePath) + " 2>/dev/null", 3000L) }
+                                                        }
+                                                        if (targetZip.isNotEmpty()) {
+                                                            val after = runCatching { readArchiveListing(targetZip) }.getOrNull()
+                                                            if (after != null) {
+                                                                withContext(Dispatchers.Main) {
+                                                                    ZipView.entries = after.entries
+                                                                    ZipView.sizes = after.sizes
+                                                                    ZipView.tick += 1
+                                                                }
+                                                            }
+                                                        }
+                                                        runCatching {
+                                                            java.io.File("/sdcard/撤回日志.txt").appendText(
+                                                                java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                                                                " 撤回移入压缩包(" + op.dst.size + "项)\n")
+                                                        }
+                                                    }
                                                     "rename" -> {
                                                         val oldP = op.src.firstOrNull() ?: ""
                                                         val newP = op.dst.firstOrNull() ?: ""
@@ -8373,6 +8708,7 @@ updScope.launch {
                     NavIcon(Icons.Rounded.Tune) {
                         // 只改这一个图标：先完整收起，再展开到设置
                         reopenScope.launch {
+                            undoPanelOnly = false
                             navClosing = true
                             navMode = false
                             expanded = false
@@ -10286,11 +10622,11 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "驱动 zip 直链",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -10406,11 +10742,11 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "执行文件路径",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -10522,11 +10858,11 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "so 密钥",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -11399,7 +11735,7 @@ private fun CardLoginSheet(ctx: android.content.Context, onDone: () -> Unit) {
             .shadow(20.dp, SmoothCornerShape(14.dp), clip = false,
                 ambientColor = Color(0x8C000000), spotColor = Color(0x8C000000))
             .clip(SmoothCornerShape(14.dp))
-            .background(Color.White)
+            .background(Color(0xFFF2F2F7))
     ) {
         // 沿用旧行为：标题直接显示状态提示，不额外增加正文
         Text(
@@ -11741,7 +12077,7 @@ private fun IosToastHost() {
                     scaleY = 0.92f + 0.08f * v
                 }
                 .background(Color(0xE61C1C1E), SmoothCornerShape(22.dp))
-                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp)
+                .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp)
         ) {
             Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
@@ -13035,6 +13371,7 @@ internal fun changeDeviceModel(ctx: android.content.Context, pkg: String, label:
 // 安装 OhMyKeymint（内置 zip → ksud install，模块列表不显示）
 
 internal fun repoOpenPicker(ctx: android.content.Context) {
+    val pickSession = ++uiPickerSession
     val arr = try {
         org.json.JSONArray(ctx.assets.open("repo.json").bufferedReader().readText())
     } catch (t: Throwable) { org.json.JSONArray() }
@@ -13060,8 +13397,8 @@ internal fun repoOpenPicker(ctx: android.content.Context) {
     Thread {
         val vers = repos.map { r -> runCatching { repoLatestZip(r).tag }.getOrDefault("") }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            // 用户已经离开这个列表就别刷了（避免把别的下拉列表覆盖掉）
-            if (repoRepos == repos && uiPickerTitle == "模块仓库") {
+            // 用户已经离开这个列表就别刷了，更不能把它重新撑开
+            if (uiPickerSession == pickSession && uiPicker != null && repoRepos == repos && uiPickerTitle == "模块仓库") {
                 uiPicker = build(vers)
             }
         }
@@ -13365,6 +13702,7 @@ internal fun loadAppPicker(
     title: String,
     onLoaded: (List<SuApp>, List<androidx.compose.ui.graphics.ImageBitmap?>) -> Unit
 ) {
+    val pickSession = ++uiPickerSession
     uiPickerTitle = title
     uiPicker = emptyList()
     uiPickerLoading = true
@@ -13414,6 +13752,7 @@ internal fun loadAppPicker(
                 java.io.File(ctx.cacheDir, "xy_su_log.txt").appendText("loaded " + title + " apps=" + apps.size + "\n")
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (uiPickerSession != pickSession || uiPicker == null || uiPickerTitle != title) return@post
                 uiPicker = apps.map { it.label }
                 uiPickerIcons = icons
                 uiPickerLoading = false
@@ -13461,6 +13800,7 @@ internal suspend fun checkModuleUpdateOnce(m: ModItem): ModItem = kotlinx.corout
 
 // 超级用户列表（和 gameCleanCache 完全同款：顶层函数，点击即加载）
 internal fun loadSuperUserPicker(ctx: android.content.Context) {
+    val pickSession = ++uiPickerSession
     uiPickerTitle = "超级用户"
     uiPicker = emptyList()
     uiPickerLoading = true
@@ -13510,6 +13850,7 @@ internal fun loadSuperUserPicker(ctx: android.content.Context) {
                 } catch (t: Throwable) { null }
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (uiPickerSession != pickSession || uiPicker == null || uiPickerTitle != "超级用户") return@post
                 uiPicker = labels
                 uiPickerIcons = icons
                 uiPickerMarks = apps.filter { it.allowed }.associate { it.label to "已签名" }
@@ -13529,6 +13870,7 @@ internal fun loadSuperUserPicker(ctx: android.content.Context) {
 
 internal fun gameCleanCache(ctx: android.content.Context, silent: Boolean = false) {
     // 立即打开抽屉（先空列表，加载完再填）；silent=true 时只装 action，不碰列表
+    val pickSession = if (!silent) ++uiPickerSession else uiPickerSession
     if (!silent) {
         uiPickerTitle = "选择要重置的应用"
         uiPicker = emptyList()
@@ -13583,7 +13925,8 @@ internal fun gameCleanCache(ctx: android.content.Context, silent: Boolean = fals
             } catch (t: Throwable) { null }
         }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            if (!silent) {
+            if (!silent && uiPickerSession == pickSession && uiPicker != null &&
+                uiPickerTitle == "选择要重置的应用") {
                 uiPicker = labels
                 uiPickerIcons = icons
                 uiPickerLoading = false
@@ -13879,6 +14222,8 @@ var uiPickerAction by androidx.compose.runtime.mutableStateOf<((String) -> Unit)
 var uiPickerMarks by androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
 // 选择列表是否还在加载（加载中抽屉标题位置显示双螺旋，加载完淡出）
 var uiPickerLoading by androidx.compose.runtime.mutableStateOf(false)
+// 每次打开/关闭选择抽屉递增，异步加载完成时只有同一代会写回，避免关闭后又被重新打开
+@Volatile var uiPickerSession: Int = 0
 // SUSFS 隐藏目录添加弹窗
 var susfsAddOpen by androidx.compose.runtime.mutableStateOf(false)
 var susfsAddText by androidx.compose.runtime.mutableStateOf("")
@@ -14008,6 +14353,206 @@ internal fun addSourcesToZip(zipPath: String, innerDir: String, sources: List<St
         runCatching { tmp.delete() }
         if (remote) runCatching { work.delete() }
         return "添加失败：" + (t.message ?: t.javaClass.simpleName)
+    }
+}
+
+/** 重写 ZIP 条目：transform 返回新名字；返回 null 表示删除。 */
+internal fun rewriteZipEntries(zipPath: String, cacheDir: java.io.File?, transform: (String) -> String?): String {
+    fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+    val target = java.io.File(zipPath)
+    val direct = target.isFile && target.canRead() && target.parentFile?.canWrite() == true
+    val remote = !direct
+    if (remote && cacheDir == null) return "操作失败：压缩包不存在或无法访问"
+    val work = if (remote) java.io.File(cacheDir!!, ".xy_edit_zip_" + System.nanoTime() + ".zip") else target
+    if (remote) {
+        val cp = runCatching {
+            suNow("cp " + q(zipPath) + " " + q(work.absolutePath) +
+                " && chmod 666 " + q(work.absolutePath) + " && echo __XY_CP__", 60000L)
+        }.getOrDefault("")
+        if (!cp.contains("__XY_CP__")) {
+            runCatching { work.delete() }
+            return "操作失败：压缩包不存在或无法读取"
+        }
+    } else if (!target.isFile) {
+        return "操作失败：压缩包不存在"
+    }
+    val tmp = java.io.File(work.parentFile, "." + work.name + ".edit.tmp")
+    var kept = 0
+    var removed = 0
+    try {
+        java.util.zip.ZipOutputStream(java.io.FileOutputStream(tmp)).use { out ->
+            java.util.zip.ZipFile(work).use { zf ->
+                val en = zf.entries()
+                while (en.hasMoreElements()) {
+                    val e = en.nextElement()
+                    val newName = transform(e.name)
+                    if (newName == null) {
+                        removed++
+                        continue
+                    }
+                    val ne = java.util.zip.ZipEntry(newName)
+                    ne.time = e.time
+                    out.putNextEntry(ne)
+                    if (!e.isDirectory) zf.getInputStream(e).use { input -> input.copyTo(out, 64 * 1024) }
+                    out.closeEntry()
+                    kept++
+                }
+            }
+        }
+        if (remote) {
+            val wr = runCatching {
+                suNow("cat " + q(tmp.absolutePath) + " > " + q(zipPath) + " && echo __XY_SAVE__", 60000L)
+            }.getOrDefault("")
+            if (!wr.contains("__XY_SAVE__")) {
+                runCatching { tmp.delete() }
+                runCatching { work.delete() }
+                return "操作失败：写回压缩包失败"
+            }
+        } else if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            runCatching { tmp.delete() }
+        }
+        runCatching { tmp.delete() }
+        if (remote) runCatching { work.delete() }
+        return "OK|" + kept + "|" + removed
+    } catch (t: Throwable) {
+        runCatching { tmp.delete() }
+        if (remote) runCatching { work.delete() }
+        return "操作失败：" + (t.message ?: t.javaClass.simpleName)
+    }
+}
+
+/** 在同一个 ZIP 内重命名/移动条目（目录按前缀移动）。 */
+internal fun moveZipEntries(zipPath: String, moves: List<Pair<String, String>>, cacheDir: java.io.File?): String {
+    val fixed = moves.map { (a, b) -> a.trim('/') to b.trim('/') }
+    return rewriteZipEntries(zipPath, cacheDir) edit@{ name ->
+        for ((src, dst) in fixed) {
+            if (name == src || name.startsWith(src + "/")) {
+                return@edit dst + name.removePrefix(src)
+            }
+        }
+        name
+    }
+}
+
+/** 删除 ZIP 内条目（目录按前缀删除）。 */
+internal fun deleteZipEntries(zipPath: String, entries: List<String>, cacheDir: java.io.File?): String {
+    val fixed = entries.map { it.trim('/') }.filter { it.isNotEmpty() }
+    return rewriteZipEntries(zipPath, cacheDir) { name ->
+        if (fixed.any { name == it || name.startsWith(it + "/") }) null else name
+    }
+}
+
+private fun archiveTarWriteFlags(lower: String): Pair<String, String>? = when {
+    lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "-xzf" to "-czf"
+    lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> "-xJf" to "-cJf"
+    lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2") || lower.endsWith(".tbz") -> "-xjf" to "-cjf"
+    lower.endsWith(".tar.zst") -> "--zstd -xf" to "--zstd -cf"
+    lower.endsWith(".tar") -> "-xf" to "-cf"
+    else -> null
+}
+
+/** 用 root 解开 TAR → 删除/移动 → 重新打包写回。 */
+internal fun mutateTarEntries(archivePath: String, cacheDir: java.io.File?, deletes: List<String>, moves: List<Pair<String, String>>): String {
+    val cache = cacheDir ?: return "操作失败：缓存目录不可用"
+    val flags = archiveTarWriteFlags(archivePath.lowercase()) ?: return "操作失败：当前格式暂不支持写入"
+    fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+    val qa = q(archivePath)
+    if (!suNow("test -f " + qa + " && echo __XY_ARCH_OK__", 20000L).contains("__XY_ARCH_OK__")) {
+        return "操作失败：压缩包不存在"
+    }
+    val token = System.nanoTime()
+    val tempDir = java.io.File(cache, ".xy_tar_edit_" + token)
+    val tempOut = java.io.File(cache, ".xy_tar_edit_out_" + token)
+    val sb = StringBuilder()
+    sb.append("mkdir -p ").append(q(tempDir.absolutePath)).append(" && ")
+    sb.append("tar ").append(flags.first).append(" ").append(qa).append(" -C ")
+        .append(q(tempDir.absolutePath)).append(" || exit 1; ")
+    for (d in deletes) {
+        val inner = d.trim('/')
+        if (inner.isEmpty()) continue
+        sb.append("rm -rf ").append(q(tempDir.absolutePath + "/" + inner)).append("; ")
+    }
+    for ((srcRaw, dstRaw) in moves) {
+        val src = srcRaw.trim('/')
+        val dst = dstRaw.trim('/')
+        if (src.isEmpty() || dst.isEmpty() || src == dst) continue
+        val parent = dst.substringBeforeLast('/', "")
+        if (parent.isNotEmpty()) sb.append("mkdir -p ").append(q(tempDir.absolutePath + "/" + parent)).append(" && ")
+        sb.append("mv -f ").append(q(tempDir.absolutePath + "/" + src)).append(" ")
+            .append(q(tempDir.absolutePath + "/" + dst)).append("; ")
+    }
+    sb.append("tar ").append(flags.second).append(" ").append(q(tempOut.absolutePath)).append(" -C ")
+        .append(q(tempDir.absolutePath)).append(" . && ")
+    sb.append("cat ").append(q(tempOut.absolutePath)).append(" > ").append(qa).append(" && echo __XY_TAR_EDIT_OK__")
+    val out = runCatching { suNow(sb.toString(), 300000L) }.getOrDefault("")
+    runCatching { suNow("rm -rf " + q(tempDir.absolutePath) + " " + q(tempOut.absolutePath), 20000L) }
+    if (!out.contains("__XY_TAR_EDIT_OK__")) {
+        return "操作失败：" + (out.lines().lastOrNull { it.isNotBlank() } ?: "写入失败")
+    }
+    return "OK"
+}
+
+/** 把压缩包内的若干条目提取到真实目录（zip/tar/7z/rar）。 */
+internal fun extractArchiveEntries(archivePath: String, inners: List<String>, dstDir: String): String {
+    fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+    val lower = archivePath.lowercase()
+    val clean = inners.map { it.trim('/') }.filter { it.isNotEmpty() }
+    if (clean.isEmpty()) return "操作失败：没有可提取的条目"
+    var cmd = "mkdir -p " + q(dstDir) + " && "
+    val patterns = ArrayList<String>()
+    when {
+        lower.endsWith(".zip") || lower.endsWith(".jar") || lower.endsWith(".apks") -> {
+            for (inner in clean) {
+                patterns.add(q(inner))
+                patterns.add(q(inner + "/*"))
+            }
+            cmd += "cd " + q(dstDir) + " && unzip -o " + q(archivePath) + " " + patterns.joinToString(" ") + " 2>&1"
+        }
+        lower.endsWith(".rar") -> {
+            clean.forEach { patterns.add(q(it)) }
+            cmd += "cd " + q(dstDir) + " && unrar x -o+ " + q(archivePath) + " " + patterns.joinToString(" ") + " ./ 2>&1"
+        }
+        lower.endsWith(".7z") -> {
+            clean.forEach { patterns.add(q(it)) }
+            cmd += "7z x -y -o" + q(dstDir) + " " + q(archivePath) + " " + patterns.joinToString(" ") + " 2>&1"
+        }
+        archiveTarWriteFlags(lower) != null -> {
+            val (xflag, _) = archiveTarWriteFlags(lower)!!
+            for (inner in clean) patterns.add(q(inner))
+            cmd += "tar " + xflag + " " + q(archivePath) + " -C " + q(dstDir) + " " + patterns.joinToString(" ") + " 2>&1"
+        }
+        else -> return "操作失败：当前格式暂不支持操作"
+    }
+    return runCatching { suNow(cmd + " ; echo __XY_EXTRACT_DONE__", 300000L) }.getOrDefault("")
+}
+
+/**
+ * 删除压缩包内条目，支持 zip/tar。
+ * 返回 "OK" 或错误文本。
+ */
+internal fun deleteArchiveEntries(archivePath: String, inners: List<String>, cacheDir: java.io.File?): String {
+    val lower = archivePath.lowercase()
+    return when {
+        lower.endsWith(".zip") || lower.endsWith(".jar") || lower.endsWith(".apks") ->
+            deleteZipEntries(archivePath, inners, cacheDir)
+        archiveTarWriteFlags(lower) != null ->
+            mutateTarEntries(archivePath, cacheDir, inners, emptyList())
+        else -> "操作失败：当前压缩格式暂不支持删除"
+    }
+}
+
+/**
+ * 同一个压缩包内移动条目（zip/tar）。
+ */
+internal fun moveArchiveEntriesInPlace(archivePath: String, moves: List<Pair<String, String>>, cacheDir: java.io.File?): String {
+    val lower = archivePath.lowercase()
+    return when {
+        lower.endsWith(".zip") || lower.endsWith(".jar") || lower.endsWith(".apks") ->
+            moveZipEntries(archivePath, moves, cacheDir)
+        archiveTarWriteFlags(lower) != null ->
+            mutateTarEntries(archivePath, cacheDir, emptyList(), moves)
+        else -> "操作失败：当前压缩格式暂不支持移动"
     }
 }
 
@@ -14290,7 +14835,7 @@ var pickConfirmOk by androidx.compose.runtime.mutableStateOf("确定")
 var pickConfirmAccentWord by androidx.compose.runtime.mutableStateOf<String?>(null)
 var pickConfirmAccentColor by androidx.compose.runtime.mutableStateOf(0xFF007AFF)
 // 撤销：记录上一个文件操作（移动/复制/重命名/删除）
-data class UndoOp(val kind: String, val src: List<String>, val dst: List<String> = emptyList())
+data class UndoOp(val kind: String, val src: List<String>, val dst: List<String> = emptyList(), val extra: List<String> = emptyList())
 var pendingUndo by androidx.compose.runtime.mutableStateOf<UndoOp?>(null)
 
 
@@ -16795,7 +17340,7 @@ private fun KernelChoiceDialog(
                     .width(240.dp)
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "安装内核",
@@ -16892,7 +17437,7 @@ private fun KernelKoDialog(
                     .width(240.dp)
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "选择内核",
@@ -16971,11 +17516,11 @@ private fun KernelPathDialog(
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(Color(0xFFF2F2F7))
             ) {
                 Text(
                     "文件路径",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -17078,8 +17623,8 @@ fun AppConfirmDialog(
                     }
                     .shadow(14.dp, SmoothCornerShape(14.dp), clip = false, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
                     .clip(SmoothCornerShape(14.dp))
-                    // 纯白不透明（不做玻璃）
-                    .background(Color.White)
+                    // 不透明的 iOS 浅灰（不做玻璃）
+                    .background(Color(0xFFF2F2F7))
             ) {
                 val commaAt = title.indexOf('，')
                 val splitTitleBody = commaAt in 1..12 && commaAt < title.length - 1
@@ -17111,7 +17656,7 @@ fun AppConfirmDialog(
                             append(confirmTitle)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 2.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
