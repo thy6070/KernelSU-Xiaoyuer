@@ -8595,7 +8595,7 @@ updScope.launch {
                                                         val groups = op.dst.groupBy { ZipView.parse(it).first }
                                                         for ((zip, list) in groups) {
                                                             val inners = list.map { ZipView.parse(it).second.trim('/') }.filter { it.isNotEmpty() }
-                                                            val r = deleteArchiveEntries(zip, inners, appCtx.cacheDir)
+                                                            val r = deleteArchiveEntries(zip, inners, ctxNav.cacheDir)
                                                             if (r.startsWith("OK")) targetZip = zip
                                                         }
                                                         for (i in op.src.indices) {
