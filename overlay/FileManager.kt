@@ -115,6 +115,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -411,28 +413,13 @@ data class SuApp(val pkg: String, val label: String, val uid: Int, val allowed: 
 
 data class FsEntry(val name: String, val isDir: Boolean, val sizeText: String = "", val timeText: String = "")
 
-// iOS 弹窗材质：半透明白 + 背景模糊；低版本用当前界面截图做同款模糊兜底
+// iOS 弹窗颜色：不透明、非纯白、非灰的浅暖白
 private val IosAlertCardColor: androidx.compose.ui.graphics.Color =
-    androidx.compose.ui.graphics.Color(0xD9FFFFFF)
+    androidx.compose.ui.graphics.Color(0xFFF9F9FB)
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}) {
-    val backdropRootView = androidx.compose.ui.platform.LocalView.current
-    val backdropCtx = androidx.compose.ui.platform.LocalContext.current
-    val backdropActivity = androidx.compose.runtime.remember(backdropCtx) {
-        var c: android.content.Context? = backdropCtx
-        var act: android.app.Activity? = null
-        while (c != null) {
-            if (c is android.app.Activity) { act = c; break }
-            c = (c as? android.content.ContextWrapper)?.baseContext
-        }
-        act
-    }
-    androidx.compose.runtime.LaunchedEffect(backdropRootView, backdropActivity) {
-        DialogBackdrop.source = java.lang.ref.WeakReference(backdropRootView.rootView)
-        DialogBackdrop.activityWindow = backdropActivity?.window?.let { java.lang.ref.WeakReference(it) }
-    }
     androidx.compose.material3.MaterialTheme(typography = AppTypography) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalTextStyle provides
@@ -873,6 +860,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var searching by remember { mutableStateOf(false) }
     var searchDone by remember { mutableStateOf(false) }
     var searchReady by remember { mutableStateOf(false) }
+    var searchIslandActive by remember { mutableStateOf(false) }
     var searchDeep by remember { mutableStateOf(false) }
     var searchCount by remember { mutableStateOf(0) }
     var leftMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -3288,8 +3276,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             swayTick += 1
         },
         onSearch = { showSearch = true },
-        searchRunning = searching,
-        searchFinished = searchReady,
+        searchRunning = searchIslandActive,
+        searchFinished = searchReady && !showSearch,
         onClearSearchFinished = { searchReady = false },
         fromRight = longPressFromRight,
         onArchiveEnter = {
@@ -4750,14 +4738,22 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
 
         }
 
+    // 搜索中划掉抽屉后，等抽屉收起再启动岛的延伸/双环动画，避免被抽屉遮住像突然出现
+    androidx.compose.runtime.LaunchedEffect(showSearch, searching) {
+        if (showSearch || !searching) {
+            searchIslandActive = false
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(220)
+        if (!showSearch && searching) searchIslandActive = true
+    }
     // ===== 搜索文件 =====
     fun startSearch(deep: Boolean) {
         if (searchQ.isNotBlank() && !searching) {
             val queryShown = searchQ
             searching = true
             searchReady = false
-            // 开始搜索后收起搜索抽屉，后台继续扫描；灵动岛用双环加载态
-            showSearch = false
+            // 搜索时抽屉保持打开；用户划掉抽屉后，灵动岛才显示后台加载动画
             searchDone = false
             searchDeep = deep
             searchResults = emptyList()
@@ -4796,6 +4792,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 searching = false
                 searchDone = true
                 searchReady = true
+                if (showSearch) {
                 val body = if (searchCount > 0) {
                     "已找到 " + searchCount + " 个“" + queryShown + "”"
                 } else {
@@ -4805,6 +4802,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 pickConfirmAccentWord = null
                 pickConfirmSingle = false
                 pickConfirm = ("搜索\u0001" + body) to { startSearch(true) }
+                }
             }
         }
     }
@@ -4812,6 +4810,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         val searchSheetState = androidx.compose.material3.rememberModalBottomSheetState(
             skipPartiallyExpanded = true
         )
+        androidx.compose.runtime.LaunchedEffect(searchSheetState) {
+            runCatching { searchSheetState.show() }
+        }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { showSearch = false },
             sheetState = searchSheetState,
@@ -7037,126 +7038,6 @@ private fun DialogDim20() {
 }
 
 /** 低版本没有系统窗口模糊时：截当前界面 → 缩小 → 盒式模糊，作为 Dialog 窗口背景。 */
-private object DialogBackdrop {
-    @Volatile var source: java.lang.ref.WeakReference<android.view.View>? = null
-    @Volatile var activityWindow: java.lang.ref.WeakReference<android.view.Window>? = null
-
-    private fun boxBlur(src: android.graphics.Bitmap, radius: Int): android.graphics.Bitmap {
-        val w = src.width
-        val h = src.height
-        val a = IntArray(w * h)
-        src.getPixels(a, 0, w, 0, 0, w, h)
-        val b = IntArray(w * h)
-        val r = radius.coerceAtLeast(1)
-        // horizontal
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                var ar = 0; var ag = 0; var ab = 0; var cnt = 0
-                val x0 = (x - r).coerceAtLeast(0)
-                val x1 = (x + r).coerceAtMost(w - 1)
-                for (xx in x0..x1) {
-                    val p = a[y * w + xx]
-                    ar += (p ushr 16) and 0xFF
-                    ag += (p ushr 8) and 0xFF
-                    ab += p and 0xFF
-                    cnt++
-                }
-                b[y * w + x] = (0xFF shl 24) or ((ar / cnt) shl 16) or ((ag / cnt) shl 8) or (ab / cnt)
-            }
-        }
-        // vertical
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                var ar = 0; var ag = 0; var ab = 0; var cnt = 0
-                val y0 = (y - r).coerceAtLeast(0)
-                val y1 = (y + r).coerceAtMost(h - 1)
-                for (yy in y0..y1) {
-                    val p = b[yy * w + x]
-                    ar += (p ushr 16) and 0xFF
-                    ag += (p ushr 8) and 0xFF
-                    ab += p and 0xFF
-                    cnt++
-                }
-                a[y * w + x] = (0xFF shl 24) or ((ar / cnt) shl 16) or ((ag / cnt) shl 8) or (ab / cnt)
-            }
-        }
-        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        out.setPixels(a, 0, w, 0, 0, w, h)
-        return out
-    }
-
-    /** 异步抓取 Activity 窗口并模糊，避免在 UI 线程执行 view.draw/模糊造成卡顿。 */
-    fun applyFallbackBackground(target: android.view.Window) {
-        val src = activityWindow?.get()
-        if (android.os.Build.VERSION.SDK_INT >= 26 && src != null) {
-            val decor = src.decorView
-            val w = decor.width
-            val h = decor.height
-            if (w > 0 && h > 0) {
-                try {
-                    val full = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-                    android.view.PixelCopy.request(src, full, { result ->
-                        if (result == android.view.PixelCopy.SUCCESS) {
-                            Thread {
-                                try {
-                                    val maxDim = 180f
-                                    val scale = (maxDim / maxOf(w, h)).coerceAtMost(1f)
-                                    val bw = (w * scale).toInt().coerceAtLeast(1)
-                                    val bh = (h * scale).toInt().coerceAtLeast(1)
-                                    val small = android.graphics.Bitmap.createScaledBitmap(full, bw, bh, true)
-                                    full.recycle()
-                                    val blurred = boxBlur(small, 7)
-                                    small.recycle()
-                                    target.decorView.post {
-                                        runCatching {
-                                            val d = android.graphics.drawable.BitmapDrawable(target.context.resources, blurred)
-                                            d.setGravity(android.view.Gravity.FILL)
-                                            target.setBackgroundDrawable(d)
-                                        }
-                                    }
-                                } catch (t: Throwable) {
-                                    runCatching { full.recycle() }
-                                }
-                            }.apply { isDaemon = true }.start()
-                        } else {
-                            runCatching { full.recycle() }
-                        }
-                    }, android.os.Handler(android.os.Looper.getMainLooper()))
-                    return
-                } catch (t: Throwable) {
-                }
-            }
-        }
-        // API 26 以下 / PixelCopy 失败：退回同步截图（仅极老设备）
-        runCatching {
-            val bmp = captureBlurred()
-            if (bmp != null) {
-                val d = android.graphics.drawable.BitmapDrawable(target.context.resources, bmp)
-                d.setGravity(android.view.Gravity.FILL)
-                target.setBackgroundDrawable(d)
-            }
-        }
-    }
-
-    fun captureBlurred(): android.graphics.Bitmap? {
-        val v = source?.get() ?: return null
-        val w = v.width
-        val h = v.height
-        if (w <= 0 || h <= 0 || !v.isAttachedToWindow) return null
-        return try {
-            val maxDim = 180f
-            val scale = (maxDim / maxOf(w, h)).coerceAtMost(1f)
-            val bw = (w * scale).toInt().coerceAtLeast(1)
-            val bh = (h * scale).toInt().coerceAtLeast(1)
-            val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
-            val cv = android.graphics.Canvas(bmp)
-            cv.scale(bw.toFloat() / w, bh.toFloat() / h)
-            v.draw(cv)
-            boxBlur(bmp, 7)
-        } catch (t: Throwable) { null }
-    }
-}
-
 private fun applyImmersiveToDialog(view: android.view.View) {
     try {
         // 1) Dialog 自己的窗口（必须单独设，Dialog window 不继承 Activity）
@@ -7179,10 +7060,6 @@ private fun applyImmersiveToDialog(view: android.view.View) {
             w.setGravity(android.view.Gravity.CENTER)
             w.setDimAmount(0f)
             w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            // iOS 式毛玻璃：不再依赖系统窗口模糊（部分 ROM 没效果）
-            // 所有版本统一用截图 + 自有模糊；Android 8+ 走 PixelCopy 异步，不卡 UI
-            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
-            runCatching { DialogBackdrop.applyFallbackBackground(w) }
             w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             // 允许 Dialog 绘到状态栏/导航栏区域（否则系统栏重算会露出黑块）
             w.addFlags(
@@ -7653,60 +7530,125 @@ private fun DoubleHelixIndicator(size: androidx.compose.ui.unit.Dp = 30.dp, colo
     }
 }
 
-/** 无脸 Face ID 风格双环加载：两个环反向旋转，同时一涨一缩交错。 */
+/**
+ * 移植自 Voice Ring 的 Processing 状态（MIT，Jakub Antalik / Libraries.dev）。
+ * 保持 6 个倾斜完整环叠成发光带、镜头高光和色散边缘的结构，只把光谱换成浅蓝。
+ */
 @Composable
-private fun IosTwoRingLoader(size: androidx.compose.ui.unit.Dp = 22.dp, color: Color = Color.White) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "iosTwoRings")
+private fun IosVoiceRingLoader(size: androidx.compose.ui.unit.Dp = 22.dp, color: Color = Color(0xFF5AC8FA)) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "iosVoiceRing")
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            tween(2400, easing = androidx.compose.animation.core.LinearEasing)
+            tween(1800, easing = androidx.compose.animation.core.LinearEasing)
         ),
-        label = "ringRotation"
+        label = "voiceRingRotation"
     )
     val breath by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            tween(2600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
         ),
-        label = "ringBreath"
+        label = "voiceRingBreath"
     )
     androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
         val d = this.size.minDimension
-        val stroke = 1.8.dp.toPx()
         val c = this.center
-        val u = breath * 2f - 1f
-        val r1 = d * (0.34f + 0.10f * u)
-        val r2 = d * (0.34f - 0.10f * u)
-        val sweep1 = 250f + 45f * u
-        val sweep2 = 250f - 45f * u
-        drawArc(
-            color = color.copy(alpha = 0.95f),
-            startAngle = rotation,
-            sweepAngle = sweep1,
-            useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(c.x - r1, c.y - r1),
-            size = androidx.compose.ui.geometry.Size(r1 * 2f, r1 * 2f),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
+        val baseR = d * (0.305f + 0.012f * breath)
+        val stroke = (d * 0.066f).coerceAtLeast(1.15.dp.toPx())
+        val glow = Brush.sweepGradient(
+            0f to color.copy(alpha = 0.74f),
+            0.18f to Color(0xFFD4FAFF),
+            0.36f to color.copy(alpha = 0.8f),
+            0.55f to Color(0xFF2E9BFF),
+            0.72f to color.copy(alpha = 0.74f),
+            0.88f to Color(0xFFE8FDFF),
+            1f to color.copy(alpha = 0.74f),
+            center = c
         )
-        drawArc(
-            color = color.copy(alpha = 0.55f),
-            startAngle = 360f - rotation * 1.15f,
-            sweepAngle = sweep2,
-            useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(c.x - r2, c.y - r2),
-            size = androidx.compose.ui.geometry.Size(r2 * 2f, r2 * 2f),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
+        rotate(rotation * 0.16f, c) {
+            // halo behind the ribbon
+            for (k in 0 until 6) {
+                val lean = 0.18f + 0.70f * ((k * 0.618f) % 1f)
+                val dir = (k * 67f) % 360f + (if (k % 2 == 0) rotation * 0.32f else -rotation * 0.22f)
+                val rr = baseR * (1f + 0.024f * (k - 2.5f))
+                val sy = kotlin.math.cos(lean).coerceAtLeast(0.45f)
+                rotate(dir, c) {
+                    scale(1f, sy, pivot = c) {
+                        drawCircle(
+                            color = color.copy(alpha = 0.055f),
+                            radius = rr,
+                            center = c,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = stroke * 4.2f,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        )
+                    }
+                }
+            }
+            // six complete leaned loops: overlapping ribbons and ghost loops
+            for (k in 0 until 6) {
+                val lean = 0.18f + 0.70f * ((k * 0.618f) % 1f)
+                val dir = (k * 67f) % 360f + (if (k % 2 == 0) rotation * 0.32f else -rotation * 0.22f)
+                val rr = baseR * (1f + 0.024f * (k - 2.5f))
+                val sy = kotlin.math.cos(lean).coerceAtLeast(0.45f)
+                val alpha = 0.25f + 0.22f * kotlin.math.sin((k * 1.7f + rotation / 90f)).let { ((it + 1f) / 2f) }
+                rotate(dir, c) {
+                    scale(1f, sy, pivot = c) {
+                        drawCircle(
+                            brush = glow,
+                            radius = rr,
+                            center = c,
+                            alpha = alpha,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = stroke,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        )
+                        // chromatic fringe of the lens
+                        drawCircle(
+                            color = Color(0xFFBFF8FF).copy(alpha = 0.16f),
+                            radius = rr + stroke * 0.8f,
+                            center = c,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = stroke * 0.38f,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        )
+                        drawCircle(
+                            color = Color(0xFF177BFF).copy(alpha = 0.14f),
+                            radius = rr - stroke * 0.8f,
+                            center = c,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = stroke * 0.38f,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        // processing highlight sweeps around the rim
+        val ang = rotation * Math.PI / 180.0
+        val head = androidx.compose.ui.geometry.Offset(
+            c.x + (Math.cos(ang) * baseR).toFloat(),
+            c.y + (Math.sin(ang) * baseR).toFloat()
         )
+        val headR = stroke * 4.0f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White, Color(0xFFD8FAFF), color.copy(alpha = 0.45f), color.copy(alpha = 0f)),
+                center = head,
+                radius = headR
+            ),
+            radius = headR,
+            center = head
+        )
+        drawCircle(color = Color.White, radius = stroke * 0.55f, center = head)
     }
 }
 
@@ -8229,12 +8171,12 @@ updScope.launch {
             navClosing = true
             navMode = false
             expanded = false
-            // 立即重置，避免收起过程中先闪回上一级面板（多收一层的观感）
+            onClearLongPress()
+            // 保留面板内容直到收起动画播完（之前立即清空，实际没有收起动画）
+            kotlinx.coroutines.delay(360)
             navTarget = null
             jumpStep = 0
             jumpInput = ""
-            onClearLongPress()
-            kotlinx.coroutines.delay(180)
             navClosing = false
         }
     }
@@ -8242,7 +8184,7 @@ updScope.launch {
     fun closeIslandThen(action: () -> Unit) {
         closeIsland()
         reopenScope.launch {
-            kotlinx.coroutines.delay(220)
+            kotlinx.coroutines.delay(380)
             action()
         }
     }
@@ -8530,7 +8472,7 @@ updScope.launch {
                         if (hadNav) {
                             navClosing = true
                             reopenScope.launch {
-                                kotlinx.coroutines.delay(180)
+                                kotlinx.coroutines.delay(360)
                                 navTarget = null
                                 jumpStep = 0
                                 jumpInput = ""
@@ -8541,7 +8483,7 @@ updScope.launch {
                         if (sel != null) onClearSelection()
                         expanded = false
                         reopenScope.launch {
-                            kotlinx.coroutines.delay(300)
+                            kotlinx.coroutines.delay(360)
                             jumpStep = 0
                             jumpInput = ""
                         }
@@ -8666,7 +8608,10 @@ updScope.launch {
                             }
                             // 搜索完成后，点击对号重新打开搜索抽屉；否则进入 Dopamine 页
                             .clickable {
-                                if (searchFinished && !searchRunning) closeIslandThen { onSearch() } else onOpenDopamine()
+                                if (searchFinished || searchRunning) {
+                                    onClearSearchFinished()
+                                    onSearch()
+                                } else onOpenDopamine()
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -8679,7 +8624,7 @@ updScope.launch {
                             label = "searchOrRoot"
                         ) { mode ->
                             when (mode) {
-                                0 -> IosTwoRingLoader(size = searchIconSize, color = Color(0xFF0A84FF))
+                                0 -> IosVoiceRingLoader(size = searchIconSize, color = Color(0xFF5AC8FA))
                                 1 -> Icon(
                                     imageVector = Icons.Rounded.TaskAlt,
                                     contentDescription = "搜索",
