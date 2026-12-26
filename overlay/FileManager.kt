@@ -8236,7 +8236,7 @@ updScope.launch {
             searchPanel = false
             updatePanel = false
             fileOpPanel = false
-            moduleInstalling = false
+            onClearModuleInstalling()
             onClearSearchFinished()
             navMode = false
             navTarget = null
