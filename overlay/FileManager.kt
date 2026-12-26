@@ -7895,7 +7895,8 @@ private fun SearchProgressBar(progress: Float, modifier: Modifier = Modifier) {
 private fun IslandProgressRow(progressProvider: () -> Float) {
     val p = progressProvider().coerceIn(0f, 1f)
     Row(
-        modifier = Modifier.fillMaxWidth().height(22.dp),
+        // 和选中文件的按钮槽位同高；进度条在其中垂直居中
+        modifier = Modifier.fillMaxWidth().height(44.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SearchProgressBar(progress = p, modifier = Modifier.weight(1f))
@@ -8727,9 +8728,12 @@ updScope.launch {
         ),
         label = "islandLoaderBreath"
     )
-    // 搜索加载时：宽度不变，只向下做 iOS 弹簧延伸、隐藏分岛、放大加载环
+    // 加载时保留 40dp 大环；但进度面板展开后头部高度与选中文件一致为 42dp，
+    // 面板本身 44dp + 底部 8dp，整张展开卡片与选中文件完全同高。
+    val loaderActive = searchRunning || updateRunning || fileOpRunning || moduleInstalling || resetLoaderVisible
+    val progressPanelOpen = searchPanel || updatePanel || fileOpPanel || resetPanel
     val searchIslandHeight by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (searchRunning || updateRunning || fileOpRunning || moduleInstalling || resetLoaderVisible) 52.dp else 42.dp,
+        targetValue = if (loaderActive) (if (progressPanelOpen) 42.dp else 52.dp) else 42.dp,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f),
         label = "searchIslandHeight"
     )
