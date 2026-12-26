@@ -2416,6 +2416,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // >= 1 都走批量（多选模式只选 1 个时，selectedFile 是 null，走 else 分支会什么都不做）
     if (multi.isNotEmpty()) {
         val paths = multi.toList()
+        // 多选确认后立即清掉选中显示，避免又冒出一行选中
+        selectedFile = null
+        longPressPath = null
+        leftMultiSel = emptySet()
+        rightMultiSel = emptySet()
+        fileOpRunning = true
+        fileOpProgress = 0f
         uiScope.launch {
             withContext(Dispatchers.IO) {
                 try {
@@ -2502,14 +2509,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val opName = when (op) {
                             "delete" -> "删除"; "move" -> "移动"; "copy" -> "复制"; "unzip" -> "解压"; else -> op
                         }
-                        // 多选移动/复制也统一弹抽屉显示进度
-                        val multiShowDrawer = true
-                        if (op != "delete" && multiShowDrawer) {
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                termDrawerTitle = opName + " " + paths.size + " 项"
-                                termDrawer = opName + " " + paths.size + " 项 → " + arg + "\n"
-                            }
-                        }
+                        // 不自动弹抽屉；进度用灵动岛显示，失败先弹错误确认，点“展开”才看日志
+                        val multiLogTitle = opName + " " + paths.size + " 项"
+                        val multiLogHeader = opName + " " + paths.size + " 项 → " + arg + "\n"
                         // 复制/移动/解压：一开始就播源行消散（不用等操作完成，否则太慢）
                         if (op == "move" || op == "copy" || op == "unzip") {
                             withContext(Dispatchers.Main) { DustState.paths = DustState.paths + paths.toSet() }
@@ -2524,12 +2526,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             lines.forEach { ln ->
                                 if (ln.isNotBlank()) {
                                     sbAll.append(ln).append("\n")
-                                    // 删除不弹抽屉（撤回靠胶囊图标）—— 逐行输出也不能写，否则抽屉会被顶出来
-                                    if (op != "delete" && multiShowDrawer) {
-                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                            termDrawer = (termDrawer ?: "") + ln + "\n"
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -2537,8 +2533,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (op != "delete") {
                             // 统计失败数（输出里的 .NO 行数）
                             val failN = sbAll.lines().count { it.contains(".NO") }
-                            // 多选完成弹窗延迟一点，先让进度抽屉显示出来
-                            kotlinx.coroutines.delay(700)
+                            kotlinx.coroutines.delay(400)
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 val opLabel = when (op) { "move" -> "移动"; "copy" -> "复制"; "unzip" -> "解压"; else -> op }
                                 if (failN == 0) {
@@ -2549,23 +2544,24 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     pickConfirmSingle = true
                                     pickConfirm = (opLabel + " 已完成") to { pickConfirmSingle = false }
                                 } else {
-                                    // 有失败 → 「N 处失败」+ 取消 / 重试
-                                    pickConfirmOk = "重试"
-                                    pickConfirmAccentWord = failN.toString()
-                                    pickConfirmAccentColor = 0xFFFF3B30
+                                    // 有失败 → 先弹「错误」，取消 / 展开；展开后才打开日志抽屉
+                                    val failNames = sbAll.lines()
+                                        .filter { it.contains(".NO") }
+                                        .map { it.substringBefore(" .NO").trim() }
+                                        .filter { it.isNotEmpty() }
+                                        .distinct()
+                                    val failBody = when {
+                                        failNames.isEmpty() -> "操作失败"
+                                        failNames.size <= 3 -> "失败：" + failNames.joinToString("、")
+                                        else -> "失败：" + failNames.take(3).joinToString("、") + " 等 " + failNames.size + " 项"
+                                    }
+                                    pickConfirmOk = "展开"
+                                    pickConfirmAccentWord = null
                                     pickConfirmSingle = false
-                                    pickConfirm = (failN.toString() + " 处失败") to {
-                                        pickConfirmSingle = false
-                                        // 重试：再跑一次同一命令
-                                        uiScope.launch {
-                                            withContext(Dispatchers.IO) {
-                                                runCatching {
-                                                    ProcessBuilder(suBin(), "--mount-master", "-c", cmd)
-                                                        .redirectErrorStream(true).start().waitFor()
-                                                }
-                                            }
-                                            refreshTick += 1
-                                        }
+                                    pickConfirm = ("错误\u0001" + failBody) to {
+                                        termDrawerTitle = multiLogTitle
+                                        termDrawer = multiLogHeader + sbAll.toString()
+                                        termDrawerMinimized = false
                                     }
                                 }
                             }
@@ -2625,6 +2621,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             // 多选批量结束后：清掉单击选中/长按态，否则会残留一行看着像"自动选中一个"
             selectedFile = null
             longPressPath = null
+            fileOpProgress = 1f
+            fileOpRunning = false
             refreshTick += 1
             if (op == "delete") {
                 // 等列表刷新把行移除后再清「消散」标记；提前清会让行淡回 1，闪一下
@@ -3305,7 +3303,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         },
         onSearch = { showSearch = true },
         searchRunning = searchIslandActive,
-        searchFinished = searchReady && !showSearch,
         searchProgressProvider = { searchProgress },
         updateRunning = updateStarted,
         updateProgressProvider = { updateProgress / 100f },
@@ -4848,10 +4845,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 searchProgress = 1f
                 // 即使搜索抽屉已经被划掉，搜索完成的弹窗也要出现
                 if (deep) {
-                    pickConfirmOk = "我知道了"
+                    pickConfirmOk = "展开"
                     pickConfirmAccentWord = null
-                    pickConfirmSingle = true
-                    pickConfirm = ("搜索\u0001深度搜索已完成，找到 " + searchCount + " 个") to {}
+                    pickConfirmSingle = false
+                    pickConfirm = ("搜索\u0001深度搜索已完成，找到 " + searchCount + " 个") to { showSearch = true }
                 } else {
                     val body = if (searchCount > 0) {
                         "已找到 " + searchCount + " 个“" + queryShown + "”"
@@ -5060,7 +5057,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         for (j in 0 until assets.length()) {
                             val a = assets.getJSONObject(j)
                             if (a.optString("name").endsWith(".apk")) {
-                                apkUrl = "https://api.github.com/repos/thy6070/KernelSU-Xiaoyuer/releases/assets/" + a.optLong("id")
+                                apkUrl = a.optString("browser_download_url")
                                 break
                             }
                         }
@@ -5181,21 +5178,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clickable { updateVer = null },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(0.5.dp)
-                                .fillMaxHeight()
-                                .background(Color(0x33000000))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
                                 .clickable {
 
                     if (updateProgress < 0) {
@@ -5203,28 +5185,86 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         updateStarted = true
                         uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                             try {
-                                val conn = (java.net.URL(updateUrl).openConnection() as java.net.HttpURLConnection)
-                                conn.instanceFollowRedirects = true
-                                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15)")
-                                conn.setRequestProperty("Accept", "application/octet-stream")
-                                conn.connectTimeout = 10000
-                                conn.readTimeout = 30000
-                                val total = conn.contentLengthLong
                                 val dlDir = updCtx.getExternalFilesDir(null) ?: updCtx.cacheDir
-                                val dst = java.io.File(dlDir, "update.apk")
-                                var done = 0L
-                                conn.inputStream.use { ins ->
-                                    dst.outputStream().use { out ->
-                                        val buf = ByteArray(16384)
-                                        var n = ins.read(buf)
-                                        while (n > 0) {
-                                            out.write(buf, 0, n)
-                                            done += n
-                                            if (total > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                                updateProgress = ((done * 100) / total).toInt()
-                                            }
-                                            n = ins.read(buf)
+                                val verSafe = (updateVer ?: "update").replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                val dst = java.io.File(dlDir, "update_" + verSafe + ".apk")
+                                var done = if (dst.isFile) dst.length() else 0L
+                                var total = -1L
+                                var attempts = 0
+                                fun openUpdateConn(rangeStart: Long): java.net.HttpURLConnection {
+                                    var current = updateUrl
+                                    var redirects = 0
+                                    while (true) {
+                                        val c = (java.net.URL(current).openConnection() as java.net.HttpURLConnection)
+                                        c.instanceFollowRedirects = false
+                                        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15)")
+                                        c.setRequestProperty("Accept", "application/octet-stream")
+                                        if (rangeStart > 0) c.setRequestProperty("Range", "bytes=" + rangeStart + "-")
+                                        c.connectTimeout = 10000
+                                        c.readTimeout = 15000
+                                        c.connect()
+                                        val code = c.responseCode
+                                        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                                            val loc = c.getHeaderField("Location")
+                                            c.disconnect()
+                                            if (loc.isNullOrEmpty() || redirects >= 8) return c
+                                            current = java.net.URL(java.net.URL(current), loc).toString()
+                                            redirects += 1
+                                        } else {
+                                            return c
                                         }
+                                    }
+                                }
+                                // 网络切换/断流时不从头下：从 dst.length() 处用 Range 续传
+                                while (true) {
+                                    try {
+                                        val conn = openUpdateConn(done)
+                                        val code = conn.responseCode
+                                        if (code == 416 && done > 0) {
+                                            conn.disconnect()
+                                            dst.delete()
+                                            done = 0L
+                                            throw java.io.IOException("续传位置失效，重新开始")
+                                        }
+                                        if (code >= 400) {
+                                            conn.disconnect()
+                                            throw java.io.IOException("HTTP " + code)
+                                        }
+                                        val len = conn.contentLengthLong
+                                        val append = code == 206 && done > 0
+                                        if (!append && done > 0) {
+                                            // 服务器不支持 Range，只能从零写入
+                                            dst.delete()
+                                            done = 0L
+                                        }
+                                        total = if (append) done + len else len
+                                        if (total > 0) {
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                updateProgress = ((done * 100) / total).toInt().coerceIn(0, 100)
+                                            }
+                                        }
+                                        conn.inputStream.use { ins ->
+                                            java.io.FileOutputStream(dst, append).use { out ->
+                                                val buf = ByteArray(65536)
+                                                var n = ins.read(buf)
+                                                while (n > 0) {
+                                                    out.write(buf, 0, n)
+                                                    done += n
+                                                    if (total > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                        updateProgress = ((done * 100) / total).toInt().coerceIn(0, 100)
+                                                    }
+                                                    n = ins.read(buf)
+                                                }
+                                            }
+                                        }
+                                        if (total > 0 && dst.length() < total) {
+                                            throw java.io.IOException("下载未完成")
+                                        }
+                                        break
+                                    } catch (t: Throwable) {
+                                        attempts += 1
+                                        if (attempts > 8) throw t
+                                        kotlinx.coroutines.delay(1000L * attempts.coerceAtMost(3))
                                     }
                                 }
                                 // 下载完成：复制到 Download（版本号命名）+ 定位（不自动安装）
@@ -7621,29 +7661,18 @@ private fun DoubleHelixIndicator(size: androidx.compose.ui.unit.Dp = 30.dp, colo
  * 保持 6 个倾斜完整环叠成发光带、镜头高光和色散边缘的结构，只把光谱换成浅蓝。
  */
 @Composable
-private fun IosVoiceRingLoader(size: androidx.compose.ui.unit.Dp = 22.dp, color: Color = Color(0xFF5AC8FA)) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "iosVoiceRing")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            tween(2300, easing = androidx.compose.animation.core.LinearEasing)
-        ),
-        label = "voiceRingRotation"
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            tween(3200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "voiceRingBreath"
-    )
+private fun IosVoiceRingLoader(
+    rotationState: androidx.compose.runtime.State<Float>,
+    breathState: androidx.compose.runtime.State<Float>,
+    size: androidx.compose.ui.unit.Dp = 22.dp,
+    color: Color = Color(0xFF5AC8FA)
+) {
     androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
+        val rotation = rotationState.value
+        val breath = breathState.value
         val d = this.size.minDimension
         val c = this.center
-        val baseR = d * (0.305f + 0.012f * breath)
+        val baseR = d * (0.305f + 0.035f * breath)
         val stroke = (d * 0.066f).coerceAtLeast(1.15.dp.toPx())
         val glow = Brush.sweepGradient(
             0f to color.copy(alpha = 0.74f),
@@ -7746,7 +7775,7 @@ private fun SearchProgressBar(progress: Float, modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(shown.coerceAtLeast(0.02f))
+                .fillMaxWidth(shown.coerceIn(0f, 1f))
                 .clip(RoundedCornerShape(2.dp))
                 .background(Color(0xFF0A84FF))
         )
@@ -7919,7 +7948,6 @@ private fun ProMaxIsland(
     onAction: (String) -> Unit,
     onSearch: () -> Unit = {},
     searchRunning: Boolean = false,
-    searchFinished: Boolean = false,
     searchProgressProvider: () -> Float = { 0f },
     updateRunning: Boolean = false,
     updateProgressProvider: () -> Float = { 0f },
@@ -8539,6 +8567,25 @@ updScope.launch {
     val config = LocalConfiguration.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pillW = (config.screenWidthDp * 0.36f).dp
+    // 加载动画共享时钟：切换显隐/状态时不重置相位，避免顿一下
+    val loaderClock = androidx.compose.animation.core.rememberInfiniteTransition(label = "islandLoaderClock")
+    val loaderRotationState = loaderClock.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(2300, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "islandLoaderRotation"
+    )
+    val loaderBreathState = loaderClock.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(3200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "islandLoaderBreath"
+    )
     // 搜索加载时：宽度不变，只向下做 iOS 弹簧延伸、隐藏分岛、放大加载环
     val searchIslandHeight by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (searchRunning || updateRunning || fileOpRunning || moduleInstalling) 52.dp else 42.dp,
@@ -8708,8 +8755,8 @@ updScope.launch {
                             expanded = false
                             navClosing = false
                             onClearLongPress()
-                        } else if (searchRunning || searchFinished) {
-                            // 搜索中或搜索完成：点岛展开“进度条 / 展开”面板
+                        } else if (searchRunning) {
+                            // 搜索中：点岛展开进度条面板
                             openSearchPanel()
                         } else if (updateRunning) {
                             openUpdatePanel()
@@ -8868,7 +8915,7 @@ updScope.launch {
                             .clickable {
                                 if (moduleInstalling) {
                                     onOpenTermDrawer()
-                                } else if (searchFinished || searchRunning) {
+                                } else if (searchRunning) {
                                     openSearchPanel()
                                 } else if (updateRunning) {
                                     openUpdatePanel()
@@ -8889,7 +8936,12 @@ updScope.launch {
                             label = "searchOrRoot"
                         ) { mode ->
                             when (mode) {
-                                0 -> IosVoiceRingLoader(size = searchIconSize, color = Color(0xFF5AC8FA))
+                                0 -> IosVoiceRingLoader(
+                                    rotationState = loaderRotationState,
+                                    breathState = loaderBreathState,
+                                    size = searchIconSize,
+                                    color = Color(0xFF5AC8FA)
+                                )
                                 1 -> Icon(
                                     imageVector = Icons.Rounded.TaskAlt,
                                     contentDescription = "搜索",
@@ -8914,7 +8966,7 @@ updScope.launch {
                 }
             // 搜索信息面板：搜索中点岛显示 iOS 实时进度条，完成后显示“找到 n 个 + 展开”
             AnimatedVisibility(
-                visible = (searchPanel && (searchRunning || searchFinished)) || (updatePanel && updateRunning) || (fileOpPanel && fileOpRunning),
+                visible = (searchPanel && searchRunning) || (updatePanel && updateRunning) || (fileOpPanel && fileOpRunning),
                 enter = androidx.compose.animation.expandVertically(
                     animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.66f, stiffness = 210f),
                     expandFrom = Alignment.Bottom
@@ -8926,12 +8978,22 @@ updScope.launch {
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(pillW)
+                        .offset(y = (-8).dp)
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 0.dp,
+                                topEnd = 0.dp,
+                                bottomStart = 28.dp,
+                                bottomEnd = 28.dp
+                            )
+                        )
+                        .background(Color.Black)
                         .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null
                         ) {}
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 10.dp)
                 ) {
                     if (fileOpRunning) {
                         IslandProgressRow(progressProvider = { fileOpProgressProvider() })
@@ -8939,27 +9001,8 @@ updScope.launch {
                         IslandProgressRow(progressProvider = { updateProgressProvider() })
                     } else if (searchRunning) {
                         IslandProgressRow(progressProvider = { searchProgressProvider() })
-                    } else if (searchFinished) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFF2C2C2E))
-                                .clickable { closeIslandThen { onSearch() } },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "展开",
-                                color = Color(0xFFD1D1D6),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
                     }
                 }
-            }
-
             }
 
             // 撤回按钮：独立浮层（不放进导航栏面板，收起只收它自己）
