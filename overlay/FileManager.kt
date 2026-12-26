@@ -14618,7 +14618,7 @@ internal fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri
 // 重置（游戏清理）：只动这个应用自己，不碰真机全局。
 // 1) 停应用 → 清应用自己的 obb/data/私有目录（全部删除，不再保留 >3GB）
 // 2) 清这个游戏留下的临时标记
-// 3) 用内置 DoppId（Zygisk）只给这个应用换设备标识（android id / 广告 id 等），不动真机全局
+// 3) 无模块：用 root 直接重置安卓 ID/SSAID；不动 OAID
 internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null, progress: ((Float) -> Unit)? = null): Boolean {
     var anyFail = false
     try {
@@ -14629,7 +14629,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                     .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
             }.getOrNull() ?: label
         sink?.invoke("目标应用：" + label + "  " + pkg)
-        sink?.invoke("清理范围：该应用的 obb / Android/data / Android/media / user 0 与 user_de 私有目录，以及 Download 整个目录")
+        sink?.invoke("清理范围：该应用的内部 data/user* / user_de* / 外置卡 Android/data、obb、media / android sandbox，以及 Download 整个目录")
         // 先停应用，避免边写边删把数据写坏
         val stopOk = runCatching {
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
@@ -14639,11 +14639,17 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             "/storage/emulated/0/Android/obb/" + pkg,
             "/storage/emulated/0/Android/data/" + pkg,
             "/storage/emulated/0/Android/media/" + pkg,
-            "/data/user/0/" + pkg,
-            "/data/user_de/0/" + pkg,
+            "/storage/emulated/0/Android/sandbox/" + pkg,
+            // 所有用户/工作资料
+            "/data/user/*/" + pkg,
+            "/data/user_de/*/" + pkg,
+            // 外置 SD 卡/其他存储卷
+            "/storage/*/Android/data/" + pkg,
+            "/storage/*/Android/obb/" + pkg,
+            "/storage/*/Android/media/" + pkg,
             "/storage/emulated/0/Download"
         )
-        val cmd = "for D in " + dirs.joinToString(" ") { "'" + it + "'" } + "; do " +
+        val cmd = "for D in " + dirs.joinToString(" ") { if (it.contains("*")) it else "'" + it + "'" } + "; do " +
             "if [ -d \"\$D\" ]; then " +
             "for IT in \"\$D\"/* \"\$D\"/.[!.]*; do " +
             "[ -e \"\$IT\" ] || continue; " +
