@@ -5,6 +5,11 @@
   "desc": "Zygisk 注入框架（已内置则无需安装）"
  },
  {
+  "repo": "Seyud/device_faker",
+  "name": "Device Faker",
+  "desc": "Zygisk 机型伪装，按应用自定义配置"
+ },
+ {
   "repo": "LSPosed/LSPosed",
   "name": "LSPosed",
   "desc": "Xposed 框架（自动选 zygisk 版）"
