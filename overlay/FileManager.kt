@@ -1065,17 +1065,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 resetLineSink = { line -> termDrawer = (termDrawer ?: "") + line + "\n" }
                 uiScope.launch {
                     kotlinx.coroutines.delay(500)
-                    // 开始前检测必要模块，没有就弹「失败 / 没有安装必要模块」
-                    val installed = withContext(Dispatchers.IO) { fakedeviceInstalled() }
-                    if (!installed) {
-                        termDrawerConfirm = null
-                        showMissingModuleDialog()
-                        return@launch
-                    }
+                    // 直接用 root 清理并重置安卓 ID/SSAID，不依赖模块
+                    idResetRunning = true
+                    idResetProgress = 0f
                     // 直接执行清理（不经过列表 action，也不需要重新读应用列表）
                     val appsNow = runCatching { suAppsGlobal }.getOrNull() ?: emptyList()
                     val resetOk = withContext(Dispatchers.IO) {
-                        runCatching { performGameReset(appCtx, label, appsNow, resetLineSink) }.getOrDefault(false)
+                        runCatching {
+                            performGameReset(appCtx, label, appsNow, resetLineSink) { p ->
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    idResetProgress = p.coerceIn(0f, 1f)
+                                }
+                            }
+                        }.getOrDefault(false)
                     }
                     // 等输出稳定：连续 1.2s 没有新行才算结束（清理一般 2-5s）
                     var lastLen = -1
@@ -1094,6 +1096,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                     }
                     resetLineSink = null
+                    idResetProgress = 1f
+                    idResetRunning = false
                     termDrawer = (termDrawer ?: "") + (if (resetOk) "重置 " + label + " .OK\n已完成 .OK\n" else "重置 " + label + " .NO\n已完成 .NO\n")
                     // 把每一项的成败落到操作日志（.OK / .NO 计数 + 完整输出）
                     runCatching {
@@ -4044,6 +4048,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         if (longPressFromRight) rightPath = p6 else leftPath = p6
                         refreshTick += 1
                     },
+                    "重置" to {
+                        val labelTmp = appMenuLabel
+                        appMenuPkg = null
+                        runResetFor(labelTmp)
+                    },
                     "分享" to {
                         val pkgTmp = amPkg
                         val labelTmp = appMenuLabel
@@ -5856,47 +5865,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                                 "包名：" + pkg.ifBlank { "未找到" } + "\n" +
                                                                 "安卓 ID：" + rootAid.ifBlank { "读取失败（root 未授权或系统不允许）" } + "\n" +
                                                                 "SSAID：" + aid.ifBlank { "读取失败（需要 root / ABX 工具）" }
-                                                            pickConfirmOk = "重置"
+                                                            pickConfirmOk = "好"
                                                             pickConfirmAccentWord = null
-                                                            pickConfirmSingle = false
+                                                            pickConfirmSingle = true
                                                             pickConfirm = ("应用信息\u0001" + body) to {
-                                                                uiScope.launch {
-                                                                    idResetRunning = true
-                                                                    idResetProgress = 0f
-                                                                    termDrawerTitle = "重置 ID"
-                                                                    termDrawer = "准备重置安卓 ID 和 SSAID…\n"
-                                                                    termDrawerMinimized = false
-                                                                    termDrawerConfirm = null
-                                                                    val before = termDrawer
-                                                                    val toDrawer: (String) -> Unit = { line ->
-                                                                        kotlinx.coroutines.runBlocking {
-                                                                            withContext(Dispatchers.Main) {
-                                                                                termDrawer = (termDrawer ?: "") + line + "\n"
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    val toProgress: (Float) -> Unit = { p ->
-                                                                        kotlinx.coroutines.runBlocking {
-                                                                            withContext(Dispatchers.Main) {
-                                                                                idResetProgress = p.coerceIn(0f, 1f)
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    try {
-                                                                        val result = withContext(Dispatchers.IO) {
-                                                                            runCatching {
-                                                                                resetAndroidAndSsaid(appCtx, pkg, toDrawer, toProgress)
-                                                                            }.getOrDefault("重置失败\n结果: .NO\n")
-                                                                        }
-                                                                        // 异常时日志回调没发出，这里兜底补结果
-                                                                        if (termDrawer == before) {
-                                                                            termDrawer = (termDrawer ?: "") + result
-                                                                        }
-                                                                    } finally {
-                                                                        // 即使已离开日志抽屉，重置期间岛上的加载动画也一直保留
-                                                                        idResetRunning = false
-                                                                    }
-                                                                }
+                                                                pickConfirmSingle = false
                                                             }
                                                         }
                                                     }
@@ -6392,6 +6365,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val tt = pickConfirm?.first ?: ""
                         // 搜索完成/没有找到内容 用单按钮（蓝色「好」单独一行，没有取消）
                         tt == "搜索完成" || tt == "没有找到内容" ||
+                            (pickConfirmSingle && tt.startsWith("应用信息\u0001")) ||
                             (pickConfirmSingle && tt.startsWith("搜索\u0001")) ||
                             (pickConfirmSingle && (tt.contains("失败没有安装必要模块") ||
                                 tt.endsWith("已完成") || tt.startsWith("已完成\u0001")))
@@ -14645,7 +14619,7 @@ internal fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri
 // 1) 停应用 → 清应用自己的 obb/data/私有目录（>3GB 的资源保留）
 // 2) 清这个游戏留下的临时标记
 // 3) 用内置 DoppId（Zygisk）只给这个应用换设备标识（android id / 广告 id 等），不动真机全局
-internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null): Boolean {
+internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null, progress: ((Float) -> Unit)? = null): Boolean {
     var anyFail = false
     try {
         val pkg = apps.firstOrNull { it.label == label }?.pkg
@@ -14691,69 +14665,23 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
             sink?.invoke(it)
         }
         pr.waitFor()
-        // 设备标识由外部模块（fakedevice 里的 DoppId 引擎）按应用更换，不动真机全局
-        val cliExists = runCatching {
-            val pr = Runtime.getRuntime().exec(arrayOf(suBin(), "-c",
-                "ls /data/adb/modules/yh_faker/cli /data/adb/modules_update/yh_faker/cli 2>/dev/null | head -1"))
-            val o = pr.inputStream.bufferedReader().readText().trim()
-            pr.waitFor()
-            o.isNotEmpty()
+        // 无模块：用 root 直接重置目标应用 SSAID 和当前安卓 ID
+        val idsOk = runCatching {
+            val out = resetAndroidAndSsaid(
+                ctx, pkg,
+                onLog = { line -> sink?.invoke(line) },
+                onProgress = { p -> progress?.invoke(0.35f + 0.65f * p.coerceIn(0f, 1f)) }
+            )
+            out.contains("结果: .OK")
         }.getOrDefault(false)
-        if (!cliExists) {
-            sink?.invoke("未检测到设备标识模块，跳过标识更换")
-        } else {
-            val adId = java.util.UUID.randomUUID().toString().lowercase()
-            val appSetId = java.util.UUID.randomUUID().toString().lowercase()
-            val wvRnd = java.security.SecureRandom()
-            val wvBytes = ByteArray(32).also { wvRnd.nextBytes(it) }
-            val widevineId = wvBytes.joinToString("") { "%02x".format(it) }
-            val cmd2 = "CLI=\$(ls /data/adb/modules/yh_faker/cli /data/adb/modules_update/yh_faker/cli 2>/dev/null | head -1); " +
-                "[ -n \"\$CLI\" ] || { echo '模块 cli 未找到 .NO'; exit 0; }; " +
-                "sh \"\$CLI\" enable " + shq(pkg) + " 2>&1; " +
-                "sh \"\$CLI\" renew " + shq(pkg) + " 2>&1; " +
-                "sh \"\$CLI\" set advertising_id=" + adId + " 2>&1; " +
-                "sh \"\$CLI\" set app_set_id=" + appSetId + " 2>&1; " +
-                "sh \"\$CLI\" set widevine_id=" + widevineId + " 2>&1; " +
-                "sh \"\$CLI\" show " + shq(pkg) + " 2>&1; " +
-                "true"
-            sink?.invoke("新广告 ID：" + adId)
-            sink?.invoke("新 App Set ID：" + appSetId)
-            sink?.invoke("新 Widevine ID：" + widevineId)
-            val pr2 = Runtime.getRuntime().exec(arrayOf(suBin(), "-c", cmd2))
-            var aidLine = ""
-            pr2.inputStream.bufferedReader().forEachLine { line ->
-                val l = line.trim()
-                when {
-                    l.startsWith("android_id=") -> {
-                        aidLine = l.substringAfter("=")
-                        sink?.invoke("新 Android ID：" + aidLine + " .OK")
-                    }
-                    l.startsWith("advertising_id=") -> {
-                        sink?.invoke("新广告 ID：" + l.substringAfter("=") + " .OK")
-                    }
-                    l.startsWith("app_set_id=") -> {
-                        sink?.invoke("新 App Set ID：" + l.substringAfter("=") + " .OK")
-                    }
-                    l.startsWith("widevine_id=") -> {
-                        sink?.invoke("新 Widevine ID：" + l.substringAfter("=") + " .OK")
-                    }
-                    l.contains("is now a target", true) -> sink?.invoke("设为模块目标应用 .OK")
-                    l.contains("not installed for user 0", true) -> sink?.invoke("目标应用未安装（配置已保存） .OK")
-                    l.contains("reboot", true) -> { /* 统一在结尾提示 */ }
-                    l.isEmpty() -> {}
-                    l.contains("error", true) || l.contains("could not", true) -> sink?.invoke(l + " .NO")
-                    else -> sink?.invoke(l)
-                }
-            }
-            pr2.waitFor()
-            sink?.invoke("设备标识已更换" + (if (aidLine.isNotEmpty()) "（新 Android ID " + aidLine + "）" else "") + (if (aidLine.isNotEmpty()) " .OK" else " .NO"))
-        }
+        if (!idsOk) anyFail = true
+        progress?.invoke(1f)
         // 改完 force-stop 一次，下次启动读新值
         val stopOk2 = runCatching {
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
         }.getOrDefault(false)
         sink?.invoke("重启该应用（让广告 ID 生效）" + (if (stopOk2) " .OK" else " .NO"))
-        sink?.invoke("作用范围：Android ID 仅该应用；广告 ID / App Set ID / Widevine ID 是模块设备级（重置过的目标应用共用）；其他应用/系统不受影响")
+        sink?.invoke("作用范围：清理该应用数据；同时用 root 重置安卓 ID 和 SSAID（不使用模块，不改 OAID）")
         val resetOk = !anyFail && stopOk2
         sink?.invoke("清理" + (if (resetOk) "完成 .OK" else "失败 .NO") + "（Android ID 需重启手机后生效）")
         return resetOk
