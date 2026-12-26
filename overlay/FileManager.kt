@@ -14629,7 +14629,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                     .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
             }.getOrNull() ?: label
         sink?.invoke("目标应用：" + label + "  " + pkg)
-        sink?.invoke("清理范围：该应用的 obb / Android/data / 私有目录，以及 /storage/emulated/0/Download 整个目录")
+        sink?.invoke("清理范围：该应用的 obb / Android/data / Android/media / user 0 与 user_de 私有目录，以及 Download 整个目录")
         // 先停应用，避免边写边删把数据写坏
         val stopOk = runCatching {
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
@@ -14638,7 +14638,9 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val dirs = listOf(
             "/storage/emulated/0/Android/obb/" + pkg,
             "/storage/emulated/0/Android/data/" + pkg,
+            "/storage/emulated/0/Android/media/" + pkg,
             "/data/user/0/" + pkg,
+            "/data/user_de/0/" + pkg,
             "/storage/emulated/0/Download"
         )
         val cmd = "for D in " + dirs.joinToString(" ") { "'" + it + "'" } + "; do " +
