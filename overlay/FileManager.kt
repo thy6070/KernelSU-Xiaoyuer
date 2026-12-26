@@ -3310,7 +3310,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         fileOpRunning = fileOpRunning,
         fileOpProgressProvider = { fileOpProgress },
         moduleInstalling = moduleInstalling,
-        idResetRunning = idResetRunning,
+        // 和搜索一致：抽屉打开时不显示岛加载，离开抽屉后才显示
+        idResetRunning = idResetRunning && (termDrawer == null || termDrawerMinimized),
         onOpenTermDrawer = { termDrawerMinimized = false },
         onClearModuleInstalling = { moduleInstalling = false },
         onClearSearchFinished = { searchReady = false },
