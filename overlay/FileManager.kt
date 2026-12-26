@@ -413,9 +413,9 @@ data class SuApp(val pkg: String, val label: String, val uid: Int, val allowed: 
 
 data class FsEntry(val name: String, val isDir: Boolean, val sizeText: String = "", val timeText: String = "")
 
-// iOS 弹窗颜色：不透明、非纯白、非灰的浅暖白
+// 弹窗颜色：恢复原来的纯白
 private val IosAlertCardColor: androidx.compose.ui.graphics.Color =
-    androidx.compose.ui.graphics.Color(0xFFF9F9FB)
+    androidx.compose.ui.graphics.Color.White
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -585,8 +585,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { /* 必须验证，不能点外面关闭 */ },
             properties = androidx.compose.ui.window.DialogProperties(
-                dismissOnClickOutside = false,
-                dismissOnBackPress = false,
+                dismissOnClickOutside = true,
+                dismissOnBackPress = true,
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false
             )
@@ -860,9 +860,13 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var searching by remember { mutableStateOf(false) }
     var searchDone by remember { mutableStateOf(false) }
     var searchReady by remember { mutableStateOf(false) }
+    var searchProgress by remember { mutableStateOf(0f) }
     var searchIslandActive by remember { mutableStateOf(false) }
     var searchDeep by remember { mutableStateOf(false) }
     var searchCount by remember { mutableStateOf(0) }
+    var updateVer by remember { mutableStateOf<String?>(null) }
+    var updateUrl by remember { mutableStateOf("") }
+    var updateProgress by remember { mutableStateOf(-1) }
     var leftMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var rightMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var longPressPath by remember { mutableStateOf<String?>(null) }
@@ -2136,12 +2140,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 targetVps.add(ZipView.makePath(srcZip, ti))
             }
         }
-        val showDrawer = arcSrcs.size > 1
+        val showDrawer = true
+        val archiveLogTitle = if (op == "delete") "删除压缩包条目" else "移动压缩包条目"
+        val archiveLogHeader = (if (op == "delete") "删除：" else "移动：") + arcSrcs.size + " 项\n"
         uiScope.launch {
-            if (showDrawer) {
-                termDrawerTitle = if (op == "delete") "删除压缩包条目" else "移动压缩包条目"
-                termDrawer = (if (op == "delete") "删除：" else "移动：") + arcSrcs.size + " 项\n"
-            }
             withContext(Dispatchers.Main) { DustState.paths = DustState.paths + arcSrcs.toSet() }
             var ok = true
             var msg = ""
@@ -2287,10 +2289,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     FileLocate.tick += 1
                 }
                 val doneLabel = when (op) { "delete" -> "已删除"; "rename" -> "已重命名"; else -> "已移动" }
-                if (showDrawer) {
-                    termDrawer = (termDrawer ?: "") + doneLabel + " " + arcSrcs.size + " 项 .OK\n"
-                    termDrawerConfirm = { termDrawerConfirm = null }
-                }
                 showIosToast(doneLabel)
                 refreshTick += 1
                 pendingUndo = null
@@ -2305,7 +2303,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     DustState.paths = DustState.paths - arcSrcs.toSet()
                 }
                 if (showDrawer) {
-                    termDrawer = (termDrawer ?: "") + (msg.ifBlank { "操作失败" }) + "\n"
+                    termDrawerTitle = archiveLogTitle
+                    termDrawer = archiveLogHeader + (msg.ifBlank { "操作失败" }) + "\n"
                     termDrawerConfirm = { termDrawerConfirm = null }
                 }
                 showIosToast(msg.ifBlank { "操作失败" })
@@ -2329,11 +2328,8 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ZipView.makePath(zipP, if (cleanInner.isEmpty()) n else "$cleanInner/$n")
         }
         val showDrawer = srcs.size > 1
+        val archiveAddHeader = "添加到压缩包：" + zipP + "\n"
         uiScope.launch {
-            if (showDrawer) {
-                termDrawerTitle = "添加到压缩包"
-                termDrawer = "添加到压缩包：" + zipP + "\n"
-            }
             if (op == "move" || op == "copy") {
                 withContext(Dispatchers.Main) { DustState.paths = DustState.paths + srcs.toSet() }
             }
@@ -2344,7 +2340,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 withContext(Dispatchers.IO) { addSourcesToArchive(zipP, innerP, staged.sources, appCtx.cacheDir) }
             }
             runCatching { staged?.tempDir?.deleteRecursively() }
-            if (showDrawer) termDrawer = (termDrawer ?: "") + result + "\n"
             if (result.startsWith("已添加")) {
                 val listingAfter = withContext(Dispatchers.IO) { readArchiveListing(zipP) }
                 ZipView.entries = listingAfter.entries
@@ -2398,6 +2393,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 }
             } else {
                 withContext(Dispatchers.Main) { DustState.paths = DustState.paths - srcs.toSet() }
+                if (showDrawer) {
+                    termDrawerTitle = "添加到压缩包"
+                    termDrawer = archiveAddHeader + result + "\n"
+                    termDrawerConfirm = { termDrawerConfirm = null }
+                }
                 showIosToast(if (showDrawer) "添加失败" else result)
             }
             leftMultiSel = emptySet()
@@ -2693,6 +2693,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         else -> ""
                     }
                     var ok = true
+                    val opLog = StringBuilder()
                     if (cmd.isNotEmpty()) {
                         if (op == "delete") {
                             // 备份已在 delete 命令里合并完成，这里不再单独启动 su
@@ -2725,15 +2726,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     o == "D"
                                 }.getOrDefault(false)
                             }
-                            showDrawer = srcIsDir && total > 0
+                            showDrawer = true
                             if (showDrawer) {
-                                val baseText = (if (op == "move") "移动：" else "复制：") + srcPath + "\n" +
+                                opLog.append((if (op == "move") "移动：" else "复制：") + srcPath + "\n" +
                                     "目标：" + arg + "\n" +
-                                    "共 " + total + " 项\n"
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    termDrawerTitle = name
-                                    termDrawer = baseText
-                                }
+                                    "共 " + total + " 项\n")
                             }
                         }
                         if (op == "unzip") {
@@ -2747,12 +2744,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     o.toIntOrNull() ?: -1
                                 }.getOrDefault(-1)
                             }
-                            showDrawer = entryCount != 1
+                            showDrawer = true
                             if (showDrawer) {
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    termDrawerTitle = name
-                                    termDrawer = "解压：" + srcPath + " → " + arg + "\n"
-                                }
+                                opLog.append("解压：" + srcPath + " → " + arg + "\n")
                             }
                         }
                         // delete 不能带 --mount-master：那个命名空间里看不到 App 私有目录（files/回收站），
@@ -2768,11 +2762,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 lines.forEach { ln ->
                                     if (ln.isNotBlank()) {
                                         sbTxt.append(ln).append("\n")
-                                        if (showDrawer) {
-                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                termDrawer = (termDrawer ?: "") + ln + "\n"
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -2784,6 +2773,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         }
                         ok = true
                         if (op == "install") ok = txt.contains("Success")
+                        if (op == "unzip") ok = proc.exitValue() == 0
+                        if (op == "unzip" && !ok && showDrawer) {
+                            val failLog = opLog.toString() + txt
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                termDrawerTitle = name
+                                termDrawer = failLog
+                                termDrawerConfirm = { termDrawerConfirm = null }
+                            }
+                        }
+                        if (op == "delete") {
+                            val stillThere = withContext(Dispatchers.IO) {
+                                runCatching { suNow("test -e " + q(srcPath) + " && echo __XY_EXISTS__", 12000L).contains("__XY_EXISTS__") }.getOrDefault(false)
+                            }
+                            if (stillThere) {
+                                ok = false
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    termDrawerTitle = name
+                                    termDrawer = "删除：" + srcPath + "\n删除失败 .NO\n已完成 .NO\n"
+                                    termDrawerConfirm = { termDrawerConfirm = null }
+                                }
+                            }
+                        }
                         if (isMoveLike) {
                             // 校验目标是否存在（大目录用 find 统计条目数）
                             val verifyCmd = "if [ -e " + q(dstPath) + " ]; then " +
@@ -2795,16 +2806,15 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             vr.waitFor()
                             val arrived = !vOut.contains("MISSING")
                             pollJob?.cancel()
-                            if (showDrawer) {
+                            if (!arrived) ok = false
+                            if (!arrived && showDrawer) {
+                                val failLog = opLog.toString() + txt + "目标不存在 .NO\n已完成 .NO\n"
                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    val baseText = termDrawer?.substringBefore("进度：") ?: ""
-                                    termDrawer = baseText + (if (arrived) vOut + " .OK\n" else "目标不存在 .NO\n") +
-                                        (if (op == "move") "移动完成 .OK\n" else "复制完成 .OK\n") +
-                                        "已完成 " + (if (arrived) ".OK\n" else ".NO\n")
+                                    termDrawerTitle = name
+                                    termDrawer = failLog
                                     termDrawerConfirm = { termDrawerConfirm = null }
                                 }
                             }
-                            if (!arrived) ok = false
                         }
                         when (op) {
                             "delete" -> pendingUndo = UndoOp("delete", listOf(srcPath))
@@ -3278,6 +3288,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         onSearch = { showSearch = true },
         searchRunning = searchIslandActive,
         searchFinished = searchReady && !showSearch,
+        searchCount = searchCount,
+        searchProgress = searchProgress,
+        updateRunning = updateProgress >= 0,
+        updateProgress = updateProgress,
         onClearSearchFinished = { searchReady = false },
         fromRight = longPressFromRight,
         onArchiveEnter = {
@@ -3543,7 +3557,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
                 Text(
                     "压缩包密码",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -3650,7 +3664,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
                 Text(
                     text = "重命名",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -3817,7 +3831,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             ) {
                 Text(
                     text = "隐藏目录",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -4454,16 +4468,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                     listOf(dstDir0.trimEnd('/') + "/" + t.nm)
                                 }
                             }.toSet()
-                            val showDrawer0 = true
+                            val batchLogHeader = "解压：" + targets.size + " 项\n" +
+                                "源压缩包：" + targets.map { it.zipP }.distinct().joinToString(", ") + "\n" +
+                                "目标目录：" + dstDir0 + "\n"
                             ctxMenuPath = null
                             uiScope.launch {
-                                if (showDrawer0) {
-                                    termDrawerTitle = "解压 " + targets.size + " 项"
-                                    termDrawerIcon = null
-                                    termDrawer = "解压：" + targets.size + " 项\n" +
-                                        "源压缩包：" + targets.map { it.zipP }.distinct().joinToString(", ") + "\n" +
-                                        "目标目录：" + dstDir0 + "\n"
-                                }
                                 DustState.paths = DustState.paths + srcDust0
                                 suspend fun finishDust0(success: Boolean) {
                                     val cond = (if (success) dstTop0 else emptySet()) + srcDust0
@@ -4510,24 +4519,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                     runCatching { suNow(batchCmd(pwd0), 120000L) }.getOrDefault("")
                                                 }
                                                 needPwd0 = out0.contains("password", true) || out0.contains("incorrect", true)
-                                                out0.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
-                                                    termDrawer = (termDrawer ?: "") + ln + "\n"
+                                                if (xyrcOf(out0) != 0) {
+                                                    termDrawerTitle = "解压 " + targets.size + " 项"
+                                                    termDrawerIcon = null
+                                                    termDrawer = batchLogHeader + out0.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.joinToString("\n") + "\n解压失败/密码错误 .NO\n已完成 .NO\n"
+                                                    termDrawerConfirm = { termDrawerConfirm = null }
                                                 }
-                                                termDrawer = (termDrawer ?: "") + (if (xyrcOf(out0) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败/密码错误 .NO\n已完成 .NO\n")
-                                                termDrawerConfirm = { termDrawerConfirm = null }
                                                 finishDust0(xyrcOf(out0) == 0)
                                             }
                                         }
                                     }
-                                    termDrawer = (termDrawer ?: "") + "该压缩包需要密码\n"
                                     finishDust0(false)
                                     return@launch
                                 }
-                                out0.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
-                                    termDrawer = (termDrawer ?: "") + ln + "\n"
+                                if (xyrcOf(out0) != 0) {
+                                    termDrawerTitle = "解压 " + targets.size + " 项"
+                                    termDrawerIcon = null
+                                    termDrawer = batchLogHeader + out0.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.joinToString("\n") + "\n解压失败 .NO\n已完成 .NO\n"
+                                    termDrawerConfirm = { termDrawerConfirm = null }
                                 }
-                                termDrawer = (termDrawer ?: "") + (if (xyrcOf(out0) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
-                                termDrawerConfirm = { termDrawerConfirm = null }
                                 finishDust0(xyrcOf(out0) == 0)
                             }
                             return@cmZip
@@ -4543,8 +4553,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         } else listOf(inner)
                         val extractCount = rels.size.coerceAtLeast(1)
                         // 和普通列表解压同一规则：只有 1 条不展开抽屉，>1 才展开
-                        val showDrawer = extractCount > 1
+                        val showDrawer = true
                         val dstDir = otherDir
+                        val extractLogHeader = "解压：" + nm + (if (isDirE) "/（整个目录）" else "") + "\n" +
+                            "源压缩包：" + zipP + "\n" +
+                            "目标目录：" + dstDir + "\n"
                         // 目标行（另一侧）会新出现的顶层路径，用于凝聚动画；
                         // 单文件解压用 -j 只取出文件本身，不再重建它原来的父文件夹
                         val dstTop = if (isDirE) {
@@ -4556,13 +4569,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val srcDust = setOf(vp)
                         ctxMenuPath = null
                         uiScope.launch {
-                            if (showDrawer) {
-                                termDrawerTitle = nm
-                                termDrawerIcon = null
-                                termDrawer = "解压：" + nm + (if (isDirE) "/（整个目录）" else "") + "\n" +
-                                    "源压缩包：" + zipP + "\n" +
-                                    "目标目录：" + dstDir + "\n"
-                            }
                             // 源行消散；完成后源行和对面目标行一起凝聚（和普通列表解压一致）
                             DustState.paths = DustState.paths + srcDust
                             suspend fun finishDust(success: Boolean) {
@@ -4615,26 +4621,25 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 }.getOrDefault("")
                                             }
                                             needPwd = out.contains("password", true) || out.contains("incorrect", true)
-                                            if (showDrawer) {
-                                                out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
-                                                    termDrawer = (termDrawer ?: "") + ln + "\n"
-                                                }
-                                                termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败/密码错误 .NO\n已完成 .NO\n")
+                                            if (showDrawer && xyrcOf(out) != 0) {
+                                                termDrawerTitle = nm
+                                                termDrawerIcon = null
+                                                val failLog = extractLogHeader + out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.joinToString("\n") + "\n解压失败/密码错误 .NO\n已完成 .NO\n"
+                                                termDrawer = failLog
                                                 termDrawerConfirm = { termDrawerConfirm = null }
                                             }
                                             finishDust(xyrcOf(out) == 0)
                                         }
                                     }
                                 }
-                                if (showDrawer) termDrawer = (termDrawer ?: "") + "该压缩包需要密码\n"
                                 finishDust(false)
                                 return@launch
                             }
-                            if (showDrawer) {
-                                out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.forEach { ln ->
-                                    termDrawer = (termDrawer ?: "") + ln + "\n"
-                                }
-                                termDrawer = (termDrawer ?: "") + (if (xyrcOf(out) == 0) "解压完成 .OK\n已完成 .OK\n" else "解压失败 .NO\n已完成 .NO\n")
+                            if (showDrawer && xyrcOf(out) != 0) {
+                                termDrawerTitle = nm
+                                termDrawerIcon = null
+                                val failLog = extractLogHeader + out.lines().filter { it.isNotBlank() && !it.trim().startsWith("__XYRC=") }.joinToString("\n") + "\n解压失败 .NO\n已完成 .NO\n"
+                                termDrawer = failLog
                                 termDrawerConfirm = { termDrawerConfirm = null }
                             }
                             finishDust(xyrcOf(out) == 0)
@@ -4747,12 +4752,24 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         kotlinx.coroutines.delay(220)
         if (!showSearch && searching) searchIslandActive = true
     }
+    // 搜索期间实时推进进度条：先快后慢逼近 95%，真正结束时再补到 100%
+    androidx.compose.runtime.LaunchedEffect(searching) {
+        if (!searching) return@LaunchedEffect
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        while (searching) {
+            val seconds = (android.os.SystemClock.uptimeMillis() - startedAt) / 1000f
+            val target = 0.95f * (1f - kotlin.math.exp(-seconds / 2.2f))
+            if (target > searchProgress) searchProgress = target
+            kotlinx.coroutines.delay(80)
+        }
+    }
     // ===== 搜索文件 =====
     fun startSearch(deep: Boolean) {
         if (searchQ.isNotBlank() && !searching) {
             val queryShown = searchQ
             searching = true
             searchReady = false
+            searchProgress = 0f
             // 搜索时抽屉保持打开；用户划掉抽屉后，灵动岛才显示后台加载动画
             searchDone = false
             searchDeep = deep
@@ -4792,16 +4809,23 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 searching = false
                 searchDone = true
                 searchReady = true
-                if (showSearch) {
-                val body = if (searchCount > 0) {
-                    "已找到 " + searchCount + " 个“" + queryShown + "”"
+                searchProgress = 1f
+                // 即使搜索抽屉已经被划掉，搜索完成的弹窗也要出现
+                if (deep) {
+                    pickConfirmOk = "我知道了"
+                    pickConfirmAccentWord = null
+                    pickConfirmSingle = true
+                    pickConfirm = ("搜索\u0001深度搜索已完成，找到 " + searchCount + " 个") to {}
                 } else {
-                    "没有找到文件，是否深度寻找？"
-                }
-                pickConfirmOk = "继续"
-                pickConfirmAccentWord = null
-                pickConfirmSingle = false
-                pickConfirm = ("搜索\u0001" + body) to { startSearch(true) }
+                    val body = if (searchCount > 0) {
+                        "已找到 " + searchCount + " 个“" + queryShown + "”"
+                    } else {
+                        "没有找到文件，是否深度寻找？"
+                    }
+                    pickConfirmOk = "继续"
+                    pickConfirmAccentWord = null
+                    pickConfirmSingle = false
+                    pickConfirm = ("搜索\u0001" + body) to { startSearch(true) }
                 }
             }
         }
@@ -4972,9 +4996,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         }
     }
     // ===== 云更新 =====
-    var updateVer by remember { mutableStateOf<String?>(null) }
-    var updateUrl by remember { mutableStateOf("") }
-    var updateProgress by remember { mutableStateOf(-1) }
     val updCtx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -5021,7 +5042,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             } catch (t: Throwable) {}
         }
     }
-    if (updateVer != null) {
+    if (updateVer != null && updateProgress < 0) {
         // 苹果 AlertDialog：标题/分割线/内容/实线进度条/蓝字按钮
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { if (updateProgress < 0) updateVer = null },
@@ -5039,11 +5060,21 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 upPop.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             }
             androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxSize().background(Color(0x33000000)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x33000000))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { if (updateProgress < 0) updateVer = null },
                 contentAlignment = Alignment.Center
             ) {
             Column(
                 modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) {}
                     .width(240.dp)
                     .then(
                         if (upPop.value < 0.995f) Modifier.blur(((1f - upPop.value) * 30f).coerceIn(0f, 4f).dp)
@@ -5062,7 +5093,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 // 内容：只保留「发现新版本」（删掉「提示」标题和版本号小字）
                 Text(
                     text = "发现新版本",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -5070,7 +5101,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                 )
                 Text(
                     text = "新版本 " + (updateVer ?: ""),
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
                     fontSize = 13.sp,
                     color = Color(0xFF3C3C43),
                     textAlign = TextAlign.Center
@@ -5178,6 +5209,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                             } catch (t: Throwable) {
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                                     updateProgress = -1
+                                    updateVer = null
                                     runMessage = "下载失败: " + t
                                 }
                             }
@@ -6144,6 +6176,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .offset(y = 8.dp)
                         .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -6169,7 +6202,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                            .padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
                         fontSize = 13.sp,
                         color = Color(0xFF3C3C43),
                         textAlign = TextAlign.Center
@@ -6188,6 +6221,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val tt = pickConfirm?.first ?: ""
                         // 搜索完成/没有找到内容 用单按钮（蓝色「好」单独一行，没有取消）
                         tt == "搜索完成" || tt == "没有找到内容" ||
+                            (pickConfirmSingle && tt == "搜索") ||
                             (pickConfirmSingle && (tt.contains("失败没有安装必要模块") ||
                                 tt.endsWith("已完成") || tt.startsWith("已完成\u0001")))
                     }
@@ -6978,7 +7012,7 @@ private fun RebootMenuDialog(
             ) {
                 Text(
                     "重启至？",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -7570,26 +7604,16 @@ private fun IosVoiceRingLoader(size: androidx.compose.ui.unit.Dp = 22.dp, color:
             center = c
         )
         rotate(rotation * 0.16f, c) {
-            // halo behind the ribbon
-            for (k in 0 until 6) {
-                val lean = 0.18f + 0.70f * ((k * 0.618f) % 1f)
-                val dir = (k * 67f) % 360f + (if (k % 2 == 0) rotation * 0.32f else -rotation * 0.22f)
-                val rr = baseR * (1f + 0.024f * (k - 2.5f))
-                val sy = kotlin.math.cos(lean).coerceAtLeast(0.45f)
-                rotate(dir, c) {
-                    scale(1f, sy, pivot = c) {
-                        drawCircle(
-                            color = color.copy(alpha = 0.055f),
-                            radius = rr,
-                            center = c,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = stroke * 4.2f,
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round
-                            )
-                        )
-                    }
-                }
-            }
+            // single soft halo; per-loop halos made it blurry
+            drawCircle(
+                color = color.copy(alpha = 0.075f),
+                radius = baseR,
+                center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke * 3.6f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            )
             // six complete leaned loops: overlapping ribbons and ghost loops
             for (k in 0 until 6) {
                 val lean = 0.18f + 0.70f * ((k * 0.618f) % 1f)
@@ -7631,24 +7655,49 @@ private fun IosVoiceRingLoader(size: androidx.compose.ui.unit.Dp = 22.dp, color:
                     }
                 }
             }
+            // crisp readable primary ring on top of the overlapping ribbons
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    0f to Color(0xFFBDF6FF),
+                    0.3f to Color(0xFF63D8FF),
+                    0.55f to Color(0xFF3EB8FF),
+                    0.78f to Color(0xFF9BEFFF),
+                    1f to Color(0xFFBDF6FF),
+                    center = c
+                ),
+                radius = baseR,
+                center = c,
+                alpha = 0.96f,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke * 0.72f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            )
         }
-        // processing highlight sweeps around the rim
-        val ang = rotation * Math.PI / 180.0
-        val head = androidx.compose.ui.geometry.Offset(
-            c.x + (Math.cos(ang) * baseR).toFloat(),
-            c.y + (Math.sin(ang) * baseR).toFloat()
+    }
+}
+
+/** iOS 风格实时进度条：白色轨道，蓝色覆盖层。 */
+@Composable
+private fun SearchProgressBar(progress: Float, modifier: Modifier = Modifier) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(140, easing = androidx.compose.animation.core.LinearEasing),
+        label = "searchProgressShow"
+    )
+    Box(
+        modifier = modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0xFFF2F2F7))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(shown.coerceAtLeast(0.02f))
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFF0A84FF))
         )
-        val headR = stroke * 4.0f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.White, Color(0xFFD8FAFF), color.copy(alpha = 0.45f), color.copy(alpha = 0f)),
-                center = head,
-                radius = headR
-            ),
-            radius = headR,
-            center = head
-        )
-        drawCircle(color = Color.White, radius = stroke * 0.55f, center = head)
     }
 }
 
@@ -7801,6 +7850,10 @@ private fun ProMaxIsland(
     onSearch: () -> Unit = {},
     searchRunning: Boolean = false,
     searchFinished: Boolean = false,
+    searchCount: Int = 0,
+    searchProgress: Float = 0f,
+    updateRunning: Boolean = false,
+    updateProgress: Int = -1,
     onClearSearchFinished: () -> Unit = {},
     fromRight: Boolean = false,
     onArchiveEnter: () -> Unit,
@@ -7832,6 +7885,8 @@ private fun ProMaxIsland(
         qqAvatar = if (q.isBlank()) null else loadQqAvatar(q)
     }
     var expanded by remember { mutableStateOf(false) }
+    var searchPanel by remember { mutableStateOf(false) }
+    var updatePanel by remember { mutableStateOf(false) }
     // 只有点胶囊「撤回」图标进入时，才显示「撤回上一个事件」面板
     var undoPanelOnly by remember { mutableStateOf(false) }
     var bgModePick by remember { mutableStateOf<String?>(null) }
@@ -8103,6 +8158,8 @@ updScope.launch {
         if (selectedFile != null) {
             // 选中新文件时，先收起确认删除等步骤面板，避免两层重叠
             undoPanelOnly = false
+            searchPanel = false
+            updatePanel = false
             onClearSearchFinished()
             navMode = false
             navTarget = null
@@ -8165,6 +8222,8 @@ updScope.launch {
         // 收起时清掉撤回记录，避免下次展开还显示"撤回上一个…"
         pendingUndo = null
         undoPanelOnly = false   // 清掉「只显示撤回面板」标记，否则下次删除会自己弹出来
+        searchPanel = false
+        updatePanel = false
         onClearSearchFinished()
 
         reopenScope.launch {
@@ -8178,6 +8237,38 @@ updScope.launch {
             jumpStep = 0
             jumpInput = ""
             navClosing = false
+        }
+    }
+
+    fun openSearchPanel() {
+        reopenScope.launch {
+            updatePanel = false
+            undoPanelOnly = false
+            navClosing = false
+            navMode = false
+            navTarget = null
+            jumpStep = 0
+            jumpInput = ""
+            pendingUndo = null
+            onClearLongPress()
+            searchPanel = true
+            expanded = true
+        }
+    }
+
+    fun openUpdatePanel() {
+        reopenScope.launch {
+            searchPanel = false
+            undoPanelOnly = false
+            navClosing = false
+            navMode = false
+            navTarget = null
+            jumpStep = 0
+            jumpInput = ""
+            pendingUndo = null
+            onClearLongPress()
+            updatePanel = true
+            expanded = true
         }
     }
 
@@ -8242,6 +8333,8 @@ updScope.launch {
 
     fun openArchive() {
         reopenScope.launch {
+            searchPanel = false
+            updatePanel = false
             undoPanelOnly = false
             onClearSearchFinished()
             navClosing = true
@@ -8257,6 +8350,8 @@ updScope.launch {
     fun openNav(target: String?) {
         reopenScope.launch {
             // 打开导航/步骤面板前结束波浪并收起终端，避免波浪串到其他界面
+            searchPanel = false
+            updatePanel = false
             undoPanelOnly = false
             onClearSearchFinished()
             showWave = false
@@ -8292,7 +8387,19 @@ updScope.launch {
     }
     val ball = remember { Animatable(1f) }
     var wingIconExpanded by remember { mutableStateOf(false) }
-    val wingHidden = selectedFile != null || navMode || searchRunning
+    val wingHidden = selectedFile != null || navMode || searchRunning || updateRunning
+    LaunchedEffect(searchRunning) {
+        if (!searchRunning && searchPanel) {
+            searchPanel = false
+            expanded = false
+        }
+    }
+    LaunchedEffect(updateRunning) {
+        if (!updateRunning && updatePanel) {
+            updatePanel = false
+            expanded = false
+        }
+    }
     LaunchedEffect(wingHidden) {
         if (wingHidden) {
             ball.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 95f))
@@ -8319,15 +8426,15 @@ updScope.launch {
     val config = LocalConfiguration.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pillW = (config.screenWidthDp * 0.36f).dp
-    // 搜索加载时：主岛向下延展、隐藏分岛、双环放大
+    // 搜索加载时：宽度不变，只向下做 iOS 弹簧延伸、隐藏分岛、放大加载环
     val searchIslandHeight by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (searchRunning) 48.dp else 42.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        targetValue = if (searchRunning || updateRunning) 48.dp else 42.dp,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f),
         label = "searchIslandHeight"
     )
     val searchIconSize by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (searchRunning) 28.dp else 22.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        targetValue = if (searchRunning || updateRunning) 32.dp else 22.dp,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f),
         label = "searchIconSize"
     )
 
@@ -8359,7 +8466,7 @@ updScope.launch {
 
     val zyEase = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
     // 只有展开态用连续曲率；收起态保持原来的 RoundedCornerShape
-    val pillShape = if (expanded) SmoothCornerShape(34.dp) else RoundedCornerShape(34.dp)
+    val pillShape = if (expanded || searchRunning || updateRunning) SmoothCornerShape(34.dp) else RoundedCornerShape(34.dp)
 
 
     Box(
@@ -8400,6 +8507,9 @@ updScope.launch {
                         onOpenTerminal()
                     } else if (pendingUndo != null) {
                         // 有撤销事件：展开胶囊（只显示撤回）
+                        searchPanel = false
+                        updatePanel = false
+                        onClearSearchFinished()
                         undoPanelOnly = true
                         reopenScope.launch {
                             navMode = true
@@ -8408,6 +8518,8 @@ updScope.launch {
                             expanded = true
                         }
                     } else {
+                        searchPanel = false
+                        updatePanel = false
                         undoPanelOnly = false
                         onClearSearchFinished()
                         // 分岛点击：打开模式面板（FPS+/性能模式/执行此文件）
@@ -8459,6 +8571,24 @@ updScope.launch {
                 .combinedClickable(
                     onClick = {
                         if (terminalMode) onTermClose()
+                        if (searchPanel) {
+                            // 再点一次收起搜索面板，并清除这次搜索结果
+                            searchPanel = false
+                            expanded = false
+                            navClosing = false
+                            onClearLongPress()
+                            onClearSearchFinished()
+                        } else if (updatePanel) {
+                            updatePanel = false
+                            expanded = false
+                            navClosing = false
+                            onClearLongPress()
+                        } else if (searchRunning || searchFinished) {
+                            // 搜索中或搜索完成：点岛展开“进度条 / 展开”面板
+                            openSearchPanel()
+                        } else if (updateRunning) {
+                            openUpdatePanel()
+                        } else {
                         // 收起灵动岛就结束波浪，不让执行中的动画串到其他界面
                         showWave = false
                         // 收起时清空撤销事件
@@ -8486,6 +8616,7 @@ updScope.launch {
                             kotlinx.coroutines.delay(360)
                             jumpStep = 0
                             jumpInput = ""
+                        }
                         }
                     },
                     // 长按展开导航栏（点击只做收起/清状态）
@@ -8592,8 +8723,8 @@ updScope.launch {
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                     val searchOrRoot = when {
-                        searchRunning -> 0
-                        searchFinished -> 1
+                        searchRunning || updateRunning -> 0
+                        // 搜索完成后不再显示蓝对号，恢复原来的图标
                         !rootChecked || rootOk -> 2
                         else -> 3
                     }
@@ -8609,8 +8740,9 @@ updScope.launch {
                             // 搜索完成后，点击对号重新打开搜索抽屉；否则进入 Dopamine 页
                             .clickable {
                                 if (searchFinished || searchRunning) {
-                                    onClearSearchFinished()
-                                    onSearch()
+                                    openSearchPanel()
+                                } else if (updateRunning) {
+                                    openUpdatePanel()
                                 } else onOpenDopamine()
                             },
                         contentAlignment = Alignment.Center
@@ -8618,8 +8750,10 @@ updScope.launch {
                         androidx.compose.animation.AnimatedContent(
                             targetState = searchOrRoot,
                             transitionSpec = {
-                                (fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.6f)) togetherWith
-                                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.6f))
+                                // 与岛向下延伸/收回同一个节奏：整个过程中逐渐显隐，不在瞬间完成
+                                val ease = androidx.compose.animation.core.FastOutSlowInEasing
+                                (fadeIn(tween(420, easing = ease)) + scaleIn(tween(460, easing = ease), initialScale = 0.78f)) togetherWith
+                                    (fadeOut(tween(380, easing = ease)) + scaleOut(tween(380, easing = ease), targetScale = 0.78f))
                             },
                             label = "searchOrRoot"
                         ) { mode ->
@@ -8644,6 +8778,80 @@ updScope.launch {
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // 搜索信息面板：搜索中点岛显示 iOS 实时进度条，完成后显示“找到 n 个 + 展开”
+            AnimatedVisibility(
+                visible = (searchPanel && (searchRunning || searchFinished)) || (updatePanel && updateRunning),
+                enter = androidx.compose.animation.expandVertically(
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.66f, stiffness = 210f),
+                    expandFrom = Alignment.Bottom
+                ) + fadeIn(tween(180)),
+                exit = androidx.compose.animation.shrinkVertically(
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 240f),
+                    shrinkTowards = Alignment.Bottom
+                ) + fadeOut(tween(160))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .width(pillW)
+                        .clip(SmoothCornerShape(26.dp))
+                        .background(Color(0xFF141416))
+                        .border(0.5.dp, Color(0x33FFFFFF), SmoothCornerShape(26.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    if (updateRunning) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(22.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SearchProgressBar(
+                                progress = updateProgress / 100f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = updateProgress.coerceIn(0, 100).toString() + "%",
+                                color = Color(0xFFF2F2F7),
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else if (searchRunning) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(22.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SearchProgressBar(
+                                progress = searchProgress,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = (searchProgress * 100f).toInt().coerceIn(0, 100).toString() + "%",
+                                color = Color(0xFFF2F2F7),
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else if (searchFinished) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF2C2C2E))
+                                .clickable { closeIslandThen { onSearch() } },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "展开",
+                                color = Color(0xFFD1D1D6),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
                 }
@@ -10847,7 +11055,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             ) {
                 Text(
                     "驱动 zip 直链",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -10967,7 +11175,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             ) {
                 Text(
                     "执行文件路径",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -11083,7 +11291,7 @@ val modDir = su("grep -l '小鱼儿附属' /data/adb/modules/*/module.prop 2>/de
             ) {
                 Text(
                     "so 密钥",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -17780,7 +17988,7 @@ private fun KernelPathDialog(
             ) {
                 Text(
                     "文件路径",
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -17916,7 +18124,7 @@ fun AppConfirmDialog(
                             append(confirmTitle)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
+                    modifier = Modifier.fillMaxWidth().offset(y = 8.dp).padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 0.dp),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1C1C1E),
@@ -17936,7 +18144,7 @@ fun AppConfirmDialog(
                             append(confirmBody)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
                     fontSize = 13.sp,
                     color = Color(0xFF3C3C43),
                     textAlign = TextAlign.Center
