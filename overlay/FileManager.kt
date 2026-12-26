@@ -8767,7 +8767,8 @@ updScope.launch {
 
     val zyEase = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
     // 只有展开态用连续曲率；收起态保持原来的 RoundedCornerShape
-    val pillShape = if (expanded && !searchPanel && !updatePanel && !fileOpPanel) SmoothCornerShape(34.dp) else RoundedCornerShape(34.dp)
+    // 与选中文件面板一致：进度条面板展开时也用 RoundedCornerShape，不单独变平滑圆角
+    val pillShape = if (expanded && !searchPanel && !updatePanel && !fileOpPanel && !resetPanel) SmoothCornerShape(34.dp) else RoundedCornerShape(34.dp)
 
 
     Box(
@@ -9127,7 +9128,7 @@ updScope.launch {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                 ) {
                     if (resetPanel && idResetRunning) {
                         IslandProgressRow(progressProvider = { idResetProgressProvider() })
