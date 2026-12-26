@@ -5839,13 +5839,35 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                             val aid = withContext(Dispatchers.IO) {
                                                                 runCatching { readSsaidForPackage(appCtx, pkg) }.getOrDefault("")
                                                             }
-                                                            val sid = withContext(Dispatchers.IO) {
-                                                                runCatching { readSignIdForPackage(appCtx, pkg) }.getOrDefault("")
+                                                            val rootAid = withContext(Dispatchers.IO) {
+                                                                runCatching {
+                                                                    suNow("settings get secure android_id", 8000L).trim()
+                                                                }.getOrDefault("")
+                                                            }.let { it ->
+                                                                Regex("[0-9a-fA-F]{16}").find(it)?.value ?: it
+                                                            }
+                                                            val oaid = withContext(Dispatchers.IO) {
+                                                                runCatching {
+                                                                    val d = kotlinx.coroutines.CompletableDeferred<String>()
+                                                                    com.github.gzuliyujiang.oaid.DeviceID.getOAID(
+                                                                        appCtx,
+                                                                        object : com.github.gzuliyujiang.oaid.IGetter {
+                                                                            override fun onOAIDGetComplete(result: String) {
+                                                                                d.complete(result)
+                                                                            }
+                                                                            override fun onOAIDGetError(error: Exception) {
+                                                                                d.complete("")
+                                                                            }
+                                                                        }
+                                                                    )
+                                                                    kotlinx.coroutines.withTimeoutOrNull(3000L) { d.await() } ?: ""
+                                                                }.getOrDefault("")
                                                             }
                                                             val body = "应用：" + item + "\n" +
                                                                 "包名：" + pkg.ifBlank { "未找到" } + "\n" +
-                                                                "安卓 ID：" + aid.ifBlank { "读取失败（可能需要 root）" } + "\n" +
-                                                                "签名 ID：" + sid.ifBlank { "读取失败" }
+                                                                "安卓 ID（root）：" + rootAid.ifBlank { "读取失败（root 未授权或系统不允许）" } + "\n" +
+                                                                "爱玩机 ID（SSAID）：" + aid.ifBlank { "读取失败（需要 root / ABX 工具）" } + "\n" +
+                                                                "OAID：" + oaid.ifBlank { "不支持或读取失败" }
                                                             pickConfirmOk = "好"
                                                             pickConfirmAccentWord = null
                                                             pickConfirmSingle = true
@@ -9002,32 +9024,18 @@ updScope.launch {
             AnimatedVisibility(
                 visible = (searchPanel && searchRunning) || (updatePanel && updateRunning) || (fileOpPanel && fileOpRunning),
                 enter = androidx.compose.animation.expandVertically(
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.66f, stiffness = 210f),
-                    expandFrom = Alignment.Bottom
-                ) + fadeIn(tween(180)),
+                    animationSpec = tween(360, easing = zyEase),
+                    expandFrom = Alignment.CenterVertically
+                ) + fadeIn(tween(160)),
                 exit = androidx.compose.animation.shrinkVertically(
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 240f),
-                    shrinkTowards = Alignment.Bottom
+                    animationSpec = tween(260, easing = zyEase),
+                    shrinkTowards = Alignment.CenterVertically
                 ) + fadeOut(tween(160))
             ) {
                 Column(
                     modifier = Modifier
-                        .width(pillW)
-                        .offset(y = (-8).dp)
-                        .clip(
-                            RoundedCornerShape(
-                                topStart = 0.dp,
-                                topEnd = 0.dp,
-                                bottomStart = 28.dp,
-                                bottomEnd = 28.dp
-                            )
-                        )
-                        .background(Color.Black)
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) {}
-                        .padding(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 10.dp)
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)
                 ) {
                     if (fileOpRunning) {
                         IslandProgressRow(progressProvider = { fileOpProgressProvider() })
@@ -14697,8 +14705,12 @@ internal fun readSsaidForPackage(ctx: android.content.Context, pkg: String): Str
     if (pkg.isBlank()) return ""
     val out = suNow(
         "for f in /data/system/users/0/settings_ssaid.xml /data/system/users/0/ssaid.xml /data/system/ssaid.xml; " +
-            "do [ -f \"\$f\" ] && cat \"\$f\"; done",
-        8000L
+            "do [ -f \"\$f\" ] || continue; " +
+            "if head -c 1 \"\$f\" 2>/dev/null | grep -q '<'; then cat \"\$f\"; else " +
+            "(abx2xml \"\$f\" - 2>/dev/null || /system/bin/abx2xml \"\$f\" - 2>/dev/null || " +
+            "/vendor/bin/abx2xml \"\$f\" - 2>/dev/null || toybox abx2xml \"\$f\" - 2>/dev/null || " +
+            "/data/adb/ksu/bin/abx2xml \"\$f\" - 2>/dev/null || true); fi; done",
+        12000L
     )
     if (out.isBlank()) return ""
     val tags = Regex("<setting\\b[^>]*>", RegexOption.DOT_MATCHES_ALL).findAll(out).map { it.value }.toList()

@@ -195,6 +195,10 @@ base {
 }
 
 dependencies {
+    // 国产系统 OAID / 海外 AAID；设备级匿名广告标识
+    implementation("com.github.gzu-liyujiang:Android_CN_OAID:4.2.17")
+    runtimeOnly("com.huawei.hms:ads-identifier:3.4.62.300")
+    runtimeOnly("com.hihonor.mcs:ads-identifier:1.0.2.301")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 
