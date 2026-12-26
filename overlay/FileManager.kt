@@ -14616,7 +14616,7 @@ internal fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri
 
 // 执行「改机/清理」的核心逻辑（不依赖列表：重置直接调它）
 // 重置（游戏清理）：只动这个应用自己，不碰真机全局。
-// 1) 停应用 → 清应用自己的 obb/data/私有目录（>3GB 的资源保留）
+// 1) 停应用 → 清应用自己的 obb/data/私有目录（全部删除，不再保留 >3GB）
 // 2) 清这个游戏留下的临时标记
 // 3) 用内置 DoppId（Zygisk）只给这个应用换设备标识（android id / 广告 id 等），不动真机全局
 internal fun performGameReset(ctx: android.content.Context, label: String, apps: List<SuApp>, sink: ((String) -> Unit)? = null, progress: ((Float) -> Unit)? = null): Boolean {
@@ -14629,7 +14629,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
                     .firstOrNull { it.loadLabel(pm0).toString() == label }?.packageName
             }.getOrNull() ?: label
         sink?.invoke("目标应用：" + label + "  " + pkg)
-        sink?.invoke("清理范围：仅该应用的 obb / Android/data / 私有目录（不动系统全局）")
+        sink?.invoke("清理范围：该应用的 obb / Android/data / 私有目录，以及 /storage/emulated/0/Download 整个目录")
         // 先停应用，避免边写边删把数据写坏
         val stopOk = runCatching {
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
@@ -14638,15 +14638,13 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val dirs = listOf(
             "/storage/emulated/0/Android/obb/" + pkg,
             "/storage/emulated/0/Android/data/" + pkg,
-            "/data/user/0/" + pkg
+            "/data/user/0/" + pkg,
+            "/storage/emulated/0/Download"
         )
         val cmd = "for D in " + dirs.joinToString(" ") { "'" + it + "'" } + "; do " +
             "if [ -d \"\$D\" ]; then " +
             "for IT in \"\$D\"/* \"\$D\"/.[!.]*; do " +
             "[ -e \"\$IT\" ] || continue; " +
-            // 超过 3GB 的条目视为游戏资源（pak/obb/缓存包），保留不删
-            "SZ=\$(du -sm \"\$IT\" 2>/dev/null | cut -f1); [ -z \"\$SZ\" ] && SZ=0; " +
-            "if [ \"\$SZ\" -gt 3072 ]; then echo \"保留 \$IT（\${SZ}MB，游戏资源） .OK\"; continue; fi; " +
             "rm -rf \"\$IT\" 2>/dev/null; " +
             "if [ -e \"\$IT\" ]; then echo \"删除 \$IT .NO\"; else echo \"删除 \$IT .OK\"; fi; " +
             "done; " +
