@@ -6357,29 +6357,67 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     textAlign = TextAlign.Center
                 )
                 if (confirmBody != null) {
-                    Text(
-                        text = run {
-                            val w = pickConfirmAccentWord
-                            androidx.compose.ui.text.buildAnnotatedString {
-                                if (w != null && confirmBody.contains(w)) {
-                                    val i = confirmBody.indexOf(w)
-                                    append(confirmBody.substring(0, i))
-                                    pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(pickConfirmAccentColor)))
-                                    append(w)
-                                    pop()
-                                    append(confirmBody.substring(i + w.length))
-                                } else {
-                                    append(confirmBody)
-                                }
+                    if (confirmTitle == "应用信息") {
+                        // 应用信息正文逐行渲染，只有包名那一行可点击复制
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+                        ) {
+                            confirmBody.split("\n").forEach { line ->
+                                val isPkg = line.startsWith("包名：")
+                                Text(
+                                    text = line,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (isPkg) {
+                                                Modifier.clickable {
+                                                    val pkgCopy = line.removePrefix("包名：").trim()
+                                                    if (pkgCopy.isNotEmpty() && pkgCopy != "未找到") {
+                                                        runCatching {
+                                                            val cm = appCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                                            cm.setPrimaryClip(android.content.ClipData.newPlainText("包名", pkgCopy))
+                                                        }
+                                                        showIosToast("包名已复制")
+                                                    } else {
+                                                        showIosToast("没有可复制的包名")
+                                                    }
+                                                }
+                                            } else Modifier
+                                        )
+                                        .padding(vertical = 1.dp),
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF3C3C43),
+                                    textAlign = TextAlign.Center
+                                )
                             }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
-                        fontSize = 13.sp,
-                        color = Color(0xFF3C3C43),
-                        textAlign = TextAlign.Center
-                    )
+                        }
+                    } else {
+                        Text(
+                            text = run {
+                                val w = pickConfirmAccentWord
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    if (w != null && confirmBody.contains(w)) {
+                                        val i = confirmBody.indexOf(w)
+                                        append(confirmBody.substring(0, i))
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(pickConfirmAccentColor)))
+                                        append(w)
+                                        pop()
+                                        append(confirmBody.substring(i + w.length))
+                                    } else {
+                                        append(confirmBody)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                            fontSize = 13.sp,
+                            color = Color(0xFF3C3C43),
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
