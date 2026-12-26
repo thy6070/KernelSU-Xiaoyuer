@@ -872,6 +872,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     var fileOpProgress by remember { mutableStateOf(0f) }
     var moduleInstalling by remember { mutableStateOf(false) }
     var idResetRunning by remember { mutableStateOf(false) }
+    var idResetProgress by remember { mutableStateOf(0f) }
     var termDrawerMinimized by remember { mutableStateOf(false) }
     var leftMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var rightMultiSel by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -3310,8 +3311,10 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         fileOpRunning = fileOpRunning,
         fileOpProgressProvider = { fileOpProgress },
         moduleInstalling = moduleInstalling,
+        idResetRunning = idResetRunning,
         // 和搜索一致：抽屉打开时不显示岛加载，离开抽屉后才显示
-        idResetRunning = idResetRunning && (termDrawer == null || termDrawerMinimized),
+        idResetDrawerClosed = (termDrawer == null || termDrawerMinimized),
+        idResetProgressProvider = { idResetProgress },
         onOpenTermDrawer = { termDrawerMinimized = false },
         onClearModuleInstalling = { moduleInstalling = false },
         onClearSearchFinished = { searchReady = false },
@@ -5859,17 +5862,36 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                             pickConfirm = ("应用信息\u0001" + body) to {
                                                                 uiScope.launch {
                                                                     idResetRunning = true
+                                                                    idResetProgress = 0f
                                                                     termDrawerTitle = "重置 ID"
                                                                     termDrawer = "准备重置安卓 ID 和 SSAID…\n"
                                                                     termDrawerMinimized = false
                                                                     termDrawerConfirm = null
+                                                                    val before = termDrawer
+                                                                    val toDrawer: (String) -> Unit = { line ->
+                                                                        kotlinx.coroutines.runBlocking {
+                                                                            withContext(Dispatchers.Main) {
+                                                                                termDrawer = (termDrawer ?: "") + line + "\n"
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    val toProgress: (Float) -> Unit = { p ->
+                                                                        kotlinx.coroutines.runBlocking {
+                                                                            withContext(Dispatchers.Main) {
+                                                                                idResetProgress = p.coerceIn(0f, 1f)
+                                                                            }
+                                                                        }
+                                                                    }
                                                                     try {
                                                                         val result = withContext(Dispatchers.IO) {
                                                                             runCatching {
-                                                                                resetAndroidAndSsaid(appCtx, pkg)
+                                                                                resetAndroidAndSsaid(appCtx, pkg, toDrawer, toProgress)
                                                                             }.getOrDefault("重置失败\n结果: .NO\n")
                                                                         }
-                                                                        termDrawer = (termDrawer ?: "") + result
+                                                                        // 异常时日志回调没发出，这里兜底补结果
+                                                                        if (termDrawer == before) {
+                                                                            termDrawer = (termDrawer ?: "") + result
+                                                                        }
                                                                     } finally {
                                                                         // 即使已离开日志抽屉，重置期间岛上的加载动画也一直保留
                                                                         idResetRunning = false
@@ -8010,6 +8032,8 @@ private fun ProMaxIsland(
     fileOpProgressProvider: () -> Float = { 0f },
     moduleInstalling: Boolean = false,
     idResetRunning: Boolean = false,
+    idResetDrawerClosed: Boolean = false,
+    idResetProgressProvider: () -> Float = { 0f },
     onOpenTermDrawer: () -> Unit = {},
     onClearModuleInstalling: () -> Unit = {},
     onClearSearchFinished: () -> Unit = {},
@@ -8046,6 +8070,7 @@ private fun ProMaxIsland(
     var searchPanel by remember { mutableStateOf(false) }
     var updatePanel by remember { mutableStateOf(false) }
     var fileOpPanel by remember { mutableStateOf(false) }
+    var resetPanel by remember { mutableStateOf(false) }
     // 只有点胶囊「撤回」图标进入时，才显示「撤回上一个事件」面板
     var undoPanelOnly by remember { mutableStateOf(false) }
     var bgModePick by remember { mutableStateOf<String?>(null) }
@@ -8458,6 +8483,25 @@ updScope.launch {
         }
     }
 
+    fun openResetPanel() {
+        reopenScope.launch {
+            onClearModuleInstalling()
+            searchPanel = false
+            updatePanel = false
+            fileOpPanel = false
+            resetPanel = true
+            undoPanelOnly = false
+            navClosing = false
+            navMode = false
+            navTarget = null
+            jumpStep = 0
+            jumpInput = ""
+            pendingUndo = null
+            onClearLongPress()
+            expanded = true
+        }
+    }
+
     fun closeIslandThen(action: () -> Unit) {
         closeIsland()
         reopenScope.launch {
@@ -8578,7 +8622,8 @@ updScope.launch {
     }
     val ball = remember { Animatable(1f) }
     var wingIconExpanded by remember { mutableStateOf(false) }
-    val wingHidden = selectedFile != null || navMode || searchRunning || updateRunning || fileOpRunning || moduleInstalling || idResetRunning
+    val resetLoaderVisible = idResetRunning && idResetDrawerClosed
+    val wingHidden = selectedFile != null || navMode || searchRunning || updateRunning || fileOpRunning || moduleInstalling || resetLoaderVisible
     LaunchedEffect(searchRunning) {
         if (!searchRunning && searchPanel) {
             searchPanel = false
@@ -8595,6 +8640,15 @@ updScope.launch {
         if (!fileOpRunning && fileOpPanel) {
             fileOpPanel = false
             expanded = false
+        }
+    }
+    LaunchedEffect(idResetRunning) {
+        if (!idResetRunning) {
+            resetPanel = false
+            if (expanded) {
+                expanded = false
+                navClosing = false
+            }
         }
     }
     LaunchedEffect(wingHidden) {
@@ -8644,12 +8698,12 @@ updScope.launch {
     )
     // 搜索加载时：宽度不变，只向下做 iOS 弹簧延伸、隐藏分岛、放大加载环
     val searchIslandHeight by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (searchRunning || updateRunning || fileOpRunning || moduleInstalling || idResetRunning) 52.dp else 42.dp,
+        targetValue = if (searchRunning || updateRunning || fileOpRunning || moduleInstalling || resetLoaderVisible) 52.dp else 42.dp,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f),
         label = "searchIslandHeight"
     )
     val searchIconSize by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (searchRunning || updateRunning || fileOpRunning || moduleInstalling || idResetRunning) 40.dp else 22.dp,
+        targetValue = if (searchRunning || updateRunning || fileOpRunning || moduleInstalling || resetLoaderVisible) 40.dp else 22.dp,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f),
         label = "searchIconSize"
     )
@@ -8792,7 +8846,8 @@ updScope.launch {
                     onClick = {
                         if (terminalMode) onTermClose()
                         if (idResetRunning) {
-                            // 重置进行中：离开抽屉后点岛可重新打开日志
+                            // 重置进行中：打开实时进度条，并继续打开日志抽屉
+                            openResetPanel()
                             onOpenTermDrawer()
                         } else if (moduleInstalling) {
                             // 模块安装中直接打开终端抽屉，不展开进度条
@@ -8956,7 +9011,7 @@ updScope.launch {
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                     val searchOrRoot = when {
-                        searchRunning || updateRunning || fileOpRunning || moduleInstalling || idResetRunning -> 0
+                        searchRunning || updateRunning || fileOpRunning || moduleInstalling || resetLoaderVisible -> 0
                         // 搜索完成后不再显示蓝对号，恢复原来的图标
                         !rootChecked || rootOk -> 2
                         else -> 3
@@ -8973,6 +9028,7 @@ updScope.launch {
                             // 搜索完成后，点击对号重新打开搜索抽屉；否则进入 Dopamine 页
                             .clickable {
                                 if (idResetRunning) {
+                                    openResetPanel()
                                     onOpenTermDrawer()
                                 } else if (moduleInstalling) {
                                     onOpenTermDrawer()
@@ -9027,7 +9083,7 @@ updScope.launch {
                 }
             // 搜索信息面板：搜索中点岛显示 iOS 实时进度条，完成后显示“找到 n 个 + 展开”
             AnimatedVisibility(
-                visible = (searchPanel && searchRunning) || (updatePanel && updateRunning) || (fileOpPanel && fileOpRunning),
+                visible = (searchPanel && searchRunning) || (updatePanel && updateRunning) || (fileOpPanel && fileOpRunning) || (resetPanel && idResetRunning),
                 enter = androidx.compose.animation.expandVertically(
                     animationSpec = tween(360, easing = zyEase),
                     expandFrom = Alignment.CenterVertically
@@ -9042,7 +9098,9 @@ updScope.launch {
                         .fillMaxWidth()
                         .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)
                 ) {
-                    if (fileOpRunning) {
+                    if (resetPanel && idResetRunning) {
+                        IslandProgressRow(progressProvider = { idResetProgressProvider() })
+                    } else if (fileOpRunning) {
                         IslandProgressRow(progressProvider = { fileOpProgressProvider() })
                     } else if (updateRunning) {
                         IslandProgressRow(progressProvider = { updateProgressProvider() })
@@ -14777,10 +14835,16 @@ private fun randomSsaidHex(): String {
  * 说明：只写 settings_ssaid.xml，不动 OAID 和广告 ID。
  * 返回逐行日志；需要 root，重启/强停应用后生效。
  */
-internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): String {
+internal fun resetAndroidAndSsaid(
+    ctx: android.content.Context,
+    pkg: String,
+    onLog: (String) -> Unit = {},
+    onProgress: (Float) -> Unit = {}
+): String {
     if (pkg.isBlank()) return "失败：包名为空\n结果: .NO\n"
     val sb = StringBuilder()
-    fun log(s: String) { sb.append(s).append('\n') }
+    fun log(s: String) { sb.append(s).append('\n'); onLog(s) }
+    onProgress(0f)
     log("方式: root 直接修改 settings_ssaid.xml，不使用模块")
     val f = "/data/system/users/0/settings_ssaid.xml"
     val xmlPath = "/data/local/tmp/ssaid_edit.xml"
@@ -14794,6 +14858,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         return sb.toString()
     }
     val oldTarget = runCatching { readSsaidForPackage(ctx, pkg) }.getOrDefault("")
+    onProgress(0.08f)
 
     val prep = runCatching {
         suNow(
@@ -14808,6 +14873,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         log("结果: .NO")
         return sb.toString()
     }
+    onProgress(0.22f)
     val xml = runCatching { suNow("cat " + q(xmlPath), 20000L) }.getOrDefault("")
     if (xml.isBlank()) {
         log("失败：转换后的 XML 为空")
@@ -14828,6 +14894,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         attr(it, "value").equals(oldRoot, true) || attr(it, "defaultValue").equals(oldRoot, true)
     }
     val targetTag = tags.firstOrNull { attr(it, "package") == pkg }
+    onProgress(0.34f)
     if (rootTag == null) {
         log("失败：settings_ssaid.xml 中找不到当前安卓 ID 对应的行")
         log("结果: .NO")
@@ -14852,6 +14919,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         newRoot = randomSsaidHex()
     }
 
+    onProgress(0.48f)
     val maxId = tags.mapNotNull {
         Regex("\\bid=\"([0-9]+)\"").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }.maxOrNull() ?: 0
@@ -14893,6 +14961,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         return sb.toString()
     }
     outXml = outXml.substring(0, end) + "\n" + newTags.joinToString("\n") + "\n" + outXml.substring(end)
+    onProgress(0.60f)
     val local = java.io.File(ctx.cacheDir, "ssaid_edit.xml")
     runCatching { local.writeText(outXml) }.onFailure {
         log("失败：写入临时 XML 失败")
@@ -14900,6 +14969,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         return sb.toString()
     }
 
+    onProgress(0.72f)
     val save = runCatching {
         suNow(
             "cp " + q(local.absolutePath) + " " + q(xmlPath) + " && " +
@@ -14920,6 +14990,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
         return sb.toString()
     }
 
+    onProgress(0.88f)
     runCatching { suNow("am force-stop " + q(pkg), 5000L) }
     val newTargetRead = runCatching { readSsaidForPackage(ctx, pkg) }.getOrDefault("")
     val newRootRead = runCatching { suNow("settings get secure android_id", 8000L).trim() }.getOrDefault("")
@@ -14927,6 +14998,7 @@ internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): St
     log("写入后的安卓 ID: " + newRootRead.ifBlank { newRoot })
     log("备份: " + backup)
     log("系统文件: " + f)
+    onProgress(1f)
     log("结果: .OK（重启系统后完全生效）")
     return sb.toString()
 }
