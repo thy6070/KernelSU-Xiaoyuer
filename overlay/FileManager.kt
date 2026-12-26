@@ -5819,10 +5819,43 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                 if (uiPickerSelected == item) Color(0x4D007AFF)
                                                 else Color.Transparent
                                             )
-                                            .clickable {
-                                                // 点击只选中（高亮），点顶部「确定」才应用
-                                                uiPickerSelected = item
-                                            }
+                                            .combinedClickable(
+                                                onClick = {
+                                                    // 点击只选中（高亮），点顶部「确定」才应用
+                                                    uiPickerSelected = item
+                                                },
+                                                onLongClick = {
+                                                    if (pickTitle == "超级用户") {
+                                                        val knownPkg = suAppsGlobal.firstOrNull { it.label == item }?.pkg
+                                                        uiScope.launch {
+                                                            val pkg = withContext(Dispatchers.IO) {
+                                                                knownPkg?.takeIf { it.isNotEmpty() } ?: runCatching {
+                                                                    appCtx.packageManager.getInstalledApplications(0)
+                                                                        .firstOrNull {
+                                                                            it.loadLabel(appCtx.packageManager).toString() == item
+                                                                        }?.packageName
+                                                                }.getOrNull().orEmpty()
+                                                            }
+                                                            val aid = withContext(Dispatchers.IO) {
+                                                                runCatching { readSsaidForPackage(appCtx, pkg) }.getOrDefault("")
+                                                            }
+                                                            val sid = withContext(Dispatchers.IO) {
+                                                                runCatching { readSignIdForPackage(appCtx, pkg) }.getOrDefault("")
+                                                            }
+                                                            val body = "应用：" + item + "\n" +
+                                                                "包名：" + pkg.ifBlank { "未找到" } + "\n" +
+                                                                "安卓 ID：" + aid.ifBlank { "读取失败（可能需要 root）" } + "\n" +
+                                                                "签名 ID：" + sid.ifBlank { "读取失败" }
+                                                            pickConfirmOk = "好"
+                                                            pickConfirmAccentWord = null
+                                                            pickConfirmSingle = true
+                                                            pickConfirm = ("应用信息\u0001" + body) to {
+                                                                pickConfirmSingle = false
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            )
                                             .padding(horizontal = 16.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Start
@@ -6313,6 +6346,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val tt = pickConfirm?.first ?: ""
                         // 搜索完成/没有找到内容 用单按钮（蓝色「好」单独一行，没有取消）
                         tt == "搜索完成" || tt == "没有找到内容" ||
+                            (pickConfirmSingle && tt.startsWith("应用信息\u0001")) ||
                             (pickConfirmSingle && tt.startsWith("搜索\u0001")) ||
                             (pickConfirmSingle && (tt.contains("失败没有安装必要模块") ||
                                 tt.endsWith("已完成") || tt.startsWith("已完成\u0001")))
@@ -14709,6 +14743,32 @@ internal fun readSsaidForPackage(ctx: android.content.Context, pkg: String): Str
             mac.update(sig)
         }
         mac.doFinal().joinToString("") { "%02x".format(it.toInt() and 0xff) }.take(16)
+    }.getOrDefault("")
+}
+
+/** 签名证书 SHA-256 摘要前 16 位（爱玩机列表里那个 ID 的更可能来源之一）。 */
+internal fun readSignIdForPackage(ctx: android.content.Context, pkg: String): String {
+    if (pkg.isBlank()) return ""
+    val certs: List<ByteArray> = runCatching {
+        val pm = ctx.packageManager
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val si = info.signingInfo
+            (si?.apkContentsSigners ?: si?.signingCertificateHistory)
+                ?.map { it.toByteArray() } ?: emptyList()
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES)
+                .signatures?.map { it.toByteArray() } ?: emptyList()
+        }
+    }.getOrDefault(emptyList())
+    if (certs.isEmpty()) return ""
+    val cert = certs.first()
+    return runCatching {
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(cert)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            .take(16)
     }.getOrDefault("")
 }
 
