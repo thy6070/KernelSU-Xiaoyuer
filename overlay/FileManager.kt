@@ -5846,33 +5846,26 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                                             }.let { it ->
                                                                 Regex("[0-9a-fA-F]{16}").find(it)?.value ?: it
                                                             }
-                                                            val oaid = withContext(Dispatchers.IO) {
-                                                                runCatching {
-                                                                    val d = kotlinx.coroutines.CompletableDeferred<String>()
-                                                                    com.github.gzuliyujiang.oaid.DeviceID.getOAID(
-                                                                        appCtx,
-                                                                        object : com.github.gzuliyujiang.oaid.IGetter {
-                                                                            override fun onOAIDGetComplete(result: String) {
-                                                                                d.complete(result)
-                                                                            }
-                                                                            override fun onOAIDGetError(error: Exception) {
-                                                                                d.complete("")
-                                                                            }
-                                                                        }
-                                                                    )
-                                                                    kotlinx.coroutines.withTimeoutOrNull(3000L) { d.await() } ?: ""
-                                                                }.getOrDefault("")
-                                                            }
                                                             val body = "应用：" + item + "\n" +
                                                                 "包名：" + pkg.ifBlank { "未找到" } + "\n" +
-                                                                "安卓 ID（root）：" + rootAid.ifBlank { "读取失败（root 未授权或系统不允许）" } + "\n" +
-                                                                "爱玩机 ID（SSAID）：" + aid.ifBlank { "读取失败（需要 root / ABX 工具）" } + "\n" +
-                                                                "OAID：" + oaid.ifBlank { "不支持或读取失败" }
-                                                            pickConfirmOk = "好"
+                                                                "安卓 ID：" + rootAid.ifBlank { "读取失败（root 未授权或系统不允许）" } + "\n" +
+                                                                "SSAID：" + aid.ifBlank { "读取失败（需要 root / ABX 工具）" }
+                                                            pickConfirmOk = "重置"
                                                             pickConfirmAccentWord = null
-                                                            pickConfirmSingle = true
+                                                            pickConfirmSingle = false
                                                             pickConfirm = ("应用信息\u0001" + body) to {
-                                                                pickConfirmSingle = false
+                                                                uiScope.launch {
+                                                                    termDrawerTitle = "重置 ID"
+                                                                    termDrawer = "准备重置安卓 ID 和 SSAID…\n"
+                                                                    termDrawerMinimized = false
+                                                                    termDrawerConfirm = null
+                                                                    val result = withContext(Dispatchers.IO) {
+                                                                        runCatching {
+                                                                            resetAndroidAndSsaid(appCtx, pkg)
+                                                                        }.getOrDefault("重置失败\n结果: .NO\n")
+                                                                    }
+                                                                    termDrawer = (termDrawer ?: "") + result
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -6368,7 +6361,6 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val tt = pickConfirm?.first ?: ""
                         // 搜索完成/没有找到内容 用单按钮（蓝色「好」单独一行，没有取消）
                         tt == "搜索完成" || tt == "没有找到内容" ||
-                            (pickConfirmSingle && tt.startsWith("应用信息\u0001")) ||
                             (pickConfirmSingle && tt.startsWith("搜索\u0001")) ||
                             (pickConfirmSingle && (tt.contains("失败没有安装必要模块") ||
                                 tt.endsWith("已完成") || tt.startsWith("已完成\u0001")))
@@ -7713,8 +7705,8 @@ private fun DoubleHelixIndicator(size: androidx.compose.ui.unit.Dp = 30.dp, colo
 }
 
 /**
- * 移植自 Voice Ring 的 Processing 状态（MIT，Jakub Antalik / Libraries.dev）。
- * 保持 6 个倾斜完整环叠成发光带、镜头高光和色散边缘的结构，只把光谱换成浅蓝。
+ * 保留原来的六个倾斜完整环；使用共享时钟避免切换时相位重置。
+ * 略微加大环的倾斜和半径差，使六个环能分辨；亮度固定，避免来回闪切换。
  */
 @Composable
 private fun IosVoiceRingLoader(
@@ -7741,7 +7733,6 @@ private fun IosVoiceRingLoader(
             center = c
         )
         rotate(rotation * 0.16f, c) {
-            // single soft halo; per-loop halos made it blurry
             drawCircle(
                 color = color.copy(alpha = 0.075f),
                 radius = baseR,
@@ -7751,13 +7742,14 @@ private fun IosVoiceRingLoader(
                     cap = androidx.compose.ui.graphics.StrokeCap.Round
                 )
             )
-            // six complete leaned loops: overlapping ribbons and ghost loops
+            // 原来的六个倾斜完整环；略微加大倾斜和半径差，亮度固定避免环闪烁切换
             for (k in 0 until 6) {
-                val lean = 0.18f + 0.70f * ((k * 0.618f) % 1f)
+                val frac = (k * 0.618f) % 1f
+                val lean = 0.12f + 0.78f * frac
                 val dir = (k * 67f) % 360f + (if (k % 2 == 0) rotation * 0.32f else -rotation * 0.22f)
-                val rr = baseR * (1f + 0.024f * (k - 2.5f))
+                val rr = baseR * (1f + 0.032f * (k - 2.5f))
                 val sy = kotlin.math.cos(lean).coerceAtLeast(0.45f)
-                val alpha = 0.25f + 0.22f * kotlin.math.sin((k * 1.7f + rotation / 90f)).let { ((it + 1f) / 2f) }
+                val alpha = 0.25f + 0.30f * frac
                 rotate(dir, c) {
                     scale(1f, sy, pivot = c) {
                         drawCircle(
@@ -7770,7 +7762,6 @@ private fun IosVoiceRingLoader(
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round
                             )
                         )
-                        // chromatic fringe of the lens
                         drawCircle(
                             color = Color(0xFFBFF8FF).copy(alpha = 0.16f),
                             radius = rr + stroke * 0.8f,
@@ -7792,7 +7783,6 @@ private fun IosVoiceRingLoader(
                     }
                 }
             }
-            // crisp readable primary ring on top of the overlapping ribbons
             drawCircle(
                 brush = Brush.sweepGradient(
                     0f to Color(0xFFBDF6FF),
@@ -14760,30 +14750,169 @@ internal fun readSsaidForPackage(ctx: android.content.Context, pkg: String): Str
     }.getOrDefault("")
 }
 
-/** 签名证书 SHA-256 摘要前 16 位（爱玩机列表里那个 ID 的更可能来源之一）。 */
-internal fun readSignIdForPackage(ctx: android.content.Context, pkg: String): String {
-    if (pkg.isBlank()) return ""
-    val certs: List<ByteArray> = runCatching {
-        val pm = ctx.packageManager
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-            val si = info.signingInfo
-            (si?.apkContentsSigners ?: si?.signingCertificateHistory)
-                ?.map { it.toByteArray() } ?: emptyList()
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES)
-                .signatures?.map { it.toByteArray() } ?: emptyList()
-        }
-    }.getOrDefault(emptyList())
-    if (certs.isEmpty()) return ""
-    val cert = certs.first()
-    return runCatching {
-        java.security.MessageDigest.getInstance("SHA-256")
-            .digest(cert)
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            .take(16)
+private fun randomSsaidHex(): String {
+    val b = ByteArray(8)
+    java.security.SecureRandom().nextBytes(b)
+    return b.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
+
+/**
+ * 无模块直接重置：删除旧的 SSAID 行后写入新值。
+ * 同时重置当前 root 环境的 Android ID 行和目标应用的 SSAID 行。
+ * 说明：只写 settings_ssaid.xml，不动 OAID 和广告 ID。
+ * 返回逐行日志；需要 root，重启/强停应用后生效。
+ */
+internal fun resetAndroidAndSsaid(ctx: android.content.Context, pkg: String): String {
+    if (pkg.isBlank()) return "失败：包名为空\n结果: .NO\n"
+    val sb = StringBuilder()
+    fun log(s: String) { sb.append(s).append('\n') }
+    val f = "/data/system/users/0/settings_ssaid.xml"
+    val xmlPath = "/data/local/tmp/ssaid_edit.xml"
+    val backup = "/data/local/tmp/settings_ssaid.xml.bak_" + System.currentTimeMillis()
+    val q = { x: String -> shq(x) }
+
+    val oldRoot = runCatching { suNow("settings get secure android_id", 8000L).trim() }.getOrDefault("")
+    if (oldRoot.isBlank() || oldRoot == "null") {
+        log("失败：读不到当前安卓 ID")
+        log("结果: .NO")
+        return sb.toString()
+    }
+    val oldTarget = runCatching { readSsaidForPackage(ctx, pkg) }.getOrDefault("")
+
+    val prep = runCatching {
+        suNow(
+            "cp -a " + q(f) + " " + q(backup) + " && " +
+                "{ abx2xml " + q(f) + " " + q(xmlPath) + " 2>/dev/null || cp -a " + q(f) + " " + q(xmlPath) + "; } && " +
+                "echo __SSAID_PREP_OK__",
+            20000L
+        )
     }.getOrDefault("")
+    if (!prep.contains("__SSAID_PREP_OK__")) {
+        log("失败：无法备份/转换 settings_ssaid.xml")
+        log("结果: .NO")
+        return sb.toString()
+    }
+    val xml = runCatching { suNow("cat " + q(xmlPath), 20000L) }.getOrDefault("")
+    if (xml.isBlank()) {
+        log("失败：转换后的 XML 为空")
+        log("结果: .NO")
+        return sb.toString()
+    }
+
+    val tags = Regex("<setting\\b[^>]*>", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { it.value }.toList()
+    fun attr(tag: String, name: String): String =
+        Regex("\\b" + name + "=\"([^\"]*)\"").find(tag)?.groupValues?.getOrNull(1).orEmpty()
+    fun setAttr(tag: String, name: String, value: String): String {
+        val r = Regex("\\b" + name + "=\"[^\"]*\"")
+        return if (r.containsMatchIn(tag)) r.replace(tag, name + "=\"" + value + "\"")
+        else tag.replace(" />", " " + name + "=\"" + value + "\" />")
+    }
+
+    val rootTag = tags.firstOrNull {
+        attr(it, "value").equals(oldRoot, true) || attr(it, "defaultValue").equals(oldRoot, true)
+    }
+    val targetTag = tags.firstOrNull { attr(it, "package") == pkg }
+    if (rootTag == null) {
+        log("失败：settings_ssaid.xml 中找不到当前安卓 ID 对应的行")
+        log("结果: .NO")
+        return sb.toString()
+    }
+    val uid = runCatching {
+        ctx.packageManager.getApplicationInfo(pkg, 0).uid.toString()
+    }.getOrNull()
+    if (targetTag == null && uid.isNullOrEmpty()) {
+        log("失败：找不到目标应用，无法重建 SSAID 行")
+        log("结果: .NO")
+        return sb.toString()
+    }
+
+    val sameRow = targetTag != null && targetTag == rootTag
+    var newTarget = randomSsaidHex()
+    var newRoot = randomSsaidHex()
+    if (newTarget.equals(oldTarget, true)) newTarget = randomSsaidHex()
+    if (sameRow) {
+        newRoot = newTarget
+    } else if (newRoot.equals(oldRoot, true) || newRoot == newTarget) {
+        newRoot = randomSsaidHex()
+    }
+
+    val maxId = tags.mapNotNull {
+        Regex("\\bid=\"([0-9]+)\"").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }.maxOrNull() ?: 0
+
+    val remove = LinkedHashSet<String>()
+    targetTag?.let { remove.add(it) }
+    remove.add(rootTag)
+    var outXml = xml
+    remove.forEach { outXml = outXml.replace(it, "") }
+
+    val newTags = ArrayList<String>()
+    if (targetTag != null) {
+        var t = targetTag
+        t = setAttr(t, "value", newTarget)
+        t = setAttr(t, "defaultValue", newTarget)
+        newTags.add(t)
+        log("SSAID: " + oldTarget.ifBlank { "(空)" } + " -> " + newTarget + " .OK")
+    } else {
+        newTags.add(
+            "<setting id=\"" + (maxId + 1) + "\" name=\"" + (uid ?: "") + "\" " +
+                "value=\"" + newTarget + "\" package=\"" + pkg + "\" " +
+                "defaultValue=\"" + newTarget + "\" defaultSysSet=\"false\" tag=\"null\" />"
+        )
+        log("SSAID: " + oldTarget.ifBlank { "(没有旧行)" } + " -> " + newTarget + " .OK")
+    }
+
+    if (!sameRow) {
+        var r = rootTag
+        r = setAttr(r, "value", newRoot)
+        r = setAttr(r, "defaultValue", newRoot)
+        newTags.add(r)
+    }
+    log("安卓 ID: " + oldRoot + " -> " + newRoot + " .OK")
+
+    val end = outXml.lastIndexOf("</settings>")
+    if (end < 0) {
+        log("失败：XML 结构不完整")
+        log("结果: .NO")
+        return sb.toString()
+    }
+    outXml = outXml.substring(0, end) + "\n" + newTags.joinToString("\n") + "\n" + outXml.substring(end)
+    val local = java.io.File(ctx.cacheDir, "ssaid_edit.xml")
+    runCatching { local.writeText(outXml) }.onFailure {
+        log("失败：写入临时 XML 失败")
+        log("结果: .NO")
+        return sb.toString()
+    }
+
+    val save = runCatching {
+        suNow(
+            "cp " + q(local.absolutePath) + " " + q(xmlPath) + " && " +
+                "xml2abx " + q(xmlPath) + " " + q(f) + " && " +
+                "chown system:system " + q(f) + " && chmod 600 " + q(f) + " && " +
+                "restorecon " + q(f) + " 2>/dev/null; sync; echo __SSAID_SAVE_OK__",
+            30000L
+        )
+    }.getOrDefault("")
+    if (!save.contains("__SSAID_SAVE_OK__")) {
+        runCatching {
+            suNow("cp -a " + q(backup) + " " + q(f) + " && chown system:system " + q(f) + " && " +
+                "chmod 600 " + q(f) + " && restorecon " + q(f) + " 2>/dev/null; sync", 20000L)
+        }
+        log("失败：写回系统文件失败，已恢复备份")
+        log("备份: " + backup)
+        log("结果: .NO")
+        return sb.toString()
+    }
+
+    runCatching { suNow("am force-stop " + q(pkg), 5000L) }
+    val newTargetRead = runCatching { readSsaidForPackage(ctx, pkg) }.getOrDefault("")
+    val newRootRead = runCatching { suNow("settings get secure android_id", 8000L).trim() }.getOrDefault("")
+    log("写入后的 SSAID: " + newTargetRead.ifBlank { newTarget })
+    log("写入后的安卓 ID: " + newRootRead.ifBlank { newRoot })
+    log("备份: " + backup)
+    log("系统文件: " + f)
+    log("结果: .OK（重启系统后完全生效）")
+    return sb.toString()
 }
 
 private fun hexToBytesOrNull(hex: String): ByteArray? {
