@@ -899,6 +899,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     // 安装内核弹窗流程
     var kernelChoice by remember { mutableStateOf(false) }
     var kernelConfirm by remember { mutableStateOf(false) }
+    var kernelInactiveConfirm by remember { mutableStateOf(false) }
     var kernelKoPick by remember { mutableStateOf(false) }
     var kernelPathOpen by remember { mutableStateOf(false) }
     var kernelKoName by remember { mutableStateOf("") }
@@ -1099,6 +1100,19 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     idResetProgress = 1f
                     idResetRunning = false
                     termDrawer = (termDrawer ?: "") + (if (resetOk) "重置 " + label + " .OK\n已完成 .OK\n" else "重置 " + label + " .NO\n已完成 .NO\n")
+                    // 最后总结：删除成功 / 未删除 / ID 未修改成功；最后一行带对号或叉号供抽屉判断结束
+                    val summaryAll = termDrawer ?: ""
+                    val summaryLines = summaryAll.split("\n")
+                    val delOkN = summaryLines.count { it.trim().startsWith("删除 ") && it.trim().endsWith(".OK") }
+                    val delNoN = summaryLines.count { it.trim().startsWith("删除 ") && it.trim().endsWith(".NO") } +
+                        summaryLines.count { it.trim().startsWith("清空 ") && it.trim().endsWith(".NO") }
+                    var idNoN = summaryLines.count {
+                        (it.trim().startsWith("SSAID:") || it.trim().startsWith("安卓 ID:")) && it.trim().endsWith(".NO")
+                    }
+                    if (idNoN == 0 && summaryAll.contains("结果: .NO")) idNoN = 1
+                    val summaryOk = resetOk && delNoN == 0 && idNoN == 0
+                    termDrawer = summaryAll + "总结：删除成功 " + delOkN + " 个，未删除 " + delNoN +
+                        " 个，未修改成功 " + idNoN + " 个 " + (if (summaryOk) ".OK" else ".NO") + "\n"
                     // 把每一项的成败落到操作日志（.OK / .NO 计数 + 完整输出）
                     runCatching {
                         val all = termDrawer ?: ""
@@ -1108,8 +1122,9 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                     }
                     val askResetReboot: () -> Unit = {
                         runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm) }
-                        pickConfirmOk = "重启"; pickConfirmAccentWord = "重启"; pickConfirmAccentColor = 0xFF007AFF
-                        pickConfirm = "重启完全生效" to {
+                        pickConfirmOk = "重启"; pickConfirmAccentWord = null; pickConfirmAccentColor = 0xFF007AFF
+                        pickConfirmSingle = false
+                        pickConfirm = ("完成\u0001所有文件已经清理完成，重启后生效") to {
                             uiScope.launch { withContext(Dispatchers.IO) { rebootMaybeSoft(appCtx) } }
                         }
                     }
@@ -1125,15 +1140,17 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
             }
             termDrawerConfirm = {
                 termDrawerConfirm = null
-                pickConfirmOk = "确定"; pickConfirmAccentWord = null
-                pickConfirm = "重置 " + label + "？" to { doReset() }
+                pickConfirmOk = "重置"; pickConfirmAccentWord = null
+                pickConfirmSingle = false
+                pickConfirm = ("重置\u0001将对 " + label + " 进行清理并修改 ID") to { doReset() }
             }
             // 进入即自动弹「重置 X ？」（取消时连抽屉一起收）
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching {
                     pickCancelClosesDrawer = true
-                    pickConfirmOk = "确定"; pickConfirmAccentWord = null
-                    pickConfirm = "重置 " + label + "？" to { doReset() }
+                    pickConfirmOk = "重置"; pickConfirmAccentWord = null
+                    pickConfirmSingle = false
+                    pickConfirm = ("重置\u0001将对 " + label + " 进行清理并修改 ID") to { doReset() }
                 }
             }, 700)
 
@@ -1277,7 +1294,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
     val rightDirCache = remember { mutableStateOf<Map<String, List<FsEntry>>>(emptyMap()) }
     val dirScrollOff = remember { mutableStateMapOf<String, Int>() }
 
-    val doInstallKernel: () -> Unit = {
+    val doInstallKernel: (Boolean) -> Unit = { inactive ->
                 // 直接安装：刷入内核，日志进抽屉（不关 Dopamine 页，日志抽屉盖在它上面）
                 termDrawerTitle = "刷入内核"
                 termDrawer = "刷入内核…\n"
@@ -1304,7 +1321,7 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                                 me.weishu.kernelsu.ui.screen.flash.FlashIt.FlashBoot(
                                     boot = null,
                                     lkm = me.weishu.kernelsu.ui.util.LkmSelection.KmiNone,
-                                    ota = false,
+                                    ota = inactive,
                                     partition = part?.takeIf { it.isNotBlank() },
                                     allowShell = false,
                                     enableAdb = false,
@@ -1430,16 +1447,28 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
         KernelChoiceDialog(
             onDismiss = { kernelChoice = false },
             onDirect = { kernelChoice = false; kernelConfirm = true },
-            onPatch = { kernelChoice = false; kernelKoPick = true }
+            onPatch = { kernelChoice = false; kernelKoPick = true },
+            onInactiveSlot = { kernelChoice = false; kernelInactiveConfirm = true }
         )
     }
     if (kernelConfirm) {
         AppConfirmDialog(
-            title = "确定加载内核？",
+            title = "内核",
             okText = "确定",
-            body = KERNEL_RISK_WARNING,
+            body = "为设备加载新的内核，没有解 BL不要点。",
+            stacked = true,
             onCancel = { kernelConfirm = false },
-            onOk = { kernelConfirm = false; doInstallKernel() }
+            onOk = { kernelConfirm = false; doInstallKernel(false) }
+        )
+    }
+    if (kernelInactiveConfirm) {
+        AppConfirmDialog(
+            title = "内核",
+            okText = "确定",
+            body = "会将内核加载至没有使用的槽位，适用于 保root 更新。",
+            stacked = true,
+            onCancel = { kernelInactiveConfirm = false },
+            onOk = { kernelInactiveConfirm = false; doInstallKernel(true) }
         )
     }
     // 选择修补：先选内核 ko
@@ -4731,11 +4760,11 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         val nm = cmPath.substringAfterLast('/')
                         ctxMenuClosing = true
                         // 与"重置应用"同款确认弹窗；按钮文案必须显式重置，否则会残留上一个弹窗的「打开」
-                        pickConfirmOk = "确定"
+                        pickConfirmOk = "删除"
                         pickConfirmAccentWord = null
                         pickConfirmSingle = false
                         pickCancelClosesDrawer = false
-                        pickConfirm = "确认删除 $nm" to {
+                        pickConfirm = ("删除\u0001确定删除 " + nm + " 吗，误删可在右上角撤回") to {
                             longPressPath = p
                             longPressIsDir = isDirCm
                             fileOp("delete", "")
@@ -6358,56 +6387,84 @@ fun FileManagerScreen(onBack: () -> Unit = {}, onNavigate: (String) -> Unit = {}
                         .height(0.33.dp)
                         .background(Color(0x33000000))
                 )
-                Row(modifier = Modifier.fillMaxWidth().height(40.dp)) {
+                // 指定弹窗：单列两行（确认在上、取消在下）；普通弹窗仍为一行
+                val tt = pickConfirm?.first ?: ""
+                val singleNow = run {
                     // 单按钮只对「失败没有安装必要模块」「已完成」这类弹窗生效；
                     // pickConfirmSingle 是全局状态，弹窗被其他路径关掉时会残留，不能直接信它
-                    val singleNow = run {
-                        val tt = pickConfirm?.first ?: ""
-                        // 搜索完成/没有找到内容 用单按钮（蓝色「好」单独一行，没有取消）
-                        tt == "搜索完成" || tt == "没有找到内容" ||
-                            (pickConfirmSingle && tt.startsWith("应用信息\u0001")) ||
-                            (pickConfirmSingle && tt.startsWith("搜索\u0001")) ||
-                            (pickConfirmSingle && (tt.contains("失败没有安装必要模块") ||
-                                tt.endsWith("已完成") || tt.startsWith("已完成\u0001")))
+                    tt == "搜索完成" || tt == "没有找到内容" ||
+                        (pickConfirmSingle && tt.startsWith("应用信息\u0001")) ||
+                        (pickConfirmSingle && tt.startsWith("搜索\u0001")) ||
+                        (pickConfirmSingle && (tt.contains("失败没有安装必要模块") ||
+                            tt.endsWith("已完成") || tt.startsWith("已完成\u0001")))
+                }
+                val stackedNow = !singleNow && (
+                    tt.startsWith("重置\u0001将对 ") ||
+                    tt == "完成\u0001所有文件已经清理完成，重启后生效" ||
+                    tt.startsWith("删除\u0001确定删除 ")
+                )
+                fun pickCancelNow() {
+                    runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) }
+                    pickConfirm = null
+                    if (pickCancelClosesDrawer) termHideTick += 1
+                    pickCancelClosesDrawer = false
+                }
+                fun pickConfirmNow() {
+                    val action = pc.second
+                    pickConfirm = null
+                    pickCancelClosesDrawer = false
+                    action()
+                }
+                if (stackedNow) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clickable { pickConfirmNow() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(pickConfirmOk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clickable { pickCancelNow() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
                     }
-                    if (!singleNow) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable {
-                                runCatching { hp(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject) }
-                                pickConfirm = null
-                                // 第一层（进入流程自动弹的确认）取消 → 连抽屉一起收
-                                if (pickCancelClosesDrawer) {
-                                    termHideTick += 1
-                                }
-                                pickCancelClosesDrawer = false
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(0.5.dp)
-                            .fillMaxHeight()
-                            .background(Color(0x33000000))
-                    )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable {
-                                val action = pc.second
-                                pickConfirm = null
-                                pickCancelClosesDrawer = false   // 点确定 = 继续执行，不收抽屉
-                                action()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(pickConfirmOk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth().height(40.dp)) {
+                        if (!singleNow) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clickable { pickCancelNow() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(0.5.dp)
+                                    .fillMaxHeight()
+                                    .background(Color(0x33000000))
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { pickConfirmNow() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(pickConfirmOk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
                     }
                 }
                 }
@@ -14634,6 +14691,7 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val stopOk = runCatching {
             Runtime.getRuntime().exec(arrayOf(suBin(), "-c", "am force-stop " + pkg)).waitFor() == 0
         }.getOrDefault(false)
+        if (!stopOk) anyFail = true
         sink?.invoke("停止应用 " + (if (stopOk) ".OK" else ".NO"))
         val dirs = listOf(
             "/storage/emulated/0/Android/obb/" + pkg,
@@ -14652,9 +14710,9 @@ internal fun performGameReset(ctx: android.content.Context, label: String, apps:
         val cmd = "for D in " + dirs.joinToString(" ") { if (it.contains("*")) it else "'" + it + "'" } + "; do " +
             "if [ -d \"\$D\" ]; then " +
             "for IT in \"\$D\"/* \"\$D\"/.[!.]*; do " +
-            "[ -e \"\$IT\" ] || continue; " +
+            "[ -e \"\$IT\" ] || [ -L \"\$IT\" ] || continue; " +
             "rm -rf \"\$IT\" 2>/dev/null; " +
-            "if [ -e \"\$IT\" ]; then echo \"删除 \$IT .NO\"; else echo \"删除 \$IT .OK\"; fi; " +
+            "if [ -e \"\$IT\" ] || [ -L \"\$IT\" ]; then echo \"删除 \$IT .NO\"; else echo \"删除 \$IT .OK\"; fi; " +
             "done; " +
             "if [ -z \"\$(ls -A \"\$D\" 2>/dev/null)\" ]; then echo \"清空 \$D .OK\"; else echo \"清空 \$D .NO\"; fi; " +
             "else echo \"跳过 \$D（不存在）\"; fi; done; " +
@@ -14870,14 +14928,14 @@ internal fun resetAndroidAndSsaid(
         t = setAttr(t, "value", newTarget)
         t = setAttr(t, "defaultValue", newTarget)
         newTags.add(t)
-        log("SSAID: " + oldTarget.ifBlank { "(空)" } + " -> " + newTarget + " .OK")
+        // SSAID 的 .OK 等写回后校验再输出
     } else {
         newTags.add(
             "<setting id=\"" + (maxId + 1) + "\" name=\"" + (uid ?: "") + "\" " +
                 "value=\"" + newTarget + "\" package=\"" + pkg + "\" " +
                 "defaultValue=\"" + newTarget + "\" defaultSysSet=\"false\" tag=\"null\" />"
         )
-        log("SSAID: " + oldTarget.ifBlank { "(没有旧行)" } + " -> " + newTarget + " .OK")
+        // SSAID 的 .OK 等写回后校验再输出
     }
 
     if (!sameRow) {
@@ -14886,7 +14944,7 @@ internal fun resetAndroidAndSsaid(
         r = setAttr(r, "defaultValue", newRoot)
         newTags.add(r)
     }
-    log("安卓 ID: " + oldRoot + " -> " + newRoot + " .OK")
+    // 安卓 ID 的 .OK 等写回后校验再输出
 
     val end = outXml.lastIndexOf("</settings>")
     if (end < 0) {
@@ -14926,14 +14984,23 @@ internal fun resetAndroidAndSsaid(
 
     onProgress(0.88f)
     runCatching { suNow("am force-stop " + q(pkg), 5000L) }
+    val verifyXml = runCatching { suNow("abx2xml " + q(f) + " - 2>/dev/null", 15000L) }.getOrDefault("")
+    val targetVerified = verifyXml.contains("value=\"" + newTarget + "\"", ignoreCase = true)
+    val rootVerified = verifyXml.contains("value=\"" + newRoot + "\"", ignoreCase = true)
     val newTargetRead = runCatching { readSsaidForPackage(ctx, pkg) }.getOrDefault("")
     val newRootRead = runCatching { suNow("settings get secure android_id", 8000L).trim() }.getOrDefault("")
+    log("SSAID: " + oldTarget.ifBlank { "(空)" } + " -> " + newTarget + (if (targetVerified) " .OK" else " .NO"))
+    log("安卓 ID: " + oldRoot + " -> " + newRoot + (if (rootVerified) " .OK" else " .NO"))
     log("写入后的 SSAID: " + newTargetRead.ifBlank { newTarget })
     log("写入后的安卓 ID: " + newRootRead.ifBlank { newRoot })
     log("备份: " + backup)
     log("系统文件: " + f)
     onProgress(1f)
-    log("结果: .OK（重启系统后完全生效）")
+    if (targetVerified && rootVerified) {
+        log("结果: .OK（重启系统后完全生效）")
+    } else {
+        log("结果: .NO（写入后校验未通过）")
+    }
     return sb.toString()
 }
 
@@ -18137,7 +18204,8 @@ private const val KERNEL_RISK_WARNING =
 private fun KernelChoiceDialog(
     onDismiss: () -> Unit,
     onDirect: () -> Unit,
-    onPatch: () -> Unit
+    onPatch: () -> Unit,
+    onInactiveSlot: () -> Unit
 ) {
     val kcScale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.84f) }
     val kcAlpha = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
@@ -18212,6 +18280,17 @@ private fun KernelChoiceDialog(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Text("选择修补", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clickable { onInactiveSlot() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text("安装到未使用的槽位", fontSize = 16.sp, color = Color(0xFF1C1C1E), textAlign = TextAlign.Center)
                 }
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x22000000)))
                 androidx.compose.foundation.layout.Row(
@@ -18418,7 +18497,8 @@ fun AppConfirmDialog(
     okText: String = "确定",
     onCancel: () -> Unit,
     onOk: () -> Unit,
-    body: String? = null
+    body: String? = null,
+    stacked: Boolean = false
 ) {
     val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0.92f) }
     androidx.compose.ui.window.Dialog(
@@ -18523,19 +18603,37 @@ fun AppConfirmDialog(
                     textAlign = TextAlign.Center
                 )
                 Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
-                androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(40.dp)) {
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onCancel() },
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) {
-                        Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                if (stacked) {
+                    androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(44.dp).clickable { onOk() },
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            Text(okText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(0.33.dp).background(Color(0x33000000)))
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(44.dp).clickable { onCancel() },
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
                     }
-                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { onOk() },
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) {
-                        Text(okText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                } else {
+                    androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxWidth().height(40.dp)) {
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onCancel() },
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            Text("取消", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
+                        Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0x33000000)))
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onOk() },
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            Text(okText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0A84FF))
+                        }
                     }
                 }
             }
